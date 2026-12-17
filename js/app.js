@@ -190,7 +190,7 @@ function windFromCache(plan, times) {
   return wx.filter(Boolean).length >= Math.ceil(plan.samples.length * 0.8) ? wx : null;
 }
 async function windAsk() {
-  const st = state(), plan = C.windPlan(R, st);
+  const w0 = SET.riders[0] && +SET.riders[0].weight, st = { ...state(), mass: w0 > 30 ? w0 + 13.5 : 97 }, plan = C.windPlan(R, st);
   if (!plan.sections.length) return show(C.windAnswer(R, st, plan, []));
   // Testmodus: Wind von jetzt, so als würdest du gerade an dieser Stelle fahren
   const shift = SET.test.on ? Date.now() - st.now : 0, times = plan.samples.map(s => s.t + shift);
