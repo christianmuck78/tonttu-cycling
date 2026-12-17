@@ -77,7 +77,10 @@ nav.tabs button.gear{flex:0 0 48px;font-size:20px}
 #grid button{background:var(--card);text-align:left;padding:10px 14px;min-height:64px;font-weight:600;font-size:17px;line-height:1.2;border:2px solid transparent}
 #grid button small{display:block;font-weight:400;font-size:14px;color:var(--soft);margin-top:2px}
 #grid button.sel{border-color:var(--red)}
-#grid button:last-child:nth-child(odd){grid-column:1/-1}
+#grid button.wide{grid-column:1/-1}
+#grid button[data-q=motiv]{grid-column:1/-1;background:var(--red);color:#fff;text-align:center}
+#grid button[data-q=motiv] small{color:rgba(255,255,255,.85)}
+#grid button[data-q=motiv].sel{border-color:#fff}
 /* Fahrer */
 .nsum{margin-top:14px;border-top:4px solid var(--red);padding-top:12px}
 .nsum .lab{font-size:15px;color:var(--soft);font-weight:600}

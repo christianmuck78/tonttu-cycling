@@ -66,6 +66,7 @@ function setTab(t) {
 
 // ---------- Kopf ----------
 const QS = [
+  ['motiv', 'Motivier mich!', 'wenn es gerade zäh ist'],
   ['plan', 'Wie liege ich zum Plan?', 'Vorsprung oder Rückstand'], ['puffer', 'Puffer zur Zielzeit', 'Prognose gegen Plan'],
   ['schlaf', 'Bis zum Schlafstopp', 'km, hm, Ankunft'], ['verlegen', 'Stopp früher oder später?', 'mit Ausweich-km'],
   ['anstieg', 'Nächster Anstieg', 'wann, wie hoch'], ['hm10', 'Höhenmeter nächste 10 km', 'hoch, runter, steilstes Stück'],
@@ -76,7 +77,9 @@ const QS = [
 // Welche Fragen auf der Hauptseite stehen, wählt man in den Einstellungen (SET.qHide: ausgeblendete; neue Fragen erscheinen von selbst)
 function buildGrid() {
   const vis = QS.filter(([k]) => !SET.qHide.includes(k));
-  $('grid').innerHTML = vis.map(([k, a, b]) => `<button type="button" data-q="${k}">${a}<small>${b}</small></button>`).join('')
+  // Motivation steht breit oben; bei ungerader Zahl der übrigen Fragen wird die letzte breit
+  const odd = vis.filter(([k]) => k !== 'motiv').length % 2 === 1;
+  $('grid').innerHTML = vis.map(([k, a, b], i) => `<button type="button" data-q="${k}"${odd && i === vis.length - 1 ? ' class="wide"' : ''}>${a}<small>${b}</small></button>`).join('')
     || '<p class="hint">Alle Fragen sind ausgeblendet. Unter Einstellungen › Fragen auf der Hauptseite wieder einschalten, sprechen oder tippen geht trotzdem.</p>';
 }
 buildGrid();
@@ -144,6 +147,7 @@ function ask(q) {
   if (race().km == null && q !== 'licht') return show({ title: 'Erst die Position', big: 'km?', lines: ['Oben „GPS an“ tippen oder den Kilometer sagen, z. B. „km 470“.'], speak: 'Schalte das GPS ein oder sag den Kilometer.' });
   if (notStarted() && ['plan', 'puffer', 'schlaf', 'verlegen'].includes(q)) return show({ title: 'Noch vor dem Start', big: C.fmtT(ROUTE.start), lines: [`Start ist ${C.fmtDate(ROUTE.start)}. Bis dahin kannst du alles im Testmodus ausprobieren (Einstellungen).`], speak: `Start ist ${C.fmtT(ROUTE.start)}.` });
   if (q === 'wind') return windAsk();
+  if (q === 'motiv') return motivAsk();
   show(C.answer(R, q, state()));
 }
 function setKm(k) {
@@ -164,7 +168,7 @@ function run(text) {
     show({ title: 'Kilometer gesetzt', big: 'km ' + C.kmi(race().km), lines: [`Position km ${C.kmf(race().km)} um ${C.fmtClock(race().kmT)}.${extra}`], speak: `Kilometer ${C.kmi(race().km)}.${extra}` }); }
   else if (c.type === 'menu') { $('grid').scrollIntoView({ block: 'start' }); say('Wähle eine Frage aus der Liste.'); }
   else if (c.type === 'q') ask(c.q);
-  else show({ title: 'Nicht verstanden', big: '?', lines: [`„${c.text}“ kenne ich nicht.`, 'Sag zum Beispiel: Plan, Puffer, Schlafstopp, früher schlafen, Anstieg, Wind, Ziel, dunkel, nächste Bäckerei, km 812 oder „2 Gels“.'], speak: 'Das habe ich nicht verstanden.' });
+  else show({ title: 'Nicht verstanden', big: '?', lines: [`„${c.text}“ kenne ich nicht.`, 'Sag zum Beispiel: Motivation, Plan, Puffer, Schlafstopp, früher schlafen, Anstieg, Wind, Ziel, dunkel, nächste Bäckerei, km 812 oder „2 Gels“.'], speak: 'Das habe ich nicht verstanden.' });
 }
 $('askForm').addEventListener('submit', e => { e.preventDefault(); run($('q').value); });
 $('again').addEventListener('click', () => { const t = SET.tts; SET.tts = true; say(lastSpeak); SET.tts = t; });
@@ -195,6 +199,17 @@ function windFromCache(plan, times) {
     return best ? C.windAt(best.h, times[i]) : null; });
   return wx.filter(Boolean).length >= Math.ceil(plan.samples.length * 0.8) ? wx : null;
 }
+// Vorhersage für die Messpunkte holen (Open-Meteo), merken und als wx-Liste zurückgeben
+async function windFetch(plan, times, signal) {
+  if (!navigator.onLine) throw new Error('offline');
+  const t0 = Math.min(Date.now(), ...times) - H, t1 = Math.max(Date.now() + 24 * H, ...times) + 2 * H;
+  const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + plan.samples.map(s => s.lat.toFixed(3)).join(',') + '&longitude=' + plan.samples.map(s => s.lon.toFixed(3)).join(',') +
+    `&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kmh&timeformat=unixtime&timezone=GMT&start_hour=${isoHour(t0)}&end_hour=${isoHour(t1 + H)}`;
+  const res = await fetch(url, { signal }); if (!res.ok) throw new Error('HTTP ' + res.status);
+  let j = await res.json(); if (!Array.isArray(j)) j = [j];
+  WIND = { route: ROUTE.id, at: Date.now(), locs: j.map((x, i) => ({ lat: plan.samples[i].lat, lon: plan.samples[i].lon, h: x.hourly })) };
+  return plan.samples.map((s, i) => C.windAt(WIND.locs[i].h, times[i]));
+}
 async function windAsk() {
   const w0 = SET.riders[0] && +SET.riders[0].weight, st = { ...state(), mass: w0 > 30 ? w0 + 13.5 : 97 }, plan = C.windPlan(R, st);
   if (!plan.sections.length) return show(C.windAnswer(R, st, plan, []));
@@ -206,20 +221,39 @@ async function windAsk() {
   if (fresh) return show(C.windAnswer(R, st, plan, fresh, note));
   show({ title: 'Wind auf der Strecke', big: '…', lines: ['Hole die Windvorhersage …'], speak: '' });
   try {
-    if (!navigator.onLine) throw new Error('offline');
-    const t0 = Math.min(Date.now(), ...times) - H, t1 = Math.max(Date.now() + 24 * H, ...times) + 2 * H;
-    const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + plan.samples.map(s => s.lat.toFixed(3)).join(',') + '&longitude=' + plan.samples.map(s => s.lon.toFixed(3)).join(',') +
-      `&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kmh&timeformat=unixtime&timezone=GMT&start_hour=${isoHour(t0)}&end_hour=${isoHour(t1 + H)}`;
-    const res = await fetch(url); if (!res.ok) throw new Error('HTTP ' + res.status);
-    let j = await res.json(); if (!Array.isArray(j)) j = [j];
-    WIND = { route: ROUTE.id, at: Date.now(), locs: j.map((x, i) => ({ lat: plan.samples[i].lat, lon: plan.samples[i].lon, h: x.hourly })) };
-    show(C.windAnswer(R, st, plan, plan.samples.map((s, i) => C.windAt(WIND.locs[i].h, times[i])), note));
+    show(C.windAnswer(R, st, plan, await windFetch(plan, times), note));
   } catch (e) {
     const old = windFromCache(plan, times);
     if (old) return show(C.windAnswer(R, st, plan, old, [note, `Kein Netz: Vorhersage von ${C.fmtClock(WIND.at)}.`].filter(Boolean).join(' ')));
     const l = navigator.onLine ? 'Die Windvorhersage ist gerade nicht zu erreichen. Bitte gleich noch einmal.' : 'Für die Windvorhersage brauche ich Netz.';
     show({ title: 'Wind auf der Strecke', big: '–', lines: [l], speak: l });
   }
+}
+
+// ---------- Motivation ----------
+// Wind fließt mit ein, wenn eine Vorhersage da ist oder schnell (4 s) zu holen ist; sonst ohne Wind.
+let motivBusy = false;
+async function motivAsk() {
+  if (motivBusy) return; motivBusy = true;
+  try {
+    const st = state(), n = st.now, km = st.km, timed = R.timed && !notStarted();
+    let wind = null;
+    const plan = C.windPlan(R, st), shift = SET.test.on ? Date.now() - n : 0, times = plan.samples.map(s => s.t + shift);
+    if (plan.sections.length && Math.max(...times) < Date.now() + 15.5 * 24 * H) {
+      let wx = WIND && Date.now() - WIND.at < 30 * MIN ? windFromCache(plan, times) : null;
+      if (!wx && navigator.onLine) {
+        show({ title: 'Motivation', big: '…', lines: ['Moment …'], speak: '' });
+        const ac = new AbortController(), to = setTimeout(() => ac.abort(), 4000);
+        try { wx = await windFetch(plan, times, ac.signal); } catch (e) { wx = null; } finally { clearTimeout(to); }
+      }
+      if (!wx && WIND) wx = windFromCache(plan, times);
+      if (wx) wind = C.windHeads(plan, wx);
+    }
+    const sit = timed ? R.situation(n, km, st.arrivals, st.kmT) : null, ni = R.nextStopIndex(km);
+    const [lat, lon] = R.posAt(km), day = C.sunTimes(n, lat, lon), dawn = n < day.dawn ? day.dawn : n > day.dusk ? C.sunTimes(n + 864e5, lat, lon).dawn : null;
+    show(C.motivation({ total: R.total, km, ascAt: R.ascAt, eleAt: R.eleAt, climbs: R.climbs, delta: sit ? sit.delta : null, trend: timed ? R.trend(st.log, n) : null,
+      stop: ni >= 0 ? R.stops[ni] : null, atStop: !!(sit && sit.atStop >= 0), now: n, dawn, wind, team: team() }));
+  } finally { motivBusy = false; }
 }
 
 // ---------- GPS ----------

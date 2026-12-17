@@ -400,6 +400,82 @@ function windAt(h, t) {
   return { v: lerp(h.wind_speed_10m), dir: (Math.atan2(x, y) / r + 360) % 360, g: lerp(h.wind_gusts_10m) };
 }
 
+// ---------- Motivation ----------
+// Mittlerer Gegen-/Rückenwind je Wind-Abschnitt (head > 0 = von vorne, km/h), für die Motivation
+function windHeads(plan, wx) {
+  return plan.sections.map(sec => {
+    const idx = plan.samples.map((s, i) => i).filter(i => plan.samples[i].km >= sec.k0 - 0.01 && plan.samples[i].km <= sec.k1 + 0.01 && wx[i]);
+    if (!idx.length) return null;
+    let head = 0, v = 0;
+    idx.forEach(i => { head += wx[i].v * Math.cos((wx[i].dir - plan.samples[i].hd) * Math.PI / 180); v += wx[i].v; });
+    return { k0: sec.k0, k1: sec.k1, head: head / idx.length, v: v / idx.length };
+  }).filter(Boolean);
+}
+// Sammelt, was gerade für einen spricht (Strecke, Höhenmeter, Wind, Plan, Schlafstopp, Licht), und nimmt die stärksten drei Punkte.
+// c = { total, km, ascAt, eleAt, climbs, delta, trend, stop: {name, km}, atStop, now, dawn, wind: windHeads(...), team, rnd }
+function motivation(c) {
+  const rnd = c.rnd || Math.random, pick = a => a[Math.floor(rnd() * a.length)];
+  const w = c.team ? { Du: 'Ihr', dich: 'euch', dir: 'euch', hastdu: 'habt ihr', hast: 'habt', bist: 'seid', holst: 'holt', schaffst: 'schafft', kannst: 'könnt' }
+    : { Du: 'Du', dich: 'dich', dir: 'dir', hastdu: 'hast du', hast: 'hast', bist: 'bist', holst: 'holst', schaffst: 'schaffst', kannst: 'kannst' };
+  const F = [], add = (score, big, text) => F.push({ score: score + rnd() * 10, big, text });
+  const { total, km, ascAt, eleAt } = c, rest = Math.max(0, total - km), pct = km / total;
+  // Strecke
+  if (rest < 1) add(200, 'Ziel!', `${w.Du} ${w.bist} so gut wie im Ziel. Die letzten Meter genießen!`);
+  else if (rest <= 30) add(100, `Nur noch ${kmi(rest)} km`, `Nur noch ${kmi(rest)} km bis ins Ziel. Das ${w.hastdu} gleich!`);
+  else if (rest <= 100) add(78, `Nur noch ${kmi(rest)} km`, `Nur noch ${kmi(rest)} km bis ins Ziel. Das ist die Zielgerade.`);
+  if (pct >= 0.5 && rest > 30) {
+    const frac = pct >= 0.9 ? 'Über 90 %' : pct >= 0.75 ? 'Drei Viertel' : pct >= 2 / 3 ? 'Zwei Drittel' : 'Mehr als die Hälfte';
+    add(55 + pct * 25, `${frac} geschafft`, `${frac} der Strecke ${w.hastdu} geschafft: ${kmi(km)} von ${kmi(total)} km. Ab jetzt ist der Rest kürzer als das, was hinter ${w.dir} liegt.`);
+  }
+  if (km >= 20) {
+    const b = [1200, 1000, 600, 400, 300, 200].find(x => km >= x);
+    add(b ? 52 : 40, `${kmi(km)} km geschafft`, `Schon ${kmi(km)} km in den Beinen${b ? `, mehr als ein ganzer ${b}er-Brevet` : ''}. Die nimmt ${w.dir} keiner mehr.`);
+  }
+  // Höhenmeter
+  const hmTot = ascAt(total), hmDone = ascAt(km), hmRest = hmTot - hmDone;
+  if (hmTot > 300) {
+    const hp = hmDone / hmTot;
+    if (hp >= 0.5 && hmRest > 50) add(55 + hp * 30, `${Math.round(hp * 100)} % der Höhenmeter`, `Die meisten Höhenmeter ${w.hastdu} hinter ${w.dir}: ${hmf(hmDone)} von ${hmf(hmTot)} hm sind geschafft, es bleiben ${hmf(hmRest)}.`);
+    const rb = hmDone / Math.max(1, km) * 10, ra = hmRest / Math.max(1, rest) * 10;
+    if (km > 30 && rest > 30 && rb > 30 && ra < rb * 0.7) add(66, 'Ab hier flacher', `Ab hier wird es flacher: im Schnitt noch ${Math.round(ra)} hm je 10 km, bisher waren es ${Math.round(rb)}.`);
+    const nc = (c.climbs || []).find(x => x.km1 > km);
+    if (nc && km >= nc.km0) { const left = Math.max(0, ascAt(nc.km1) - hmDone);
+      add(90, `Noch ${hmf(left)} hm bis oben`, `Nur noch ${kmf(nc.km1 - km)} km und ${hmf(left)} hm bis oben${nc.name ? ` am ${nc.name}` : ''}. Danach geht es wieder runter.`); }
+    else if (!nc && rest > 10) add(82, 'Kein Berg mehr', 'Kein großer Anstieg mehr bis ins Ziel. Die Berge sind erledigt.');
+    else if (nc && nc.km0 - km > 40) add(48, 'Erst mal kein Berg', `Der nächste große Anstieg kommt erst in ${kmi(nc.km0 - km)} km.`);
+  }
+  const k1 = Math.min(total, km + 20), up = ascAt(k1) - hmDone, down = Math.max(0, up - (eleAt(k1) - eleAt(km)));
+  if (k1 - km >= 5 && down > up + 50 && up < 150) add(76, 'Es rollt bergab', `Die nächsten ${kmi(k1 - km)} km gehen eher bergab: ${hmf(down)} hm runter, nur ${hmf(up)} hm hoch.`);
+  else if (k1 - km >= 10 && up < 40) add(56, 'Flach voraus', `Die nächsten ${kmi(k1 - km)} km sind flach, nur ${hmf(up)} hm. Rollen lassen.`);
+  // Wind
+  const ws = c.wind || [];
+  if (ws.length) {
+    const s0 = ws[0], tail = ws.slice(1).find(s => s.v >= 8 && s.head <= -6);
+    if (s0.v >= 8 && s0.head <= -6) add(92, 'Rückenwind!', `Ab jetzt Rückenwind: Etwa ${Math.round(-s0.head)} km/h schieben ${w.dich} auf den nächsten ${kmi(s0.k1 - s0.k0)} km.`);
+    else if (tail) add(84, 'Bald Rückenwind', `Ab km ${kmi(tail.k0)} dreht der Wind, dann geht es in den Rückenwind.`);
+    else if (s0.head >= 8) { const less = ws.slice(1).find(s => s.head < s0.head - 6);
+      if (less) add(80, 'Der Wind lässt nach', `Der Gegenwind lässt nach: Ab km ${kmi(less.k0)} kommen nur noch etwa ${Math.max(0, Math.round(less.head))} km/h von vorne.`); }
+    else if (s0.v < 8) add(50, 'Kaum Wind', 'Kaum Wind auf den nächsten Kilometern. Gute Bedingungen.');
+  }
+  // Plan
+  if (c.delta != null && !c.atStop) {
+    if (c.delta < -10 * MIN) add(72, `${dur(c.delta)} Vorsprung`, `${w.Du} ${w.bist} ${dur(c.delta)} vor dem Plan. Stark!`);
+    else if (c.trend != null && c.trend < -5 * MIN) add(68, `${w.Du} ${w.holst} auf`, `${w.Du} ${w.holst} gerade etwa ${dur(c.trend)} pro Stunde auf den Plan auf. Weiter so!`);
+    else if (Math.abs(c.delta) <= 10 * MIN) add(50, 'Voll im Plan', `${w.Du} ${w.bist} genau im Plan.`);
+  }
+  // Schlafstopp
+  if (c.stop && !c.atStop) { const r = c.stop.km - km; if (r > 0 && r <= 60) add(74, `${kmi(r)} km bis ${c.stop.name}`, `Nur noch ${kmi(r)} km bis zum Schlafstopp in ${c.stop.name}. Dann gibt es ein Bett.`); }
+  // Licht
+  if (c.dawn && c.dawn > c.now && c.dawn - c.now < 2.5 * H) add(70, 'Bald wird es hell', `In ${dur(c.dawn - c.now)} wird es hell. Die Nacht ist fast geschafft.`);
+  if (!F.length) add(1, 'Weiter!', `Jeder Tritt bringt ${w.dich} näher: noch ${kmi(rest)} km.`);
+  F.sort((a, b) => b.score - a.score);
+  const top = F.slice(0, 3);
+  const end = pick(c.team ? ['Ihr schafft das!', 'Weiter so, ihr seid stark!', 'Kurbel rund, trinken, essen. Weiter!', 'Kopf hoch, ihr seid auf einem guten Weg!', 'Genau dafür habt ihr trainiert.']
+    : ['Du schaffst das!', 'Weiter so, du bist stark!', 'Kurbel rund, trinken, essen. Weiter!', 'Kopf hoch, du bist auf einem guten Weg!', 'Genau dafür hast du trainiert.']);
+  const lines = [...top.map(f => f.text), end];
+  return { title: 'Motivation', big: top[0].big, lines, speak: lines.join(' ') };
+}
+
 function speakable(x) {
   return x.replace(/(\d)\.(\d{3})/g, '$1$2').replace(/km\/h\b/g, 'Kilometer pro Stunde').replace(/\b1 h\b/g, '1 Stunde').replace(/(\d+) h\b/g, '$1 Stunden').replace(/\b1 min\b/g, '1 Minute').replace(/(\d+) min\b/g, '$1 Minuten')
     .replace(/(\d) hm\b/g, '$1 Höhenmeter').replace(/\bkm (\d)/g, 'Kilometer $1').replace(/(\d) km\b/g, '$1 Kilometer').replace(/(\d) W\b/g, '$1 Watt')
@@ -413,6 +489,7 @@ function parseCommand(text) {
   if (m) return { type: 'km', km: parseFloat(m[1].replace(',', '.')) };
   if (/\b(fragen|menü|menu|optionen|auswahl|hilfe)\b/.test(s)) return { type: 'menu' };
   const map = [
+    ['motiv', /(motiv|aufmunter|ermutig|durchhalten|schaff ich|kann nicht mehr|keine lust)/],
     ['verlegen', /(früher|später|verleg|verschieb|ausweich|woanders)/], ['schlaf', /(schlaf|hotel|unterkunft|übernacht|pension)/],
     ['wind', /(wind|böe|boe|sturm)/], ['puffer', /(puffer|zielzeit|zeitziel|zeitlimit|reserve|luft)/], ['plan', /(plan|vorsprung|rückstand|hinterher|liegen wir|wie stehen)/],
     ['hm10', /(nächsten? (10|zehn)|höhenmeter|\bhm\b|wie steil|steigung|wie hügelig|profil)/], ['anstieg', /(anstieg|berg|klettern|steig|pass\b)/],
@@ -638,6 +715,6 @@ function placePOIs(R, els, max = 300) {
   return out;
 }
 
-const CORE = { MIN, H, STEP, K_HM, haversine, parseGPX, buildTrack, findClimbs, Route, sunTimes, setTZ, fmtT, fmtClock, fmtDate, zonedToMs, msToZoned, dur, hhmm, kmf, kmi, hmf, kc, answer, speakable, parseCommand, windPlan, windAnswer, windAt, windPower, windSpeed, bearing, compass,
+const CORE = { MIN, H, STEP, K_HM, haversine, parseGPX, buildTrack, findClimbs, Route, sunTimes, setTZ, fmtT, fmtClock, fmtDate, zonedToMs, msToZoned, dur, hhmm, kmf, kmi, hmf, kc, answer, speakable, parseCommand, windPlan, windAnswer, windAt, windHeads, motivation, windPower, windSpeed, bearing, compass,
   PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, placePOIs, norm, get TZ() { return TZ; } };
 if (typeof module !== 'undefined') module.exports = CORE; else window.CORE = CORE;
