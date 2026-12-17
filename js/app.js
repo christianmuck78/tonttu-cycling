@@ -10,7 +10,7 @@ const debounce = (f, ms) => { let t; return (...a) => { clearTimeout(t); t = set
 
 // ---------- Speicher ----------
 const KEY = 'ucbuddy-settings-v1';
-let SET = { activeRoute: null, riders: [], pack: null, packUse: {}, tts: true, wake: false, gps: false, tab: 'race', test: { on: false, base: null, at: null }, vp: { cats: ['wasser', 'baeckerei', 'metzgerei', 'imbiss', 'restaurant', 'tankstelle', 'supermarkt'], off: 150, ahead: 25 } };
+let SET = { activeRoute: null, riders: [], pack: null, packUse: {}, tts: true, wake: false, gps: false, tab: 'race', qHide: [], test: { on: false, base: null, at: null }, vp: { cats: ['wasser', 'baeckerei', 'metzgerei', 'imbiss', 'restaurant', 'tankstelle', 'supermarkt'], off: 150, ahead: 25 } };
 try { Object.assign(SET, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
 if (!SET.pack) SET.pack = C.PACK_DEFAULT.map(x => ({ ...x }));
 const saveSet = () => { try { localStorage.setItem(KEY, JSON.stringify(SET)); } catch (e) {} };
@@ -73,7 +73,13 @@ const QS = [
   ['wind', 'Wind auf der Strecke', 'nächste 10, 50, 100 km'],
   ['vp', 'Nächste Verpflegung', 'nach deiner Auswahl'], ['etappe', 'Hinweise zur Etappe', 'deine Notizen'],
 ];
-$('grid').innerHTML = QS.map(([k, a, b]) => `<button type="button" data-q="${k}">${a}<small>${b}</small></button>`).join('');
+// Welche Fragen auf der Hauptseite stehen, wählt man in den Einstellungen (SET.qHide: ausgeblendete; neue Fragen erscheinen von selbst)
+function buildGrid() {
+  const vis = QS.filter(([k]) => !SET.qHide.includes(k));
+  $('grid').innerHTML = vis.map(([k, a, b]) => `<button type="button" data-q="${k}">${a}<small>${b}</small></button>`).join('')
+    || '<p class="hint">Alle Fragen sind ausgeblendet. Unter Einstellungen › Fragen auf der Hauptseite wieder einschalten, sprechen oder tippen geht trotzdem.</p>';
+}
+buildGrid();
 $('grid').addEventListener('click', e => { const b = e.target.closest('button'); if (b) ask(b.dataset.q); });
 const team = () => SET.riders.length > 1;
 const notStarted = () => R && R.timed && now() < ROUTE.start - H && !SET.test.on;
@@ -597,7 +603,14 @@ async function renderSettings() {
   $('routeList').innerHTML = ROUTES.sort((a, b) => a.created - b.created).map(r => `<li class="${ROUTE && r.id === ROUTE.id ? 'on' : ''}"><input type="radio" name="ract" value="${r.id}"${ROUTE && r.id === ROUTE.id ? ' checked' : ''} aria-label="${esc(r.name)} aktiv"><span><b>${esc(r.name)}</b><small>${C.kmi(r.track.total)} km · ${C.kmi(r.track.asc[r.track.N - 1])} hm · ${(r.stops || []).length} Schlafstopps · ${kb(sizeOf(r))}</small></span><span><button type="button" data-rexp="${r.id}" aria-label="Exportieren">⤓</button> <button type="button" data-rdel="${r.id}" aria-label="Löschen">🗑</button></span></li>`).join('');
   renderRouteSet(); renderRiderSet(); renderPackEdit();
   $('tts').checked = !!SET.tts; $('wake').checked = !!SET.wake;
+  renderQSet();
 }
+function renderQSet() {
+  $('qSet').innerHTML = QS.map(([k, a]) => `<label><input type="checkbox" data-qk="${k}"${SET.qHide.includes(k) ? '' : ' checked'}> ${a}</label>`).join('');
+}
+$('qSet').addEventListener('change', e => { const k = e.target.dataset.qk; if (!k) return;
+  SET.qHide = SET.qHide.filter(x => x !== k); if (!e.target.checked) SET.qHide.push(k); saveSet(); buildGrid(); });
+$('qAll').addEventListener('click', () => { SET.qHide = []; saveSet(); buildGrid(); renderQSet(); });
 $('routeList').addEventListener('change', async e => { if (e.target.name !== 'ract') return; const r = await dbGet(e.target.value); if (r) { if (dl && dl.running) dl.running = false; useRoute(r); vpReset(); buildTabs(); renderAll(); renderSettings(); maybeDownload(); } });
 $('routeList').addEventListener('click', async e => {
   const d = e.target.closest('[data-rdel]'), x = e.target.closest('[data-rexp]');
