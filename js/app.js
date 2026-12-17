@@ -1,4 +1,4 @@
-// Ultracycling Buddy – Oberfläche
+// UMBRA Cycling – Oberfläche
 'use strict';
 (() => {
 const C = window.CORE, { H, MIN, STEP } = C;
@@ -90,8 +90,8 @@ const notStarted = () => R && R.timed && now() < ROUTE.start - H && !SET.test.on
 function render() {
   if (!ROUTE) return;
   const n = now(), rc = race();
-  $('title').textContent = `${ROUTE.name} · Buddy`;
-  document.title = `${ROUTE.name} · Ultracycling Buddy`;
+  $('title').textContent = `${ROUTE.name} · UMBRA`;
+  document.title = `${ROUTE.name} · UMBRA Cycling`;
   $('clock').textContent = C.fmtT(n) + (SET.test.on ? ' (Test)' : '');
   $('kmBig').textContent = rc.km == null ? 'km –' : 'km ' + C.kmi(rc.km);
   if (document.activeElement !== $('kmIn')) $('kmIn').value = rc.km ?? '';
@@ -320,7 +320,7 @@ function shareData(gp) {
   const step = Math.max(1, Math.round(R.N / 3000)), pts = [];
   for (let i = 0; i < R.N; i += step) pts.push([R.T.lat[i], R.T.lon[i]]);
   pts.push([R.T.lat[R.N - 1], R.T.lon[R.N - 1]]);
-  foot.push(`Stand ${C.fmtT(n)} · Ultracycling Buddy`);
+  foot.push(`Stand ${C.fmtT(n)} · UMBRA Cycling`);
   return {
     title: `${ROUTE.name}${km != null ? ' · km ' + C.kmi(km) : ''}`,
     text: lines.join('\n'),
@@ -718,7 +718,7 @@ $('routeImport').addEventListener('click', () => $('importFile').click());
 $('importFile').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return;
   try { const j = JSON.parse(await f.text()); if (!j.ucbuddy || !j.route || !j.route.track) throw new Error();
     const r = { ...j.route, id: uid(), created: Date.now(), race: null }; await dbPut(r); useRoute(r); vpReset(); buildTabs(); renderAll(); renderSettings(); alert(`„${r.name}“ importiert und aktiviert.`); }
-  catch (x) { alert('Die Datei ist kein Ultracycling-Buddy-Export.'); } e.target.value = ''; });
+  catch (x) { alert('Die Datei ist kein UMBRA-Cycling-Export.'); } e.target.value = ''; });
 function renderRouteSet() {
   const box = $('routeSet'); if (!ROUTE) { box.innerHTML = ''; return; }
   const tz = ROUTE.tz || Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -817,7 +817,7 @@ const wizRider = () => SET.riders[0];
 function wizDraw() {
   const st = W.steps[W.i], d = W.d, b = $('wizBody'); $('wizErr').textContent = '';
   $('wizStep').textContent = `Schritt ${W.i + 1} von ${W.steps.length}`; $('wizBack').hidden = W.i === 0 || st === 'done'; $('wizSkip').hidden = true; $('wizNext').disabled = false; $('wizNext').textContent = 'Weiter';
-  if (st === 'welcome') { $('wizT').textContent = 'Willkommen beim Ultracycling Buddy';
+  if (st === 'welcome') { $('wizT').textContent = 'Willkommen bei UMBRA Cycling';
     b.innerHTML = `<p>Dein Begleiter für lange Rennen und Brevets: Er legt dein GPS auf die Strecke, sagt dir, wie du zum Plan liegst, wann du am Schlafstopp ankommst und wo die nächste Bäckerei ist, und führt deine Energie-Bilanz.</p>
     <p>In wenigen Schritten richtest du alles ein: Fahrer, optional intervals.icu, die Strecke als GPX-Datei, Start und Ziel sowie Schlafstopps.</p><p class="hint">Alles bleibt auf diesem Gerät. Es gibt kein Konto.</p>`; $('wizNext').textContent = 'Los geht’s'; }
   if (st === 'rider') { const r = wizRider(); $('wizT').textContent = 'Wer fährt?';

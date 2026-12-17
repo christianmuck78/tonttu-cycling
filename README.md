@@ -1,4 +1,4 @@
-# Ultracycling Buddy
+# UMBRA Cycling
 
 Begleiter für lange Radrennen und Brevets, als installierbare Web-App: https://christianmuck78.github.io/ultracycling-buddy/
 
