@@ -13,3 +13,5 @@ Alle Daten bleiben auf dem Gerät (IndexedDB/localStorage), auch der intervals.i
 
 Aufbau: `index.html`, `css/app.css`, `js/core.js` (Rechenlogik, auch in Node testbar), `js/app.js` (Oberfläche), `js/share.js` (Teilen-Bild und -Dialog), `sw.js` (offline; bei Änderungen den Cache-Namen hochzählen), `lib/` Leaflet, `fonts/` Barlow.
 Dienste: OpenStreetMap Nominatim (Ortssuche), Overpass (Verpflegungsorte), Esri World Street Map (Karte), Open-Meteo (Temperatur, Wind), intervals.icu.
+
+Dienst-Server (optional, Ordner `proxy/`): ein Cloudflare Worker, der die API-Schlüssel hält. Mit ihm kommen Verpflegungsorte und Ortssuche von Geoapify und, sobald WeatherKit-Schlüssel hinterlegt sind, Wind und Temperatur von Apple WeatherKit. Die Adresse steht in `js/config.js` oder zum Testen in ⚙ › Dienste. Ohne Adresse nutzt die App die freien Dienste wie oben. Einrichtung: `proxy/README.md`.
