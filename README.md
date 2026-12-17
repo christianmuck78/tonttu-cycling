@@ -1,6 +1,6 @@
 # Tonttu Cycling
 
-Begleiter für lange Radrennen und Brevets, als installierbare Web-App: https://christianmuck78.github.io/ultracycling-buddy/
+Begleiter für lange Radrennen und Brevets, als installierbare Web-App: https://christianmuck78.github.io/tonttu-cycling/
 
 - Strecken als GPX laden, je Strecke Name, Start, geplante Ankunft, Zeitzone, optional Zeitlimit und Schlafstopps (Ortsname oder „km 450“, Standzeit in Stunden). Mehrere Strecken, aktive wählbar, löschbar, als Datei exportier- und importierbar.
 - Rennen: GPS auf die Strecke legen, Lage zum Plan, Puffer, Schlafstopp, Anstiege, Höhenmeter, Licht, Wind auf den nächsten 10, 50 und 100 km (Open-Meteo, Gegen-/Rücken-/Seitenwind zur Fahrtrichtung), Button „Motivier mich!“ (Ansage mit dem, was gerade gut läuft: geschaffte km und Höhenmeter, Rückenwind oder nachlassender Wind, flacher oder bergab, Vorsprung, nahe Schlafstopp, bald hell); Spracheingabe und Vorlesen. Welche Fragen als Button auf der Hauptseite stehen, wählt man in den Einstellungen.
