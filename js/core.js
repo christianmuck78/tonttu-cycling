@@ -480,7 +480,9 @@ function speakable(x) {
   return x.replace(/(\d)\.(\d{3})/g, '$1$2').replace(/km\/h\b/g, 'Kilometer pro Stunde').replace(/\b1 h\b/g, '1 Stunde').replace(/(\d+) h\b/g, '$1 Stunden').replace(/\b1 min\b/g, '1 Minute').replace(/(\d+) min\b/g, '$1 Minuten')
     .replace(/(\d) hm\b/g, '$1 Höhenmeter').replace(/\bkm (\d)/g, 'Kilometer $1').replace(/(\d) km\b/g, '$1 Kilometer').replace(/(\d) W\b/g, '$1 Watt')
     .replace(/\bMo\. /g, 'Montag ').replace(/\bDi\. /g, 'Dienstag ').replace(/\bMi\. /g, 'Mittwoch ').replace(/\bDo\. /g, 'Donnerstag ').replace(/\bFr\. /g, 'Freitag ').replace(/\bSa\. /g, 'Samstag ').replace(/\bSo\. /g, 'Sonntag ')
-    .replace(/(\d{1,2}):(\d{2})/g, (m, h, mi) => `${+h} Uhr${+mi ? ' ' + +mi : ''}`).replace(/−/g, 'minus ').replace(/~/g, 'etwa ');
+    .replace(/(\d)\s?–\s?(\d)/g, '$1 bis $2').replace(/(\d) m\b/g, '$1 Meter').replace(/ · /g, ', ')
+    .replace(/(\d{1,2}):(\d{2})/g, (m, h, mi) => `${+h} Uhr${+mi ? ' ' + +mi : ''}`).replace(/−/g, 'minus ').replace(/~/g, 'etwa ')
+    .replace(/\s*\(([^()]*)\)/g, ', $1,').replace(/,\s*([,.:;!?])/g, '$1').replace(/,\s*$/, '').replace(/\s{2,}/g, ' ');
 }
 
 function parseCommand(text) {

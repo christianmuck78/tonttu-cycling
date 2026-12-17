@@ -10,7 +10,7 @@ const debounce = (f, ms) => { let t; return (...a) => { clearTimeout(t); t = set
 
 // ---------- Speicher ----------
 const KEY = 'ucbuddy-settings-v1';
-let SET = { activeRoute: null, riders: [], pack: null, packUse: {}, tts: true, wake: false, gps: false, tab: 'race', qHide: [], test: { on: false, base: null, at: null }, vp: { cats: ['wasser', 'baeckerei', 'metzgerei', 'imbiss', 'restaurant', 'tankstelle', 'supermarkt'], off: 150, ahead: 25 } };
+let SET = { activeRoute: null, riders: [], pack: null, packUse: {}, tts: true, voice: '', rate: 1, wake: false, gps: false, tab: 'race', qHide: [], test: { on: false, base: null, at: null }, vp: { cats: ['wasser', 'baeckerei', 'metzgerei', 'imbiss', 'restaurant', 'tankstelle', 'supermarkt'], off: 150, ahead: 25 } };
 try { Object.assign(SET, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
 if (!SET.pack) SET.pack = C.PACK_DEFAULT.map(x => ({ ...x }));
 const saveSet = () => { try { localStorage.setItem(KEY, JSON.stringify(SET)); } catch (e) {} };
@@ -43,7 +43,7 @@ function rebuildR() { if (!ROUTE) return; R = C.Route(ROUTE); if (ROUTE.pois) PO
 
 // ---------- Vorlesen ----------
 let lastSpeak = '';
-const say = text => { lastSpeak = text; if (!SET.tts || !text) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(C.speakable(text)); u.lang = 'de-DE'; speechSynthesis.speak(u); } catch (e) {} };
+const say = text => { lastSpeak = text; if (!SET.tts || !text) return; VOICE.speak(C.speakable(text), { voice: SET.voice, rate: SET.rate }); };
 const hush = () => { try { speechSynthesis.cancel(); } catch (e) {} };
 
 // ---------- Reiter ----------
@@ -636,7 +636,7 @@ async function renderSettings() {
   ROUTES = await dbAll();
   $('routeList').innerHTML = ROUTES.sort((a, b) => a.created - b.created).map(r => `<li class="${ROUTE && r.id === ROUTE.id ? 'on' : ''}"><input type="radio" name="ract" value="${r.id}"${ROUTE && r.id === ROUTE.id ? ' checked' : ''} aria-label="${esc(r.name)} aktiv"><span><b>${esc(r.name)}</b><small>${C.kmi(r.track.total)} km · ${C.kmi(r.track.asc[r.track.N - 1])} hm · ${(r.stops || []).length} Schlafstopps · ${kb(sizeOf(r))}</small></span><span><button type="button" data-rexp="${r.id}" aria-label="Exportieren">⤓</button> <button type="button" data-rdel="${r.id}" aria-label="Löschen">🗑</button></span></li>`).join('');
   renderRouteSet(); renderRiderSet(); renderPackEdit();
-  $('tts').checked = !!SET.tts; $('wake').checked = !!SET.wake;
+  $('tts').checked = !!SET.tts; $('wake').checked = !!SET.wake; renderVoice();
   renderQSet();
 }
 function renderQSet() {
@@ -725,6 +725,15 @@ $('packEdit').addEventListener('click', e => { const b = e.target.closest('[data
 $('packAdd').addEventListener('click', () => { SET.pack.push({ id: 'u-' + uid(), name: 'Neuer Eintrag', kh: 0, kcal: 0 }); saveSet(); renderPackEdit(); const ins = $('packEdit').querySelectorAll('[data-f=name]'); ins[ins.length - 1].select(); });
 $('packRestore').addEventListener('click', () => { C.PACK_DEFAULT.forEach(d => { if (!SET.pack.some(p => p.id === d.id)) SET.pack.push({ ...d }); }); saveSet(); renderPackEdit(); });
 $('tts').addEventListener('change', e => { SET.tts = e.target.checked; saveSet(); });
+const rateTxt = r => r === 1 ? 'normal' : (r < 1 ? 'ruhiger' : 'schneller') + ` (${Math.round(r * 100)} %)`;
+function renderVoice() { VOICE.fill($('voiceSel'), SET.voice); $('rate').value = SET.rate || 1; $('rateV').textContent = rateTxt(+(SET.rate || 1)); }
+VOICE.onChange(() => VOICE.fill($('voiceSel'), SET.voice));
+const probe = () => { const t = SET.tts; SET.tts = true; say('Noch 42 Kilometer und 380 Höhenmeter bis zum Schlafstopp. Ankunft etwa 23:15. Ihr liegt gut im Plan, weiter so!'); SET.tts = t; };
+$('voiceSel').addEventListener('change', e => { SET.voice = e.target.value; saveSet(); probe(); });
+$('rate').addEventListener('input', e => { SET.rate = +e.target.value; $('rateV').textContent = rateTxt(SET.rate); saveSet(); });
+$('rate').addEventListener('change', probe);
+$('voiceTest').addEventListener('click', probe);
+renderVoice();
 let lock = null;
 const wake = async on => { SET.wake = on; saveSet(); try { if (on && navigator.wakeLock) lock = await navigator.wakeLock.request('screen'); else if (lock) { await lock.release(); lock = null; } } catch (e) {} };
 $('wake').addEventListener('change', e => wake(e.target.checked));
