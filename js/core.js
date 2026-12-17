@@ -220,7 +220,7 @@ function minutesPastMidnight(ms) { const h = hourOf(ms), m = minOf(ms); return h
 function answer(R, q, st) {
   const { now, km, arrivals = {}, log = [], lastMeal, kmT = null, cutoff = null, team = false } = st;
   const wir = team ? { ihr: 'ihr', Ihr: 'Ihr', seid: 'seid', euer: 'euer', euren: 'euren', verliert: 'verliert', holt: 'holt', kommt: 'kommt' } : { ihr: 'du', Ihr: 'Du', seid: 'bist', euer: 'dein', euren: 'deinen', verliert: 'verlierst', holt: 'holst', kommt: 'kommst' };
-  if (!R.timed && ['plan', 'puffer', 'schlaf', 'verlegen'].includes(q)) { const l = 'Für diese Strecke fehlen Start- und Zielzeit. In den Einstellungen eintragen.'; return { title: 'Zeiten fehlen', big: '–', lines: [l], speak: l }; }
+  if (!R.timed && ['plan', 'puffer', 'cutoff', 'schlaf', 'verlegen'].includes(q)) { const l = 'Für diese Strecke fehlen Start- und Zielzeit. In den Einstellungen eintragen.'; return { title: 'Zeiten fehlen', big: '–', lines: [l], speak: l }; }
   const sit = R.timed ? R.situation(now, km, arrivals, kmT) : { atStop: -1, delta: 0 };
   const tr = R.timed ? R.trend(log, now) : null, d = sit.delta, ni = R.nextStopIndex(km), ns = R.stops[ni], total = R.total;
   const trTxt = tr == null || Math.abs(tr) < 5 * MIN ? '' : tr > 0 ? `Trend der letzten Stunden: ${wir.ihr} ${wir.verliert} etwa ${dur(tr)} pro Stunde.` : `Trend der letzten Stunden: ${wir.ihr} ${wir.holt} etwa ${dur(tr)} pro Stunde auf.`;
@@ -233,13 +233,22 @@ function answer(R, q, st) {
     return { title: 'Lage zum Plan', big, lines: [l1, l2, trTxt].filter(Boolean), speak: [l1, trTxt].join(' ') };
   }
   if (q === 'puffer') {
-    const fin = R.eta(km, d, total, 0, now), target = cutoff || R.r.finish, buf = target - fin;
+    const fin = R.eta(km, d, total, 0, now), target = R.r.finish, buf = target - fin;
     const finTr = tr ? R.eta(km, d, total, tr, now) : null;
-    const l1 = `Prognose Ziel: ${fmtT(fin)}. ${cutoff ? 'Zeitlimit' : 'Geplante Ankunft'}: ${fmtT(target)}.`;
+    const l1 = `Prognose Ziel: ${fmtT(fin)}. Geplante Ankunft: ${fmtT(target)}.`;
     const l2 = buf >= 0 ? `Puffer: ${dur(buf)}.` : `${wir.Ihr} ${wir.seid} ${dur(buf)} darüber.`;
     const l3 = d < -5 * MIN && ni >= 0 ? `${wir.euren[0].toUpperCase() + wir.euren.slice(1)} Vorsprung von ${dur(d)} gibt es am nächsten Schlafstopp als Extra-Schlaf, die Abfahrtszeit bleibt.` : '';
     const l4 = finTr && Math.abs(finTr - fin) > 15 * MIN ? `Wenn der Trend der letzten Stunden bis zum nächsten Stopp anhält: Ziel ${fmtT(finTr)}.` : '';
     return { title: 'Puffer zur Zielzeit', big: (buf >= 0 ? '' : '−') + dur(buf), lines: [l1, l2, l3, l4].filter(Boolean), speak: [l2, `Ankunft voraussichtlich ${fmtT(fin)}.`, l3].join(' ') };
+  }
+  // Puffer zum Cutoff (Zeitlimit des Rennens), getrennt vom Puffer zur geplanten Ankunft
+  if (q === 'cutoff') {
+    if (!cutoff) { const l = 'Für diese Strecke ist kein Zeitlimit eingetragen. In den Einstellungen bei der Strecke unter „Zeitlimit“ eintragen.'; return { title: 'Puffer zum Cutoff', big: '–', lines: [l], speak: 'Für diese Strecke ist kein Zeitlimit eingetragen.' }; }
+    const fin = R.eta(km, d, total, 0, now), buf = cutoff - fin, finTr = tr ? R.eta(km, d, total, tr, now) : null;
+    const l1 = `Prognose Ziel: ${fmtT(fin)}. Cutoff: ${fmtT(cutoff)}.`;
+    const l2 = buf >= 0 ? `Puffer zum Cutoff: ${dur(buf)}.` : `Achtung: ${dur(buf)} über dem Cutoff.`;
+    const l3 = finTr && Math.abs(finTr - fin) > 15 * MIN ? `Wenn der Trend der letzten Stunden anhält: Ziel ${fmtT(finTr)}, ${cutoff - finTr >= 0 ? `Puffer ${dur(cutoff - finTr)}` : `${dur(cutoff - finTr)} über dem Cutoff`}.` : '';
+    return { title: 'Puffer zum Cutoff', big: (buf >= 0 ? '' : '−') + dur(buf), lines: [l1, l2, l3].filter(Boolean), speak: [l2, `Ankunft voraussichtlich ${fmtT(fin)}, Cutoff ${fmtT(cutoff)}.`].join(' ') };
   }
   if (q === 'schlaf') {
     if (sit.atStop >= 0 && !sit.overdue) return { title: 'Schlafstopp', big: fmtClock(sit.depNew), lines: [atStopTxt], speak: atStopTxt };
@@ -502,7 +511,7 @@ function parseCommand(text) {
   const map = [
     ['motiv', /(motiv|aufmunter|ermutig|durchhalten|schaff ich|kann nicht mehr|keine lust)/],
     ['verlegen', /(früher|später|verleg|verschieb|ausweich|woanders)/], ['schlaf', /(schlaf|hotel|unterkunft|übernacht|pension)/],
-    ['wind', /(wind|böe|boe|sturm)/], ['puffer', /(puffer|zielzeit|zeitziel|zeitlimit|reserve|luft)/], ['plan', /(plan|vorsprung|rückstand|hinterher|liegen wir|wie stehen)/],
+    ['wind', /(wind|böe|boe|sturm)/], ['cutoff', /(cut ?off|zeitlimit|kontrollschluss|karenz)/], ['puffer', /(puffer|zielzeit|zeitziel|reserve|luft)/], ['plan', /(plan|vorsprung|rückstand|hinterher|liegen wir|wie stehen)/],
     ['hm10', /(nächsten? (10|zehn)|höhenmeter|\bhm\b|wie steil|steigung|wie hügelig|profil)/], ['anstieg', /(anstieg|berg|klettern|steig|pass\b)/],
     ['licht', /(dunkel|hell|sonne|licht|nacht)/], ['ziel', /(ziel|rest|wie weit|noch weit|insgesamt)/], ['etappe', /(etappe|hinweis|notiz)/],
   ];
