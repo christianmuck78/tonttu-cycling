@@ -650,7 +650,8 @@ document.querySelectorAll('[data-tjump]').forEach(b => b.addEventListener('click
   SET.test = { on: true, base: t, at: Date.now() }; saveSet(); render(); }));
 $('planKm').addEventListener('click', () => { if (!R.timed) return; const k = Math.max(0, Math.min(R.total, R.kmAtPlanTime(now()))); setKm(k); $('kmIn').value = race().km; });
 $('raceReset').addEventListener('click', e => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Wirklich löschen?'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Rennverlauf löschen'; }, 3500); return; }
-  ROUTE.race = null; useRoute(ROUTE); saveRoute(); delete b.dataset.sure; b.textContent = 'Rennverlauf löschen'; renderAll(); });
+  ROUTE.race = null; useRoute(ROUTE); saveRoute(); SET.test = { on: false, base: null, at: null }; saveSet(); $('testT').value = C.msToZoned(ROUTE.start || Date.now());
+  delete b.dataset.sure; b.textContent = 'Rennverlauf löschen'; $('kmIn').value = ''; renderAll(); say('Rennverlauf gelöscht, Testmodus beendet.'); });
 
 // ---------- Einführung / neue Strecke ----------
 let W = null;
