@@ -1,4 +1,4 @@
-const C = "ucbuddy-v14";
+const C = "ucbuddy-v15";
 const SHELL = ["./", "index.html", "css/app.css", "js/core.js", "js/voice.js", "js/share.js", "js/app.js", "manifest.webmanifest", "lib/leaflet.js", "lib/leaflet.css",
   "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
   "fonts/barlow-latin-400-normal.woff2", "fonts/barlow-latin-500-normal.woff2", "fonts/barlow-latin-600-normal.woff2",

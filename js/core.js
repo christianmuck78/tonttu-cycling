@@ -72,13 +72,17 @@ function buildTrack(pts) {
     ele: ele.map(x => Math.round(x)), asc: asc.map(x => Math.round(x)), hasEle };
 }
 
-// Anstiege erkennen: Tal -> Gipfel mit mind. 50 hm, mind. 750 m, im Schnitt mind. 3 %
+// Anstiege erkennen: Tal -> Gipfel, mind. 50 hm und 750 m mit im Schnitt mind. 3 %, oder lange flache Anstiege ab 150 hm mit mind. 1,5 %
 function findClimbs(tr) {
   const { ele, N } = tr, out = [];
   let lo = 0, hi = 0;
   const close = () => {
-    const gain = ele[hi] - ele[lo], len = (hi - lo) * STEP;
-    if (gain >= 50 && len >= 0.75 && gain / (len * 10) >= 3) out.push({ km0: lo * STEP, km1: hi * STEP, hm: Math.round(gain), top: Math.round(ele[hi]), grad: Math.round(gain / (len * 10) * 10) / 10 });
+    // flache Anlauf- und Auslaufstücke abschneiden: Start = tiefster, Ende = höchster Punkt des um 1 % geneigten Profils
+    const t = i => ele[i] - 10 * i * STEP;
+    let a = lo; for (let i = lo; i <= hi; i++) if (t(i) < t(a)) a = i;
+    let b = a; for (let i = a; i <= hi; i++) if (t(i) > t(b)) b = i;
+    const gain = ele[b] - ele[a], len = (b - a) * STEP, grad = len > 0 ? gain / (len * 10) : 0;
+    if (len >= 0.75 && gain >= 50 && (grad >= 3 || (gain >= 150 && grad >= 1.5))) out.push({ km0: a * STEP, km1: b * STEP, hm: Math.round(gain), top: Math.round(ele[b]), grad: Math.round(grad * 10) / 10 });
   };
   for (let k = 1; k < N; k++) {
     if (ele[k] > ele[hi]) hi = k;
@@ -481,10 +485,11 @@ function speakable(x) {
     .replace(/(\d) hm\b/g, '$1 Höhenmeter').replace(/\bkm (\d)/g, 'Kilometer $1').replace(/(\d) km\b/g, '$1 Kilometer').replace(/(\d) W\b/g, '$1 Watt')
     .replace(/\bMo\. /g, 'Montag ').replace(/\bDi\. /g, 'Dienstag ').replace(/\bMi\. /g, 'Mittwoch ').replace(/\bDo\. /g, 'Donnerstag ').replace(/\bFr\. /g, 'Freitag ').replace(/\bSa\. /g, 'Samstag ').replace(/\bSo\. /g, 'Sonntag ')
     .replace(/(\d)\s?–\s?(\d)/g, '$1 bis $2').replace(/(\d) m\b/g, '$1 Meter').replace(/ · /g, ', ')
-    .replace(/(\d{1,2}):(\d{2})(?: Uhr)?/g, (m, h, mi) => `${+h} Uhr${+mi ? ' ' + +mi : ''}`)
+    .replace(/(\d{1,2}):(\d{2})(?: Uhr)?/g, (m, h, mi) => `${+h} Uhr${+mi ? ' ' + +mi : ''}`).replace(/−/g, 'minus ').replace(/~/g, 'etwa ')
+    .replace(/\s*\(([^()]*)\)/g, ', $1,').replace(/,\s*([,.:;!?])/g, '$1')
     // Zahl am Satzende („… 25.“) nicht als Ordinalzahl vorlesen: Punkt wird zur Pause (Datum wie „22.05.“ bleibt)
-    .replace(/(\d+)\.(?=\s|$)/g, (m, n, off, s) => (/\d\.$/.test(s.slice(Math.max(0, off - 3), off)) ? m : n + ',')).replace(/−/g, 'minus ').replace(/~/g, 'etwa ')
-    .replace(/\s*\(([^()]*)\)/g, ', $1,').replace(/,\s*([,.:;!?])/g, '$1').replace(/,\s*$/, '').replace(/\s{2,}/g, ' ');
+    .replace(/(\d+)\.(?=\s|$)/g, (m, n, off, s) => (/\d\.$/.test(s.slice(Math.max(0, off - 3), off)) ? m : n + ','))
+    .replace(/,\s*$/, '').replace(/\s{2,}/g, ' ');
 }
 
 function parseCommand(text) {
