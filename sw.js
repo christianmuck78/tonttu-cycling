@@ -1,5 +1,5 @@
 const C = "ucbuddy-v20";
-const SHELL = ["./", "index.html", "css/app.css", "js/config.js", "js/core.js", "js/voice.js", "js/share.js", "js/app.js", "manifest.webmanifest", "lib/leaflet.js", "lib/leaflet.css",
+const SHELL = ["./", "index.html", "css/app.css", "js/config.js", "js/core.js", "js/voice.js", "js/share.js", "js/app.js", "manifest.webmanifest", "lib/leaflet.js", "lib/leaflet.css", "lib/googlemutant.js",
   "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
   "fonts/figtree-latin-wght-normal.woff2", "fonts/figtree-latin-ext-wght-normal.woff2"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(C).then(c => c.addAll(SHELL))); self.skipWaiting(); });

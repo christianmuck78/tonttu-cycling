@@ -19,11 +19,11 @@ const saveSet = () => { try { localStorage.setItem(KEY, JSON.stringify(SET)); } 
 const PROXY = () => String(SET.proxy || (typeof TONTTU_PROXY === 'string' ? TONTTU_PROXY : '') || '').trim().replace(/\/+$/, '');
 async function px(path, opt) { const r = await fetch(PROXY() + path, opt); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
 // Was der Dienst-Server kann (aus /v1/ping): Wetter nur, wenn dort WeatherKit-Schlüssel hinterlegt sind, sonst bleibt Open-Meteo.
-let PXCAP = { weather: false, places: false };
+let PXCAP = { weather: false, places: false, map: false, hours: false, mapsKey: '' };
 const WXP = () => PROXY() && PXCAP.weather ? PROXY() : '';
 const PLP = () => PROXY() && PXCAP.places ? PROXY() : '';
-async function pxPing() { if (!PROXY()) { PXCAP = { weather: false, places: false }; return PXCAP; }
-  const j = await px('/v1/ping'); PXCAP = { weather: !!j.weather, places: !!j.places }; SET.pxCap = PXCAP; saveSet(); return PXCAP; }
+async function pxPing() { if (!PROXY()) { PXCAP = { weather: false, places: false, map: false, hours: false, mapsKey: '' }; return PXCAP; }
+  const j = await px('/v1/ping'); PXCAP = { weather: !!j.weather, places: !!j.places, map: !!j.map, hours: !!j.hours, mapsKey: String(j.mapsKey || '') }; SET.pxCap = PXCAP; saveSet(); return PXCAP; }
 const WX_DAYS = () => WXP() ? 10 : 16;
 const WX_SRC = () => WXP() ? { text: 'Wetterdaten:  Weather · Datenquellen', href: 'https://developer.apple.com/weatherkit/data-source-attribution/' } : null;
 
@@ -463,7 +463,7 @@ async function ovpFetch(blocks) {
   // Mit Dienst-Server: Geoapify Places, Antwort in derselben Form wie Overpass ({type, id, lat, lon, tags})
   if (PLP()) { const ac = new AbortController(), to = setTimeout(() => ac.abort(), 120000);
     try { return (await px('/v1/places', { method: 'POST', body: JSON.stringify({ boxes: blocks.map(vpRect) }), headers: { 'Content-Type': 'application/json' }, signal: ac.signal })).elements; } finally { clearTimeout(to); } }
-  const st = blocks.map(vpBox).map(b => `nwr${b}[amenity~"^(drinking_water|water_point|fast_food|restaurant|pub|biergarten|food_court|fuel|cafe|grave_yard)$"];nwr${b}[shop~"^(bakery|pastry|butcher|supermarket|convenience|general)$"];node${b}[man_made=water_tap];node${b}[natural=spring][drinking_water=yes];way${b}[landuse=cemetery];`);
+  const st = blocks.map(vpBox).map(b => `nwr${b}[amenity~"^(drinking_water|water_point|fast_food|restaurant|pub|biergarten|food_court|fuel|cafe|grave_yard)$"];nwr${b}[shop~"^(bakery|pastry|butcher|supermarket|convenience|general)$"];node${b}[man_made=water_tap];node${b}[natural=spring][drinking_water=yes];nwr${b}[amenity~"^(fountain|toilets)$"][drinking_water=yes];node${b}[man_made=water_well][drinking_water=yes];nwr${b}["drinking_water:refill"=yes];way${b}[landuse=cemetery];`);
   const q = `[out:json][timeout:90];(${st.join('')});out center tags;`;
   let last;
   for (let k = 0; k < OVP.length; k++) {
@@ -491,7 +491,10 @@ async function vpDownload() {
     try {
       const res = await ovpFetch(blocks); fails = 0; dl.err = '';
       res.forEach(e => { const t = e.tags || {}, c = C.osmCat(t); if (c < 0) return; const la = e.lat ?? (e.center && e.center.lat), lo = e.lon ?? (e.center && e.center.lon); if (la == null) return;
-        els.set(e.type[0] + e.id, [e.type[0] + e.id, +la.toFixed(5), +lo.toFixed(5), c, t.name || t.brand || t.operator || '', c === 0 && t.seasonal ? 'saisonal: ' + t.seasonal : (t.opening_hours || '')]); });
+        const nm = t.name || t.brand || t.operator || '', refill = c === 0 && (t['drinking_water:refill'] === 'yes' || t.refill === 'yes') && !/^(drinking_water|water_point)$/.test(t.amenity || ''),
+          wc = c === 0 && t.amenity === 'toilets';
+        els.set(e.type[0] + e.id, [e.type[0] + e.id, +la.toFixed(5), +lo.toFixed(5), c, refill ? `Refill${nm ? ': ' + nm : ''}` : wc ? `Toilette mit Trinkwasser${nm ? ': ' + nm : ''}` : nm,
+          c === 0 && t.seasonal ? 'saisonal: ' + t.seasonal : (t.opening_hours || '')]); });
       blocks.forEach(b => done.add(b));
       rec.pois.done = [...done]; rec.pois.e = [...els.values()]; rec.pois.built = Date.now();
       dl.done = done.size; await dbPut(rec).catch(() => {});
@@ -570,19 +573,43 @@ $('vpList').addEventListener('click', e => { const b = e.target.closest('button[
   $('vpMap').scrollIntoView({ block: 'center', behavior: 'smooth' }); vpMap.setView([p.lat, p.lon], Math.max(vpMap.getZoom(), 15));
   setTimeout(() => { vpMapUpdate(p.id); const m = vpMarkers[p.id]; if (m) m.openPopup(); }, 350); });
 // Karte
+let vpGoogle = false, gmapsP = null;
 let vpMap = null, vpLayer = null, vpMeM = null, vpAcc = null, vpRouteAll = null, vpRouteAhead = null, vpMarkers = {}, leafletP = null;
 function loadLeaflet() { if (window.L) return Promise.resolve(); if (leafletP) return leafletP;
   leafletP = new Promise((ok, bad) => { const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'lib/leaflet.css'; document.head.appendChild(css);
     const js = document.createElement('script'); js.src = 'lib/leaflet.js'; js.onload = ok; js.onerror = bad; document.head.appendChild(js); }); return leafletP; }
 const routePts = (k0, k1) => { const a = [], i0 = Math.max(0, Math.floor(k0 / STEP)), i1 = Math.min(R.N - 1, Math.ceil(k1 / STEP)), st = Math.max(1, Math.round((i1 - i0) / 1500));
   for (let i = i0; i <= i1; i += st) a.push([R.T.lat[i], R.T.lon[i]]); return a; };
+// Google-Karte: Schlüssel kommt vom Dienst-Server (nie aus dem Repo). Ohne Netz oder Schlüssel bleibt es bei Esri (mit Kartenbildern aus dem Speicher).
+function loadGoogleMaps(key) {
+  if (gmapsP) return gmapsP;
+  gmapsP = new Promise((ok, bad) => {
+    const to = setTimeout(() => bad(new Error('timeout')), 15000);
+    window.__tonttuGm = () => { clearTimeout(to); const js = document.createElement('script'); js.src = 'lib/googlemutant.js?v=1'; js.onload = ok; js.onerror = bad; document.head.appendChild(js); };
+    const s = document.createElement('script'); s.async = true; s.onerror = () => { clearTimeout(to); bad(new Error('Google Maps')); };
+    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&language=de&region=DE&callback=__tonttuGm`;
+    document.head.appendChild(s);
+  }).catch(e => { gmapsP = null; throw e; });
+  return gmapsP;
+}
 function vpInitMap() {
   if (vpMap) { vpMap.invalidateSize(); return; }
-  loadLeaflet().then(() => {
+  loadLeaflet().then(async () => {
     if (vpMap || !R) return;
     vpMap = L.map('vpMap', { zoomControl: true });
     if (POS) vpMap.setView([POS.lat, POS.lon], 14); else vpFitAhead(true);
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, crossOrigin: true, attribution: 'Karte © Esri, HERE, Garmin, © OpenStreetMap; Orte © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(vpMap);
+    const osmAttr = 'Orte © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+    const esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, crossOrigin: true, attribution: 'Karte © Esri, HERE, Garmin, © OpenStreetMap; ' + osmAttr });
+    let goog = null;
+    if (PXCAP.map && PXCAP.mapsKey && navigator.onLine && SET.mapBase !== 'esri') {
+      try { await loadGoogleMaps(PXCAP.mapsKey); goog = L.gridLayer.googleMutant({ type: 'roadmap', maxZoom: 19, attribution: osmAttr }); } catch (e) { goog = null; }
+    }
+    if (!vpMap) return;
+    (goog || esri).addTo(vpMap); vpGoogle = !!goog;
+    if (goog) {
+      L.control.layers({ 'Google': goog, 'Esri (offline)': esri }, null, { position: 'topright' }).addTo(vpMap);
+      vpMap.on('baselayerchange', e => { vpGoogle = e.layer === goog; SET.mapBase = vpGoogle ? 'google' : 'esri'; saveSet(); vpMap.closePopup(); });
+    }
     vpRouteAll = L.polyline(routePts(0, R.total), { color: '#d7193c', weight: 3, opacity: .55 }).addTo(vpMap);
     vpLayer = L.layerGroup().addTo(vpMap);
     vpMap.on('moveend', () => setTimeout(() => vpMapUpdate(), 0));
@@ -603,8 +630,39 @@ function vpMapUpdate(force) {
     const ico = L.divIcon({ className: '', html: `<div class="vpi" style="background:${c[3]}">${c[2]}</div>`, iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -14] });
     vpMarkers[p.id] = L.marker([p.lat, p.lon], { icon: ico, title: vpName(p) }).bindPopup(`<b>${esc(vpName(p))}</b><br>${c[1]} · km ${C.kmf(p.km)} · ${vpOffTxt(p)}` + (p.km >= k0 ? `<br>noch ${C.kmf(p.km - k0)} km` : '') +
       (st.txt ? `<br><span class="${ohCls(st)}">${esc(st.txt)}</span>` : '') + (p.oh && p.c !== 0 ? `<br><small>${esc(p.oh)}</small>` : '') +
+      (vpHoursOk(p) ? `<div class="gh" data-ghout="${p.id}"><button type="button" class="ghb" data-gh="${p.id}">Öffnungszeiten von Google</button></div>` : '') +
       `<br><a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}&travelmode=bicycling" target="_blank" rel="noopener">Hinfahren (Karten-App)</a>`).addTo(vpLayer); });
   $('vpMapNote').textContent = (POS ? `Du: blauer Punkt (${C.fmtClock(POS.t)}). ` : SET.gps ? 'Warte auf GPS … ' : 'GPS ist aus: „Meine Position“ tippen. ') + note;
+}
+// Öffnungszeiten von Google nur auf der Google-Karte (Google-Bedingungen) und nicht für Wasserstellen und Friedhöfe.
+// Ergebnisse bleiben nur bis zum Neuladen der App im Speicher, gespeichert wird nichts.
+const vpHoursOk = p => vpGoogle && PXCAP.hours && PROXY() && p.c !== 0 && p.c !== 8;
+const GH = new Map();
+function ghHtml(p, g) {
+  if (!g) return '<small>Bei Google nicht gefunden.</small>';
+  if (g.err) return `<small>Google gerade nicht erreichbar.</small>`;
+  const t = vpEta(p.km), o = g.oh ? C.ohAt(g.oh, t ?? Date.now()) : { open: null, txt: '' };
+  const when = t == null ? 'jetzt' : vpRacing() ? `bei Ankunft ca. ${C.fmtClock(t)}` : `laut Plan ${C.fmtT(t)}`;
+  const closed = /CLOSED_PERMANENTLY|CLOSED_TEMPORARILY/.test(g.status || '');
+  return `<b>Google${g.name ? ': ' + esc(g.name) : ''}</b><br>` +
+    (closed ? '<span class="oh-closed">laut Google geschlossen</span>' : o.open != null ? `<span class="${ohCls(o)}">${esc(when)}: ${esc(o.txt)}</span>` : '<small>keine Öffnungszeiten bei Google</small>') +
+    (g.week && g.week.length ? `<br><small>${g.week.map(esc).join('<br>')}</small>` : '') +
+    (g.url ? `<br><small><a href="${esc(g.url)}" target="_blank" rel="noopener">Quelle: Google Maps</a></small>` : '<br><small>Quelle: Google Maps</small>');
+}
+// Leaflet hält Klicks im Popup von document fern, darum in der Capture-Phase lauschen
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-gh]'); if (b && !b.disabled) ghClick(b); }, true);
+async function ghClick(b) {
+  if (!POIS) return;
+  const p = POIS.find(x => String(x.id) === b.dataset.gh); if (!p) return;
+  const box = b.closest('[data-ghout]'); b.disabled = true; b.textContent = 'frage Google …';
+  let g = GH.get(p.id);
+  if (g === undefined) {
+    try { const j = await px(`/v1/hours?q=${encodeURIComponent(p.name || VPC[p.c][1])}&lat=${p.lat.toFixed(5)}&lon=${p.lon.toFixed(5)}`); g = j.found ? j : null; GH.set(p.id, g); }
+    catch (x) { g = { err: true }; }
+  }
+  if (!box.isConnected) return; box.innerHTML = ghHtml(p, g);
+  // Größe des Popups anpassen, ohne den Inhalt neu zu setzen (update() würde ihn überschreiben)
+  const pp = vpMap && vpMap._popup; if (pp && pp.isOpen() && pp._updateLayout) { pp._updateLayout(); pp._updatePosition(); }
 }
 function vpShowMe() { if (!vpMap || !POS) return; const ll = [POS.lat, POS.lon];
   if (!vpMeM) { vpAcc = L.circle(ll, { radius: POS.acc || 30, color: '#2f7fd8', weight: 1, fillOpacity: .12, interactive: false }).addTo(vpMap);
@@ -728,7 +786,7 @@ $('qSet').addEventListener('change', e => { const k = e.target.dataset.qk; if (!
   SET.qHide = SET.qHide.filter(x => x !== k); if (!e.target.checked) SET.qHide.push(k); saveSet(); buildGrid(); });
 function renderProxy(msg) {
   $('proxyIn').value = SET.proxy || '';
-  $('proxyInfo').textContent = msg || (PROXY() ? `Dienst-Server ${PROXY()}${SET.proxy ? '' : ' (fest eingestellt)'}. Wetter: ${PXCAP.weather ? 'Apple WeatherKit' : 'Open-Meteo'}. Orte und Ortssuche: ${PXCAP.places ? 'Geoapify' : 'Overpass und Nominatim'}.` : 'Kein Dienst-Server: Wetter von Open-Meteo, Orte von Overpass, Ortssuche von Nominatim (nur für private Nutzung).');
+  $('proxyInfo').textContent = msg || (PROXY() ? `Dienst-Server ${PROXY()}${SET.proxy ? '' : ' (fest eingestellt)'}. Wetter: ${PXCAP.weather ? 'Apple WeatherKit' : 'Open-Meteo'}. Orte und Ortssuche: ${PXCAP.places ? 'Geoapify' : 'Overpass und Nominatim'}. Karte: ${PXCAP.map ? 'Google' : 'Esri'}${PXCAP.hours ? ', Öffnungszeiten von Google beim Antippen' : ''}.` : 'Kein Dienst-Server: Wetter von Open-Meteo, Orte von Overpass, Ortssuche von Nominatim (nur für private Nutzung).');
 }
 $('proxySave').addEventListener('click', async () => {
   const v = $('proxyIn').value.trim().replace(/\/+$/, '');
@@ -737,8 +795,8 @@ $('proxySave').addEventListener('click', async () => {
   if (!v) return renderProxy();
   renderProxy('Prüfe …');
   try { const c = await pxPing();
-    renderProxy(`Verbunden. Wetter: ${c.weather ? 'Apple WeatherKit' : 'weiter Open-Meteo (kein WeatherKit-Schlüssel)'}. Orte und Ortssuche: ${c.places ? 'Geoapify' : 'weiter Overpass und Nominatim (kein Geoapify-Schlüssel)'}.`); }
-  catch (e) { PXCAP = { weather: false, places: false }; renderProxy(`Nicht erreichbar (${e.message}). Bis das klappt, nutzt die App die freien Dienste.`); }
+    renderProxy(`Verbunden. Wetter: ${c.weather ? 'Apple WeatherKit' : 'weiter Open-Meteo (kein WeatherKit-Schlüssel)'}. Orte und Ortssuche: ${c.places ? 'Geoapify' : 'weiter Overpass und Nominatim (kein Geoapify-Schlüssel)'}. Karte: ${c.map ? 'Google' : 'Esri'}. Öffnungszeiten von Google: ${c.hours ? 'ja' : 'nein'}.`); vpReset(); }
+  catch (e) { PXCAP = { weather: false, places: false, map: false, hours: false, mapsKey: '' }; renderProxy(`Nicht erreichbar (${e.message}). Bis das klappt, nutzt die App die freien Dienste.`); }
 });
 $('proxyOff').addEventListener('click', () => { SET.proxy = ''; saveSet(); WIND = null; pxPing().catch(() => {}).then(() => renderProxy()); });
 // Beim Start: zuletzt bekannte Fähigkeiten nehmen und mit Netz neu fragen
@@ -934,7 +992,7 @@ $('wizNext').addEventListener('click', async () => {
 document.addEventListener('input', e => { if (e.target.closest && e.target.closest('#wzStops')) $('wizErr').textContent = ''; });
 
 // ---------- Start ----------
-function vpReset() { if (vpMap) { vpMap.remove(); vpMap = null; vpRouteAhead = null; vpMeM = null; vpAcc = null; } }
+function vpReset() { if (vpMap) { vpMap.remove(); vpMap = null; vpRouteAhead = null; vpMeM = null; vpAcc = null; vpGoogle = false; } }
 function renderAll() { if (!ROUTE) return; render(); if (SET.tab === 'set') renderSettings(); }
 function maybeDownload() { if (ROUTE && navigator.onLine && ROUTE.pois && ROUTE.pois.done.length < ROUTE.pois.blocks && !(dl && dl.running)) vpDownload(); }
 (async () => {

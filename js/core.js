@@ -197,7 +197,7 @@ let FMT = mkFmt();
 const fmtT = ms => FMT.T.format(ms).replace(',', '');
 const fmtClock = ms => FMT.C.format(ms);
 const fmtDate = ms => FMT.D.format(ms).replace(',', '');
-function zParts(ms) { const o = {}; FMT.P.formatToParts(ms).forEach(p => { o[p.type] = +p.value || p.value; }); return o; }
+function zParts(ms) { const o = {}; FMT.P.formatToParts(ms).forEach(p => { o[p.type] = /^\d+$/.test(p.value) ? +p.value : p.value; }); return o; }
 // "2027-05-22T10:00" in Zeitzone TZ -> ms
 function zonedToMs(str) {
   const [d, t] = str.split('T'), [Y, Mo, D] = d.split('-').map(Number), [h, mi] = (t || '00:00').split(':').map(Number);
@@ -688,6 +688,9 @@ function osmCat(t) {
   if (a === 'drinking_water' || a === 'water_point') return 0;
   if (t.man_made === 'water_tap' && t.drinking_water !== 'no') return 0;
   if (t.natural === 'spring' && t.drinking_water === 'yes') return 0;
+  // weitere Wasserquellen: Trinkbrunnen, Brunnen und Toiletten mit Trinkwasser, Refill-Stationen (Cafés und Läden füllen Flaschen gratis auf)
+  if ((a === 'fountain' || a === 'toilets' || t.man_made === 'water_well') && t.drinking_water === 'yes') return 0;
+  if (t['drinking_water:refill'] === 'yes' || t.refill === 'yes') return 0;
   if (s === 'bakery' || s === 'pastry') return 1;
   if (s === 'butcher') return 2;
   if (a === 'fast_food') return 3;

@@ -11,7 +11,7 @@ const ok = j => new Response(JSON.stringify(j), { status: 200 });
 
 test('ping zeigt, was eingerichtet ist', async () => {
   const r = await call('/v1/ping', ENV); assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { ok: true, weather: false, places: true });
+  assert.deepEqual(await r.json(), { ok: true, weather: false, places: true, map: false, hours: false, mapsKey: '' });
   assert.equal(r.headers.get('Access-Control-Allow-Origin'), ORIGIN);
 });
 
@@ -74,4 +74,33 @@ test('WeatherKit-Stunden in Open-Meteo-Form', () => {
 test('featToEl ohne Roh-Tags nimmt die Kategorie', () => {
   const el = featToEl({ properties: { lat: 1, lon: 2, place_id: 'x', categories: ['service.vehicle.fuel'], opening_hours: '24/7' } });
   assert.deepEqual(el.tags, { amenity: 'fuel', opening_hours: '24/7' });
+});
+
+import { periodsToOH } from './worker.js';
+test('Google-Öffnungszeiten werden zu OSM opening_hours', () => {
+  assert.equal(periodsToOH({ periods: [{ open: { day: 0, hour: 0, minute: 0 } }] }), '24/7');
+  const p = (d, h, m, cd, ch, cm) => ({ open: { day: d, hour: h, minute: m }, close: { day: cd, hour: ch, minute: cm } });
+  assert.equal(periodsToOH({ periods: [p(1, 6, 0, 1, 12, 0), p(1, 14, 0, 1, 18, 30), p(6, 7, 0, 6, 12, 0), p(5, 18, 0, 6, 2, 0), p(0, 8, 0, 1, 0, 0)] }),
+    'Mo 06:00-12:00,14:00-18:30; Fr 18:00-02:00; Sa 07:00-12:00; Su 08:00-24:00');
+});
+
+test('Öffnungszeiten: Textsuche nur nach ID, dann Details', async () => {
+  const m = mockFetch((u, i) => {
+    if (u.includes(':searchText')) { assert.equal(i.headers['X-Goog-FieldMask'], 'places.id'); return ok({ places: [{ id: 'ChIJ1' }] }); }
+    return ok({ id: 'ChIJ1', displayName: { text: 'Bäckerei Mayer' }, location: { latitude: 50.0001, longitude: 10.0001 }, businessStatus: 'OPERATIONAL',
+      regularOpeningHours: { weekdayDescriptions: ['Montag: 06:00–18:00'], periods: [{ open: { day: 1, hour: 6, minute: 0 }, close: { day: 1, hour: 18, minute: 0 } }] },
+      currentOpeningHours: { openNow: true }, googleMapsUri: 'https://maps.google.com/?cid=1' });
+  });
+  try {
+    const r = await call('/v1/hours?q=B%C3%A4ckerei%20Mayer&lat=50&lon=10', { ...ENV, GOOGLE_PLACES_KEY: 'g' });
+    const j = await r.json();
+    assert.equal(j.found, true); assert.equal(j.oh, 'Mo 06:00-18:00'); assert.equal(j.openNow, true); assert.ok(j.d < 20);
+    assert.match(m.seen[1], /places\/ChIJ1\?languageCode=de/);
+  } finally { m.done(); }
+});
+
+test('ping meldet Google-Karte und Schlüssel', async () => {
+  const r = await call('/v1/ping', { ...ENV, GOOGLE_MAPS_BROWSER_KEY: 'browser', GOOGLE_PLACES_KEY: 'srv' });
+  const j = await r.json(); assert.equal(j.map, true); assert.equal(j.hours, true); assert.equal(j.mapsKey, 'browser');
+  assert.ok(!JSON.stringify(j).includes('srv'));
 });

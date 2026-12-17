@@ -5,14 +5,17 @@
 //   GEOAPIFY_KEY                       Orte entlang der Strecke und Ortssuche (Geoapify)
 //   WK_TEAM_ID, WK_SERVICE_ID,
 //   WK_KEY_ID, WK_PRIVATE_KEY          Wetter über Apple WeatherKit (optional; ohne bleibt die App bei Open-Meteo)
+//   GOOGLE_MAPS_BROWSER_KEY            Google-Karte in der App (Maps JavaScript API, im Google-Konto auf die App-Adresse beschränkt)
+//   GOOGLE_PLACES_KEY                  Öffnungszeiten von Google beim Antippen eines Orts (Places API New, nur für diesen Worker)
 //   ALLOWED_ORIGINS                    erlaubte Herkunft, durch Komma getrennt (Variable in wrangler.toml)
 //
 // Wege:
-//   GET  /v1/ping                       -> { ok, weather, places }
+//   GET  /v1/ping                       -> { ok, weather, places, map, hours, mapsKey }
 //   GET  /v1/wind?lat=a,b&lon=c,d&start=unix&end=unix -> [{ hourly: { time, wind_speed_10m, wind_direction_10m, wind_gusts_10m } }, …]
 //   GET  /v1/temp?latitude=..&longitude=..             -> { current: { temperature_2m } }
 //   POST /v1/places { boxes: [[s,w,n,e], …] }          -> { elements: [{ type, id, lat, lon, tags }, …] }
 //   GET  /v1/geocode?q=..&bbox=w,s,e,n                 -> [{ label, lat, lon }, …]
+//   GET  /v1/hours?q=Name&lat=..&lon=..                -> { found, name, oh, week, status, url, d }
 
 const MAX_POINTS = 30, MAX_BOXES = 10;
 
@@ -40,7 +43,8 @@ export default {
     if (!okOrigin) return json({ error: 'origin not allowed' }, 403);
     const url = new URL(req.url), path = url.pathname.replace(/\/+$/, '');
     try {
-      if (path === '/v1/ping') return json({ ok: true, weather: hasWK(env), places: !!env.GEOAPIFY_KEY });
+      if (path === '/v1/ping') return json({ ok: true, weather: hasWK(env), places: !!env.GEOAPIFY_KEY, map: !!env.GOOGLE_MAPS_BROWSER_KEY, hours: !!env.GOOGLE_PLACES_KEY, mapsKey: env.GOOGLE_MAPS_BROWSER_KEY || '' });
+      if (path === '/v1/hours') return json(await hours(url, env));
       if (path === '/v1/wind') return json(await wind(url, env, ctx), 200, { 'Cache-Control': 'private, max-age=600' });
       if (path === '/v1/temp') return json(await temp(url, env), 200, { 'Cache-Control': 'private, max-age=600' });
       if (path === '/v1/places' && req.method === 'POST') return json(await places(await req.json(), env));
@@ -154,4 +158,47 @@ async function geocode(url, env) {
   if (bb.length === 4 && !bb.some(isNaN)) u += `&bias=rect:${bb.join(',')}`;
   const j = await getJSON(u);
   return (j.results || []).map(r => ({ label: String(r.formatted || r.name || '').split(',').slice(0, 3).join(',').trim(), lat: +r.lat, lon: +r.lon }));
+}
+
+// ---------- Google Places (Öffnungszeiten beim Antippen) ----------
+// Schritt 1: Textsuche nur nach der Ort-ID (bei Google kostenlos), eng begrenzt auf ±200 m um den OSM-Ort.
+// Schritt 2: Place Details mit Öffnungszeiten (Enterprise, 1.000 im Monat frei). Nichts davon wird gespeichert.
+const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+const hm = (h, m) => `${String(h).padStart(2, '0')}:${String(m || 0).padStart(2, '0')}`;
+// Google-Öffnungszeiten (periods) -> OSM opening_hours, damit die App „offen bei Ankunft“ wie bei OSM rechnen kann
+export function periodsToOH(roh) {
+  const ps = (roh && roh.periods) || [];
+  if (!ps.length) return '';
+  if (ps.length === 1 && ps[0].open && !ps[0].close && (ps[0].open.hour || 0) === 0 && (ps[0].open.minute || 0) === 0) return '24/7';
+  const byDay = new Map();
+  for (const p of ps) {
+    if (!p.open) continue;
+    const o = p.open, c = p.close || { day: o.day, hour: 24, minute: 0 };
+    const start = (o.hour || 0) * 60 + (o.minute || 0);
+    let span = ((c.day - o.day + 7) % 7) * 1440 + (c.hour || 0) * 60 + (c.minute || 0);
+    if (span <= start) span += 7 * 1440; // schließt erst in der Folgewoche
+    // bis Mitternacht als 24:00, darüber hinaus wie in OSM als Uhrzeit nach Mitternacht (Fr 18:00-02:00)
+    const end = span <= 1440 ? hm(Math.floor(span / 60), span % 60) : hm(c.hour, c.minute);
+    if (!byDay.has(o.day)) byDay.set(o.day, []);
+    byDay.get(o.day).push(`${hm(o.hour, o.minute)}-${end}`);
+  }
+  return [1, 2, 3, 4, 5, 6, 0].filter(d => byDay.has(d)).map(d => `${DAYS[d]} ${byDay.get(d).join(',')}`).join('; ');
+}
+const dist = (a, b, c, d) => { const r = Math.PI / 180, x = (d - b) * r * Math.cos((a + c) / 2 * r), y = (c - a) * r; return Math.hypot(x, y) * 6371e3; };
+async function hours(url, env) {
+  if (!env.GOOGLE_PLACES_KEY) throw bad('hours not configured', 501);
+  const q = (url.searchParams.get('q') || '').trim().slice(0, 120), lat = +url.searchParams.get('lat'), lon = +url.searchParams.get('lon');
+  if (!q || isNaN(lat) || isNaN(lon)) throw bad('q/lat/lon');
+  const H = { 'Content-Type': 'application/json', 'X-Goog-Api-Key': env.GOOGLE_PLACES_KEY };
+  const d = 0.002;
+  const s = await getJSON('https://places.googleapis.com/v1/places:searchText', { method: 'POST', headers: { ...H, 'X-Goog-FieldMask': 'places.id' },
+    body: JSON.stringify({ textQuery: q, languageCode: 'de', pageSize: 1, locationRestriction: { rectangle: { low: { latitude: lat - d, longitude: lon - d * 1.5 }, high: { latitude: lat + d, longitude: lon + d * 1.5 } } } }) });
+  const id = s.places && s.places[0] && s.places[0].id;
+  if (!id) return { found: false };
+  const p = await getJSON(`https://places.googleapis.com/v1/places/${encodeURIComponent(id)}?languageCode=de`, { headers: { ...H, 'X-Goog-FieldMask': 'id,displayName,location,businessStatus,regularOpeningHours,currentOpeningHours,googleMapsUri' } });
+  const m = p.location ? Math.round(dist(lat, lon, p.location.latitude, p.location.longitude)) : null;
+  if (m != null && m > 250) return { found: false };
+  const roh = p.regularOpeningHours || p.currentOpeningHours;
+  return { found: true, name: p.displayName && p.displayName.text || '', status: p.businessStatus || '', oh: periodsToOH(roh),
+    week: (roh && roh.weekdayDescriptions) || [], openNow: p.currentOpeningHours ? !!p.currentOpeningHours.openNow : null, url: p.googleMapsUri || '', d: m };
 }

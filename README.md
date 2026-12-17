@@ -7,11 +7,11 @@ Begleiter für lange Radrennen und Brevets, als installierbare Web-App: https://
 - Teilen (Symbol oben rechts): Standort als Schnappschuss per WhatsApp, E-Mail usw. Text mit km, Rest-km und -hm, Lage zum Plan, nächstem Schlafstopp, Ankunft und Google-Maps-Link; dazu ein Bild der Gesamtstrecke mit eigener Position und Höhenprofil, optional die Strecke als GPX. Ohne Server, kein Live-Tracking.
 - Fahrer: Energie-Bilanz mit Verpflegungs-Buttons (eigene Liste, neue Dinge als Button merken, lange drücken zum Entfernen), freie Eingabe.
 - intervals.icu (optional): Gewicht/Größe holen und den Verbrauch aus den eigenen langen Fahrten kalibrieren.
-- Verpflegung: Wasser, Bäckereien, Metzgereien, Imbisse, Restaurants, Tankstellen u. a. bis 300 m neben der Strecke aus OpenStreetMap, einmal geladen und offline verfügbar, mit Karte und Öffnungszeit bei Ankunft.
+- Verpflegung: Wasser (auch Trinkbrunnen, Toiletten mit Trinkwasser und Refill-Stationen), Bäckereien, Metzgereien, Imbisse, Restaurants, Tankstellen u. a. bis 300 m neben der Strecke aus OpenStreetMap, einmal geladen und offline verfügbar, mit Karte und Öffnungszeit bei Ankunft.
 
 Alle Daten bleiben auf dem Gerät (IndexedDB/localStorage), auch der intervals.icu-Schlüssel. Kein Server, kein Konto.
 
 Aufbau: `index.html`, `css/app.css`, `js/core.js` (Rechenlogik, auch in Node testbar), `js/app.js` (Oberfläche), `js/share.js` (Teilen-Bild und -Dialog), `sw.js` (offline; bei Änderungen den Cache-Namen hochzählen), `lib/` Leaflet, `fonts/` Barlow.
 Dienste: OpenStreetMap Nominatim (Ortssuche), Overpass (Verpflegungsorte), Esri World Street Map (Karte), Open-Meteo (Temperatur, Wind), intervals.icu.
 
-Dienst-Server (optional, Ordner `proxy/`): ein Cloudflare Worker, der die API-Schlüssel hält. Mit ihm kommen Verpflegungsorte und Ortssuche von Geoapify und, sobald WeatherKit-Schlüssel hinterlegt sind, Wind und Temperatur von Apple WeatherKit. Die Adresse steht in `js/config.js` oder zum Testen in ⚙ › Dienste. Ohne Adresse nutzt die App die freien Dienste wie oben. Einrichtung: `proxy/README.md`.
+Dienst-Server (optional, Ordner `proxy/`): ein Cloudflare Worker, der die API-Schlüssel hält. Mit ihm kommen Verpflegungsorte und Ortssuche von Geoapify, die Karte von Google mit Öffnungszeiten von Google beim Antippen eines Orts und, sobald WeatherKit-Schlüssel hinterlegt sind, Wind und Temperatur von Apple WeatherKit. Die Adresse steht in `js/config.js` oder zum Testen in ⚙ › Dienste. Ohne Adresse nutzt die App die freien Dienste wie oben. Einrichtung: `proxy/README.md`.
