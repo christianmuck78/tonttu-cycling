@@ -486,18 +486,37 @@ async function kvmFetch(blocks) {
     if (!res.ok) throw new Error('HTTP ' + res.status); const j = await res.json(); return j.visible || []; }
   finally { clearTimeout(to); }
 }
-// Lädt alle Orte entlang der aktiven Strecke; fortsetzbar, speichert nach jedem Abschnitt
-async function vpDownload() {
-  if (!ROUTE || (dl && dl.running)) return;
+// Zwei Arten zu laden (⚙ › Verpflegungsorte): ganze Strecke vorab (offline nutzbar) oder nur online,
+// was gerade gebraucht wird: die Abschnitte im Kartenausschnitt und in der Vorausschau.
+const vpOnline = () => SET.vp.mode === 'view';
+const kmBlk = km => Math.floor(km / C.STEP / BLK);
+let vpWantLater = false, vpNeedT = null;
+function vpNeedSoon(ms = 700) { if (!vpOnline()) return; clearTimeout(vpNeedT); vpNeedT = setTimeout(vpNeed, ms); }
+function vpNeed() {
+  if (!ROUTE || !R || !vpOnline() || !navigator.onLine) return;
+  const NB = Math.ceil((R.N - 1) / BLK), done = new Set(ROUTE.pois && ROUTE.pois.v === POIS_V ? ROUTE.pois.done : []), want = new Set();
+  for (let b = Math.max(0, kmBlk(vpK0() - 0.3)); b <= Math.min(NB - 1, kmBlk(vpK0() + SET.vp.ahead)); b++) want.add(b);
+  if (vpMap && vpMap._loaded && SET.tab === 'vp' && vpMap.getZoom() >= 10) {
+    const bb = vpMap.getBounds();
+    for (let b = 0; b < NB; b++) { const [s, w, n, e] = vpRect(b); if (bb.intersects([[s, w], [n, e]])) want.add(b); }
+  }
+  const list = [...want].filter(b => !done.has(b)).sort((a, b) => a - b).slice(0, 40);
+  if (list.length) vpDownload(list);
+}
+// Lädt Orte entlang der aktiven Strecke: alle Abschnitte oder nur die in want; fortsetzbar, speichert nach jedem Abschnitt
+async function vpDownload(want) {
+  if (!ROUTE) return;
+  if (dl && dl.running) { if (want) vpWantLater = true; return; }
   const rec = ROUTE, NB = Math.ceil((R.N - 1) / BLK);
   rec.pois = rec.pois || { built: null, done: [], e: [], blocks: NB, v: POIS_V };
   if (rec.pois.blocks !== NB) { rec.pois = { built: null, done: [], e: [], blocks: NB, v: POIS_V }; }
   const done = new Set(rec.pois.done), els = new Map(rec.pois.e.map(x => [x[0], x]));
-  dl = { running: true, done: done.size, total: NB, err: '', route: rec.id }; vpStatus();
+  const list = want || [...Array(NB).keys()];
+  dl = { running: true, part: !!want, stop: false, done: done.size, total: NB, err: '', route: rec.id }; vpStatus();
   let fails = 0;
-  for (let g = 0; g < NB; g += GROUP) {
-    if (ROUTE !== rec) break;
-    const blocks = []; for (let b = g; b < Math.min(NB, g + GROUP); b++) if (!done.has(b)) blocks.push(b);
+  for (let g = 0; g < list.length; g += GROUP) {
+    if (ROUTE !== rec || dl.stop) break;
+    const blocks = list.slice(g, g + GROUP).filter(b => !done.has(b));
     if (!blocks.length) continue;
     if (!navigator.onLine) { dl.err = 'Kein Netz. Das Laden geht weiter, sobald du wieder Empfang hast und die App offen ist.'; break; }
     try {
@@ -511,32 +530,48 @@ async function vpDownload() {
       blocks.forEach(b => done.add(b));
       rec.pois.done = [...done]; rec.pois.e = [...els.values()]; rec.pois.built = Date.now();
       dl.done = done.size; await dbPut(rec).catch(() => {});
-      if (done.size % 25 < GROUP || done.size === NB) { POIS = C.placePOIs(R, rec.pois.e); if (SET.tab === 'vp') vpRender(); }
+      if (want || done.size % 25 < GROUP || done.size === NB) { POIS = C.placePOIs(R, rec.pois.e); if (SET.tab === 'vp') vpRender(); }
       vpStatus();
     } catch (e) {
       fails++; dl.err = 'OpenStreetMap ist gerade überlastet, ich versuche es weiter …'; vpStatus();
-      if (fails >= 6) { dl.err = 'OpenStreetMap antwortet nicht. „Weiter laden“ tippen oder später nochmal.'; break; }
+      if (fails >= (want ? 3 : 6)) { dl.err = want ? 'OpenStreetMap antwortet nicht. Ich versuche es beim nächsten Verschieben der Karte wieder.' : 'OpenStreetMap antwortet nicht. „Weiter laden“ tippen oder später nochmal.'; break; }
       await new Promise(r => setTimeout(r, 15000 * fails)); g -= GROUP;
     }
   }
   dl.running = false; POIS = C.placePOIs(R, rec.pois.e); vpStatus(); if (SET.tab === 'vp') vpRender(); if (SET.tab === 'set') renderSettings();
+  if (vpWantLater) { vpWantLater = false; vpNeedSoon(100); }
 }
 function vpStatus() {
   const box = $('vpLoadBox'), set = $('poiStatus'); if (!ROUTE) return;
   const p = ROUTE.pois, NB = Math.ceil((R.N - 1) / BLK), d = dl && dl.route === ROUTE.id ? dl : null;
   const doneN = p ? p.done.length : 0, complete = p && doneN >= NB;
   let html = '';
-  if (d && d.running) html = `<div class="box"><b>Lade Verpflegungsorte … ${Math.round(doneN / NB * 100)} %</b><div class="prog"><i style="width:${doneN / NB * 100}%"></i></div><p class="hint">${C.kmi(doneN * 5)} von ${C.kmi(R.total)} km. Die App kann dabei offen bleiben und benutzt werden.${d.err ? ' ' + esc(d.err) : ''}</p></div>`;
+  if (vpOnline()) {
+    if (d && d.running) html = `<p class="hint"><b>Lade Orte für diesen Abschnitt …</b>${d.err ? ' ' + esc(d.err) : ''}</p>`;
+    else if (!navigator.onLine) html = `<p class="hint">Kein Netz: Du siehst nur Orte, die schon geladen sind.</p>`;
+    else if (d && d.err) html = `<p class="hint">${esc(d.err)}</p>`;
+  } else if (d && d.running) html = `<div class="box"><b>Lade Verpflegungsorte … ${Math.round(doneN / NB * 100)} %</b><div class="prog"><i style="width:${doneN / NB * 100}%"></i></div><p class="hint">${C.kmi(doneN * 5)} von ${C.kmi(R.total)} km. Die App kann dabei offen bleiben und benutzt werden.${d.err ? ' ' + esc(d.err) : ''}</p></div>`;
   else if (!complete) html = `<div class="box"><b>${doneN ? `Verpflegungsorte für ${C.kmi(doneN * 5)} von ${C.kmi(R.total)} km geladen` : 'Verpflegungsorte noch nicht geladen'}</b><p class="hint">Einmal mit Netz laden, danach gehen sie auch offline. Dauert je nach Strecke einige Minuten.${d && d.err ? ' ' + esc(d.err) : ''}</p><div class="row"><button type="button" class="main" data-dl="1">${doneN ? 'Weiter laden' : 'Jetzt laden'}</button></div></div>`;
   if (p && doneN) html += `<p class="hint">Orte: © OpenStreetMap-Mitwirkende${PLP() ? ' · Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a>' : ''} · Refill-Stationen: <a href="${KVM_LINK}" target="_blank" rel="noopener">Karte von morgen</a> (ODbL)</p>`;
   box.innerHTML = html;
-  if (set) set.innerHTML = (complete ? `Alle Orte geladen: ${C.kc(p.e.length)} Orte, Stand ${new Date(p.built).toLocaleDateString('de-DE')}.` : html ? '' : '') +
+  const modeHtml = `<div class="chips seg" role="group" aria-label="Verpflegungsorte laden"><button type="button" data-vpmode="all" aria-pressed="${!vpOnline()}">Ganze Strecke vorab</button><button type="button" data-vpmode="view" aria-pressed="${vpOnline()}">Nur online im Ausschnitt</button></div>` +
+    `<p class="hint">${vpOnline() ? 'Die App lädt Orte erst, wenn sie gebraucht werden: für den Kartenausschnitt und die Vorausschau. Ohne Netz siehst du nur, was schon geladen ist.' : 'Die App lädt einmal alle Orte entlang der Strecke. Danach gehen sie auch ohne Netz.'}</p>`;
+  if (set && vpOnline()) { set.innerHTML = modeHtml + `<p class="hint">Geladen: Orte für ${C.kmi(Math.min(R.total, doneN * 5))} von ${C.kmi(R.total)} km${p && doneN ? `, ${C.kc(p.e.length)} Orte` : ''}.</p>` +
+    (p && doneN ? '<div class="row"><button type="button" data-dl="del">Orte löschen</button></div>' : ''); return; }
+  if (set) set.innerHTML = modeHtml + (complete ? `Alle Orte geladen: ${C.kc(p.e.length)} Orte, Stand ${new Date(p.built).toLocaleDateString('de-DE')}.` : html ? '' : '') +
     `<div class="row">${complete ? '<button type="button" data-dl="new">Neu laden (aktualisieren)</button>' : d && d.running ? '' : `<button type="button" class="main" data-dl="1">${doneN ? 'Weiter laden' : 'Jetzt laden'}</button>`}${p && doneN ? '<button type="button" data-dl="del">Orte löschen</button>' : ''}</div>` + (d && d.running ? `<div class="prog"><i style="width:${doneN / NB * 100}%"></i></div>` : '');
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-dl]'); if (!b) return;
   if (b.dataset.dl === 'new') { ROUTE.pois = null; POIS = null; }
-  if (b.dataset.dl === 'del') { ROUTE.pois = null; POIS = null; saveRoute(); vpStatus(); renderSettings(); return; }
+  if (b.dataset.dl === 'del') { if (dl && dl.running) dl.stop = true; ROUTE.pois = null; POIS = null; saveRoute(); vpStatus(); renderSettings(); return; }
   vpDownload(); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-vpmode]'); if (!b || !ROUTE) return;
+  const m = b.dataset.vpmode; if ((SET.vp.mode || 'all') === m) return;
+  SET.vp.mode = m; saveSet();
+  if (m === 'view') { if (dl && dl.running && !dl.part) dl.stop = true; vpNeedSoon(100); } else if (dl && dl.running && dl.part) { dl.stop = true; vpWantLater = false; setTimeout(vpStart, 300); } else vpStart();
+  vpStatus(); });
+// Nach dem Anlegen einer Strecke, beim Start der App und wenn das Netz zurückkommt
+function vpStart() { if (vpOnline()) vpNeedSoon(100); else if (navigator.onLine) vpDownload(); }
 
 const vpRacing = () => race().km != null && !notStarted();
 const vpK0 = () => race().km ?? 0;
@@ -576,6 +611,7 @@ $('vpOff').addEventListener('click', e => { const b = e.target.closest('button')
 $('vpAhead').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; SET.vp.ahead = +b.dataset.v; saveSet(); vpShown = 40; vpRender(); vpFitAhead(); });
 function vpRender() {
   if (!ROUTE) return;
+  vpNeedSoon(1500);
   vpRenderControls(); vpStatus();
   const list = vpAheadList(), k0 = vpK0(), nx = list[0];
   $('vpNextT').textContent = race().km == null ? 'Ab dem Start (GPS aus)' : `Ab km ${C.kmf(k0)}`;
@@ -635,7 +671,7 @@ function vpInitMap() {
     }
     vpRouteAll = L.polyline(routePts(0, R.total), { color: '#d7193c', weight: 3, opacity: .55 }).addTo(vpMap);
     vpLayer = L.layerGroup().addTo(vpMap);
-    vpMap.on('moveend', () => setTimeout(() => vpMapUpdate(), 0));
+    vpMap.on('moveend', () => { setTimeout(() => vpMapUpdate(), 0); vpNeedSoon(); });
     vpShowMe(); vpMapUpdate();
   }).catch(() => { $('vpMapNote').textContent = 'Karte konnte nicht geladen werden. Die Liste unten geht trotzdem.'; });
 }
@@ -1004,7 +1040,7 @@ $('wizNext').addEventListener('click', async () => {
   if (st === 'done') {
     const rec = { id: uid(), created: Date.now(), name: d.name, gpxName: d.gpxName, track: d.track, start: d.start, finish: d.finish, cutoff: d.cutoff || null, tz: d.tz, draft: false,
       stops: d.stops.map(({ cands, ...s }) => s), finishNote: '', pois: null, race: null };
-    await dbPut(rec); useRoute(rec); vpReset(); $('wiz').hidden = true; W = null; SET.tab = 'race'; saveSet(); buildTabs(); renderAll(); setTab('race'); vpDownload(); return;
+    await dbPut(rec); useRoute(rec); vpReset(); $('wiz').hidden = true; W = null; SET.tab = 'race'; saveSet(); buildTabs(); renderAll(); setTab('race'); vpStart(); return;
   }
   W.i++; wizDraw();
 });
@@ -1016,7 +1052,7 @@ function vpReset() { if (vpMap) { vpMap.remove(); vpMap = null; vpRouteAhead = n
 function renderAll() { if (!ROUTE) return; render(); if (SET.tab === 'set') renderSettings(); }
 // v2: Orte mit Adresse (für „Ort ansehen“). Ältere Daten bleiben sichtbar und werden im Hintergrund neu geladen.
 const POIS_V = 2;
-function maybeDownload() { if (ROUTE && ROUTE.pois && ROUTE.pois.v !== POIS_V) { ROUTE.pois.done = []; ROUTE.pois.v = POIS_V; } if (ROUTE && navigator.onLine && ROUTE.pois && ROUTE.pois.done.length < ROUTE.pois.blocks && !(dl && dl.running)) vpDownload(); }
+function maybeDownload() { if (ROUTE && ROUTE.pois && ROUTE.pois.v !== POIS_V) { ROUTE.pois.done = []; ROUTE.pois.v = POIS_V; } if (vpOnline()) return vpNeedSoon(100); if (ROUTE && navigator.onLine && ROUTE.pois && ROUTE.pois.done.length < ROUTE.pois.blocks && !(dl && dl.running)) vpDownload(); }
 (async () => {
   try { ROUTES = await dbAll(); } catch (e) { ROUTES = []; }
   const rec = ROUTES.find(r => r.id === SET.activeRoute) || ROUTES[0];
@@ -1025,10 +1061,10 @@ function maybeDownload() { if (ROUTE && ROUTE.pois && ROUTE.pois.v !== POIS_V) {
   if (SET.gps) gpsOn(true); if (SET.wake) wake(true);
   maybeDownload();
 })();
-setInterval(() => { if (ROUTE && document.visibilityState === 'visible') render(); }, 30000);
+setInterval(() => { if (ROUTE && document.visibilityState === 'visible') { render(); vpNeedSoon(); } }, 30000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (SET.wake) wake(true); render(); } });
 window.addEventListener('online', maybeDownload);
 window.addEventListener('resize', debounce(() => ROUTE && drawProfile(), 200));
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-window.__ub = { get SET() { return SET; }, get ROUTE() { return ROUTE; }, get POIS() { return POIS; }, setKm, svc: { PROXY, WXP, PLP, WX_DAYS, WX_SRC, geocode, px, pxPing, renderProxy } };
+window.__ub = { get SET() { return SET; }, get vpMap() { return vpMap; }, get ROUTE() { return ROUTE; }, get POIS() { return POIS; }, setKm, svc: { PROXY, WXP, PLP, WX_DAYS, WX_SRC, geocode, px, pxPing, renderProxy } };
 })();
