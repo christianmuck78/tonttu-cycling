@@ -285,6 +285,60 @@ function gpsOn(on) {
 }
 $('gpsBtn').addEventListener('click', () => gpsOn(!SET.gps));
 
+// ---------- Standort mit Strecke teilen ----------
+function shareData(gp) {
+  const rc = race(), n = now(), tot = R.total, names = SET.riders.map(r => r.name).filter(Boolean);
+  const who = names.length > 2 ? names.slice(0, -1).join(', ') + ' und ' + names[names.length - 1] : names.join(' und ');
+  const fresh = POS && Date.now() - POS.t < 15 * MIN && !SET.test.on;
+  let km = rc.km;
+  if (km == null && gp) { const s = R.snap(gp.lat, gp.lon, null); if (!s.off) km = Math.round(s.km * 10) / 10; }
+  const pos = fresh ? [POS.lat, POS.lon] : gp ? [gp.lat, gp.lon] : km != null ? R.posAt(km) : null;
+  const before = notStarted(), lines = [], foot = [];
+  lines.push(`📍 ${who ? who + ' · ' : ''}${ROUTE.name}`);
+  if (km != null) {
+    const hmLeft = R.ascAt(tot) - R.ascAt(km), pct = Math.round(km / tot * 100);
+    lines.push(`km ${C.kmi(km)} von ${C.kmi(tot)} (${pct} %), Stand ${C.fmtT(rc.km != null && rc.kmT ? rc.kmT : n)}`);
+    lines.push(`Noch ${C.kmi(tot - km)} km und ${C.hmf(hmLeft)} hm bis ins Ziel.`);
+    foot.push(`Noch ${C.kmi(tot - km)} km · ${C.hmf(hmLeft)} hm bis ins Ziel`);
+  } else lines.push(`Gesamtstrecke: ${C.kmi(tot)} km und ${C.hmf(R.ascAt(tot))} hm.`);
+  if (R.timed && before) { lines.push(`Start: ${C.fmtDate(ROUTE.start)}. Geplante Ankunft: ${C.fmtDate(ROUTE.finish)}.`); foot.push(`Start ${C.fmtDate(ROUTE.start)} · Ankunft geplant ${C.fmtDate(ROUTE.finish)}`); }
+  else if (R.timed && km != null) {
+    const sit = R.situation(n, km, rc.arrivals, rc.kmT), d = sit.delta, ni = R.nextStopIndex(km), ns = R.stops[ni];
+    const lage = sit.atStop >= 0 && !sit.overdue ? `Gerade im Schlafstopp ${sit.stop.name}, Abfahrt etwa ${C.fmtT(sit.depNew)}.` : `Lage: ${Math.abs(d) < 5 * MIN ? 'im Plan' : C.dur(d) + (d > 0 ? ' hinter dem Plan' : ' vor dem Plan')}.`;
+    lines.push(lage);
+    if (ns && !(sit.atStop >= 0 && !sit.overdue)) lines.push(`Nächster Schlafstopp: ${ns.name} (km ${C.kmi(ns.km)}), Ankunft etwa ${C.fmtT(R.eta(km, d, ns.km, 0, n))}.`);
+    const fin = R.eta(km, d, tot, 0, n);
+    lines.push(`Ankunft im Ziel etwa ${C.fmtDate(fin)}.`);
+    foot.push(`Ankunft im Ziel etwa ${C.fmtDate(fin)}` + (Math.abs(d) >= 5 * MIN ? ` · ${C.dur(d)} ${d > 0 ? 'hinter' : 'vor'} Plan` : ' · im Plan'));
+  }
+  if (pos) lines.push(`Position auf der Karte: https://maps.google.com/?q=${pos[0].toFixed(5)},${pos[1].toFixed(5)}`);
+  lines.push(km != null ? 'Im Bild: die ganze Strecke, mein Standort (blauer Punkt) und wo ich im Höhenprofil bin.' : 'Im Bild: die ganze Strecke mit Höhenprofil.');
+  if (SET.test.on) lines.unshift('(Testmodus, keine echte Position)');
+  const step = Math.max(1, Math.round(R.N / 3000)), pts = [];
+  for (let i = 0; i < R.N; i += step) pts.push([R.T.lat[i], R.T.lon[i]]);
+  pts.push([R.T.lat[R.N - 1], R.T.lon[R.N - 1]]);
+  foot.push(`Stand ${C.fmtT(n)} · Ultracycling Buddy`);
+  return {
+    title: `${ROUTE.name}${km != null ? ' · km ' + C.kmi(km) : ''}`,
+    text: lines.join('\n'),
+    gpxName: ROUTE.name,
+    gpxPts: () => Array.from({ length: R.N }, (_, i) => [R.T.lat[i], R.T.lon[i], R.T.ele[i]]),
+    img: { title: ROUTE.name, big: km != null ? `km ${C.kmi(km)} von ${C.kmi(tot)} · ${Math.round(km / tot * 100)} %` : `${C.kmi(tot)} km · ${C.hmf(R.ascAt(tot))} hm`,
+      sub: (who ? who + ' · ' : '') + `Stand ${C.fmtT(n)}${SET.test.on ? ' (Test)' : ''}`, foot,
+      pts, kmStep: STEP * step, ele: R.T.ele, eleStep: STEP, total: tot, km, pos: km != null || pos ? pos : null, posLabel: km != null ? `km ${C.kmi(km)}` : 'hier',
+      stops: R.stops.map(s => { const [lat, lon] = R.posAt(s.km); return { lat, lon, km: s.km, name: s.name.split(/[ ,]/)[0] }; }),
+      profRight: `${C.kmi(tot)} km · ${C.kmi(R.ascAt(tot))} hm` }
+  };
+}
+$('shareBtn').addEventListener('click', () => {
+  if (!R) return;
+  if (race().km != null || (POS && Date.now() - POS.t < 15 * MIN) || !navigator.geolocation) return SHARE.open(shareData(null));
+  // noch keine Position: einmal kurz das GPS fragen
+  const t0 = setTimeout(() => SHARE.open(shareData(null)), 8000); let done = false;
+  navigator.geolocation.getCurrentPosition(p => { if (done) return; done = true; clearTimeout(t0); POS = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() }; SHARE.open(shareData(POS)); },
+    () => { if (done) return; done = true; clearTimeout(t0); SHARE.open(shareData(null)); }, { enableHighAccuracy: false, maximumAge: 120000, timeout: 7000 });
+});
+
 // ---------- Fahrer und Ernährung ----------
 let pending = [];
 const curRider = () => SET.tab.startsWith('r:') ? riderById(SET.tab.slice(2)) : SET.riders[0];
