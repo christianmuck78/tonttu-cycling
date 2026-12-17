@@ -2,7 +2,7 @@
 // Kein Server: alles entsteht auf dem Handy und geht über das Teilen-Menü (WhatsApp, E-Mail …).
 const SHARE = (() => {
   const TILE = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/';
-  const FONT = "'Barlow Condensed','Arial Narrow',Arial,sans-serif", FONT2 = "Barlow,Arial,sans-serif";
+  const FONT = "Figtree,Arial,sans-serif", FONT2 = FONT;
   const W = 1080, HH = 1350, TOP = 190, MAPH = 790, PROFY = TOP + MAPH, PROFH = 230;
   const RED = '#d7193c', DARK = '#1d2125';
   const escX = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]);
