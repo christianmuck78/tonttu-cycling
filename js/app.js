@@ -95,6 +95,9 @@ function render() {
   $('stale').textContent = rc.km != null && age > 30 * MIN && !notStarted() ? `Position von ${C.fmtClock(rc.kmT)}, vor ${C.dur(age)}.` + (SET.gps ? ' GPS wartet auf Empfang.' : ' GPS einschalten oder km sagen.') : '';
   $('tempNow').textContent = rc.temps.length ? `${Math.round(rc.temps[rc.temps.length - 1].T)} °C` : '';
   $('banner').textContent = SET.test.on ? 'Testmodus: Uhrzeit ist vorgegeben' : '';
+  $('testOn').checked = !!SET.test.on; if (SET.test.on) $('testBox').open = true;
+  if (!$('testT').value || (SET.test.on && document.activeElement !== $('testT'))) $('testT').value = C.msToZoned(SET.test.on ? n : (ROUTE.start || n));
+  $('planKm').disabled = !R.timed;
   drawProfile();
   if (SET.tab.startsWith('r:')) renderRider();
   if (SET.tab === 'vp') vpRender();
@@ -553,8 +556,7 @@ async function renderSettings() {
   ROUTES = await dbAll();
   $('routeList').innerHTML = ROUTES.sort((a, b) => a.created - b.created).map(r => `<li class="${ROUTE && r.id === ROUTE.id ? 'on' : ''}"><input type="radio" name="ract" value="${r.id}"${ROUTE && r.id === ROUTE.id ? ' checked' : ''} aria-label="${esc(r.name)} aktiv"><span><b>${esc(r.name)}</b><small>${C.kmi(r.track.total)} km · ${C.kmi(r.track.asc[r.track.N - 1])} hm · ${(r.stops || []).length} Schlafstopps · ${kb(sizeOf(r))}</small></span><span><button type="button" data-rexp="${r.id}" aria-label="Exportieren">⤓</button> <button type="button" data-rdel="${r.id}" aria-label="Löschen">🗑</button></span></li>`).join('');
   renderRouteSet(); renderRiderSet(); renderPackEdit();
-  $('tts').checked = !!SET.tts; $('wake').checked = !!SET.wake; $('testOn').checked = !!SET.test.on;
-  if (ROUTE && !$('testT').value) $('testT').value = C.msToZoned(ROUTE.start || Date.now());
+  $('tts').checked = !!SET.tts; $('wake').checked = !!SET.wake;
 }
 $('routeList').addEventListener('change', async e => { if (e.target.name !== 'ract') return; const r = await dbGet(e.target.value); if (r) { if (dl && dl.running) dl.running = false; useRoute(r); vpReset(); buildTabs(); renderAll(); renderSettings(); maybeDownload(); } });
 $('routeList').addEventListener('click', async e => {
@@ -641,10 +643,14 @@ const wake = async on => { SET.wake = on; saveSet(); try { if (on && navigator.w
 $('wake').addEventListener('change', e => wake(e.target.checked));
 document.querySelectorAll('.kmrow [data-step]').forEach(b => b.addEventListener('click', () => { const v = parseFloat($('kmIn').value) || 0; $('kmIn').value = Math.max(0, Math.round((v + +b.dataset.step) * 10) / 10); }));
 $('setKm').addEventListener('click', () => { setKm(parseFloat($('kmIn').value)); });
-$('testOn').addEventListener('change', e => { SET.test.on = e.target.checked; if (SET.test.on && !SET.test.base) { SET.test.base = C.zonedToMs($('testT').value || C.msToZoned(ROUTE.start || Date.now())); SET.test.at = Date.now(); } saveSet(); render(); });
-$('testApply').addEventListener('click', () => { if (!$('testT').value) return; SET.test = { on: true, base: C.zonedToMs($('testT').value), at: Date.now() }; $('testOn').checked = true; saveSet(); render(); });
-$('raceReset').addEventListener('click', e => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Wirklich löschen?'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Rennverlauf dieser Strecke löschen'; }, 3500); return; }
-  ROUTE.race = null; useRoute(ROUTE); saveRoute(); delete b.dataset.sure; b.textContent = 'Rennverlauf dieser Strecke löschen'; renderAll(); });
+$('testOn').addEventListener('change', e => { if (e.target.checked) SET.test = { on: true, base: C.zonedToMs($('testT').value || C.msToZoned(ROUTE.start || Date.now())), at: Date.now() }; else SET.test.on = false; saveSet(); render(); });
+$('testApply').addEventListener('click', () => { if (!$('testT').value) return; SET.test = { on: true, base: C.zonedToMs($('testT').value), at: Date.now() }; $('testOn').checked = true; saveSet(); render(); say(`Testzeit ${C.fmtT(now())}.`); });
+document.querySelectorAll('[data-tjump]').forEach(b => b.addEventListener('click', () => {
+  const t = (SET.test.on ? now() : C.zonedToMs($('testT').value || C.msToZoned(ROUTE.start || Date.now()))) + +b.dataset.tjump * MIN;
+  SET.test = { on: true, base: t, at: Date.now() }; saveSet(); render(); }));
+$('planKm').addEventListener('click', () => { if (!R.timed) return; const k = Math.max(0, Math.min(R.total, R.kmAtPlanTime(now()))); setKm(k); $('kmIn').value = race().km; });
+$('raceReset').addEventListener('click', e => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Wirklich löschen?'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Rennverlauf löschen'; }, 3500); return; }
+  ROUTE.race = null; useRoute(ROUTE); saveRoute(); delete b.dataset.sure; b.textContent = 'Rennverlauf löschen'; renderAll(); });
 
 // ---------- Einführung / neue Strecke ----------
 let W = null;

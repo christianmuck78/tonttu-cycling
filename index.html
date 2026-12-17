@@ -44,6 +44,22 @@
       <div class="row"><button type="button" id="again">Nochmal vorlesen</button><button type="button" id="hush">Stopp</button></div>
     </section>
     <div id="grid" role="group" aria-label="Fragen"></div>
+    <details class="box" id="testBox">
+      <summary>Testmodus und Kilometer von Hand</summary>
+      <div class="set" style="margin-top:10px">
+        <label><input type="checkbox" id="testOn"> Testmodus (Uhrzeit vorgeben)</label>
+        <input type="datetime-local" id="testT" aria-label="Testzeit">
+        <div class="row"><button type="button" class="main" id="testApply">Testzeit übernehmen</button><button type="button" data-tjump="-60">−1 h</button><button type="button" data-tjump="60">+1 h</button><button type="button" data-tjump="360">+6 h</button></div>
+        <span class="hint" style="margin:0">Kilometer von Hand (ohne GPS oder zum Simulieren; per Sprache: „km 812“). „Plan-km“ setzt dich genau dorthin, wo du zur Testzeit laut Plan wärst.</span>
+        <div class="kmrow">
+          <button type="button" data-step="-10">−10</button><button type="button" data-step="-1">−1</button>
+          <input id="kmIn" type="number" inputmode="decimal" min="0" step="0.1" aria-label="Kilometer auf der Strecke">
+          <button type="button" data-step="1">+1</button><button type="button" data-step="10">+10</button>
+        </div>
+        <div class="row"><button type="button" class="main" id="setKm">km übernehmen</button><button type="button" id="planKm">Plan-km</button><button type="button" id="raceReset">Rennverlauf löschen</button></div>
+        <p class="hint" style="margin:0">Im Testmodus läuft die Uhr ab der eingestellten Zeit weiter, das GPS ändert den km nicht. So kannst du das Rennen vorher durchspielen. Vor dem Start: Testmodus aus und Rennverlauf löschen.</p>
+      </div>
+    </details>
   </div>
 </div>
 
@@ -121,17 +137,6 @@
   <div class="set box">
     <label><input type="checkbox" id="tts"> Antworten vorlesen</label>
     <label><input type="checkbox" id="wake"> Bildschirm anlassen (braucht mehr Akku)</label>
-    <span class="hint" style="margin:0">Kilometer von Hand (ohne GPS oder zum Testen; per Sprache: „km 812“)</span>
-    <div class="kmrow">
-      <button type="button" data-step="-10">−10</button><button type="button" data-step="-1">−1</button>
-      <input id="kmIn" type="number" inputmode="decimal" min="0" step="0.1" aria-label="Kilometer auf der Strecke">
-      <button type="button" data-step="1">+1</button><button type="button" data-step="10">+10</button>
-    </div>
-    <div class="row"><button type="button" class="main" id="setKm">km übernehmen</button></div>
-    <label><input type="checkbox" id="testOn"> Testmodus (Uhrzeit vorgeben)</label>
-    <input type="datetime-local" id="testT" aria-label="Testzeit">
-    <div class="row"><button type="button" id="testApply">Testzeit übernehmen</button><button type="button" id="raceReset">Rennverlauf dieser Strecke löschen</button></div>
-    <p class="hint" style="margin:0">Im Testmodus läuft die Uhr ab der eingestellten Zeit weiter. Vor dem Start: Testmodus aus und Rennverlauf löschen.</p>
   </div>
   <details class="box"><summary>Als App installieren</summary><p class="hint">iPhone: in Safari öffnen, Teilen-Symbol, „Zum Home-Bildschirm“. Android: in Chrome öffnen, Menü, „App installieren“. Danach läuft die App auch ohne Netz (Kartenbilder brauchen Netz).</p></details>
   <p class="foot">Ultracycling Buddy speichert alles nur auf diesem Gerät: Strecken, Fahrer, Verpflegung und den intervals.icu-Schlüssel. Karten: Esri, OpenStreetMap. Orte und Ortssuche: © OpenStreetMap-Mitwirkende.</p>
