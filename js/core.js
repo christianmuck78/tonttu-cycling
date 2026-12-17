@@ -83,7 +83,7 @@ function findClimbs(tr) {
   for (let k = 1; k < N; k++) {
     if (ele[k] > ele[hi]) hi = k;
     if (ele[hi] - ele[k] > 40 || k === N - 1) { if (hi > lo) close(); lo = k; hi = k; }
-    else if (ele[k] < ele[lo] && hi === lo) { lo = k; hi = k; }
+    else if (ele[k] < ele[lo]) { lo = k; hi = k; } // tiefer als das Tal: kleiner Buckel davor zählt nicht, Anstieg beginnt hier neu
   }
   return out;
 }
@@ -160,7 +160,7 @@ function Route(r) {
     if (bestAfter >= 0 && bdA < bd + 3000) { best = bestAfter; bd = bdA; }
     return { km: Math.round(best * STEP * 10) / 10, off: Math.round(bd) };
   }
-  return { r, N, T, total, interp, ascAt, eleAt, posAt, eff, stops: S, segs, segOf, planT, kmAtPlanTime, situation, eta, nextStopIndex, trend, snap, locate, timed, ride, climbs: r.track.climbs || [] };
+  return { r, N, T, total, interp, ascAt, eleAt, posAt, eff, stops: S, segs, segOf, planT, kmAtPlanTime, situation, eta, nextStopIndex, trend, snap, locate, timed, ride, climbs: findClimbs(r.track) };
 }
 
 // ---------- Sonne (nach SunCalc, V. Agafonkin, BSD) ----------
@@ -481,7 +481,9 @@ function speakable(x) {
     .replace(/(\d) hm\b/g, '$1 Höhenmeter').replace(/\bkm (\d)/g, 'Kilometer $1').replace(/(\d) km\b/g, '$1 Kilometer').replace(/(\d) W\b/g, '$1 Watt')
     .replace(/\bMo\. /g, 'Montag ').replace(/\bDi\. /g, 'Dienstag ').replace(/\bMi\. /g, 'Mittwoch ').replace(/\bDo\. /g, 'Donnerstag ').replace(/\bFr\. /g, 'Freitag ').replace(/\bSa\. /g, 'Samstag ').replace(/\bSo\. /g, 'Sonntag ')
     .replace(/(\d)\s?–\s?(\d)/g, '$1 bis $2').replace(/(\d) m\b/g, '$1 Meter').replace(/ · /g, ', ')
-    .replace(/(\d{1,2}):(\d{2})/g, (m, h, mi) => `${+h} Uhr${+mi ? ' ' + +mi : ''}`).replace(/−/g, 'minus ').replace(/~/g, 'etwa ')
+    .replace(/(\d{1,2}):(\d{2})(?: Uhr)?/g, (m, h, mi) => `${+h} Uhr${+mi ? ' ' + +mi : ''}`)
+    // Zahl am Satzende („… 25.“) nicht als Ordinalzahl vorlesen: Punkt wird zur Pause (Datum wie „22.05.“ bleibt)
+    .replace(/(\d+)\.(?=\s|$)/g, (m, n, off, s) => (/\d\.$/.test(s.slice(Math.max(0, off - 3), off)) ? m : n + ',')).replace(/−/g, 'minus ').replace(/~/g, 'etwa ')
     .replace(/\s*\(([^()]*)\)/g, ', $1,').replace(/,\s*([,.:;!?])/g, '$1').replace(/,\s*$/, '').replace(/\s{2,}/g, ' ');
 }
 
