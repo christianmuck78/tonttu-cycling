@@ -458,6 +458,7 @@ function vpRect(b) {
   for (let i = b * BLK; i <= Math.min(R.N - 1, b * BLK + BLK); i++) { s = Math.min(s, T.lat[i]); n = Math.max(n, T.lat[i]); w = Math.min(w, T.lon[i]); e = Math.max(e, T.lon[i]); }
   return [s - 0.0042, w - 0.0066, n + 0.0042, e + 0.0066].map(x => +x.toFixed(5));
 }
+const KVM_LINK = 'https://kartevonmorgen.org/';
 const vpBox = b => `(${vpRect(b).join(',')})`;
 async function ovpFetch(blocks) {
   // Mit Dienst-Server: Geoapify Places, Antwort in derselben Form wie Overpass ({type, id, lat, lon, tags})
@@ -473,6 +474,16 @@ async function ovpFetch(blocks) {
     catch (e) { clearTimeout(to); last = e; }
   }
   throw last || new Error('Overpass');
+}
+// Refill-Stationen von der „Karte von morgen“ (Refill Deutschland), offene API ohne Schlüssel.
+// Ein Abruf je Gruppe von Abschnitten; geht er schief, bleiben die Orte aus OSM, nichts blockiert.
+const KVM_API = 'https://api.ofdb.io/v0/search';
+async function kvmFetch(blocks) {
+  const r = blocks.map(vpRect), bb = [Math.min(...r.map(x => x[0])), Math.min(...r.map(x => x[1])), Math.max(...r.map(x => x[2])), Math.max(...r.map(x => x[3]))];
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 30000);
+  try { const res = await fetch(`${KVM_API}?bbox=${bb.join(',')}&tags=refill-station&limit=2000`, { signal: ac.signal });
+    if (!res.ok) throw new Error('HTTP ' + res.status); const j = await res.json(); return j.visible || []; }
+  finally { clearTimeout(to); }
 }
 // Lädt alle Orte entlang der aktiven Strecke; fortsetzbar, speichert nach jedem Abschnitt
 async function vpDownload() {
@@ -495,6 +506,7 @@ async function vpDownload() {
           wc = c === 0 && t.amenity === 'toilets';
         els.set(e.type[0] + e.id, [e.type[0] + e.id, +la.toFixed(5), +lo.toFixed(5), c, refill ? `Refill${nm ? ': ' + nm : ''}` : wc ? `Toilette mit Trinkwasser${nm ? ': ' + nm : ''}` : nm,
           c === 0 && t.seasonal ? 'saisonal: ' + t.seasonal : (t.opening_hours || '')]); });
+      try { C.kvmEls(await kvmFetch(blocks), [...els.values()]).forEach(x => els.set(x[0], x)); } catch (e) { /* Karte von morgen nicht erreichbar: nur OSM */ }
       blocks.forEach(b => done.add(b));
       rec.pois.done = [...done]; rec.pois.e = [...els.values()]; rec.pois.built = Date.now();
       dl.done = done.size; await dbPut(rec).catch(() => {});
@@ -515,7 +527,7 @@ function vpStatus() {
   let html = '';
   if (d && d.running) html = `<div class="box"><b>Lade Verpflegungsorte … ${Math.round(doneN / NB * 100)} %</b><div class="prog"><i style="width:${doneN / NB * 100}%"></i></div><p class="hint">${C.kmi(doneN * 5)} von ${C.kmi(R.total)} km. Die App kann dabei offen bleiben und benutzt werden.${d.err ? ' ' + esc(d.err) : ''}</p></div>`;
   else if (!complete) html = `<div class="box"><b>${doneN ? `Verpflegungsorte für ${C.kmi(doneN * 5)} von ${C.kmi(R.total)} km geladen` : 'Verpflegungsorte noch nicht geladen'}</b><p class="hint">Einmal mit Netz laden, danach gehen sie auch offline. Dauert je nach Strecke einige Minuten.${d && d.err ? ' ' + esc(d.err) : ''}</p><div class="row"><button type="button" class="main" data-dl="1">${doneN ? 'Weiter laden' : 'Jetzt laden'}</button></div></div>`;
-  if (PLP() && p && doneN) html += '<p class="hint">Orte: © OpenStreetMap-Mitwirkende · Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a></p>';
+  if (p && doneN) html += `<p class="hint">Orte: © OpenStreetMap-Mitwirkende${PLP() ? ' · Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a>' : ''} · Refill-Stationen: <a href="${KVM_LINK}" target="_blank" rel="noopener">Karte von morgen</a> (ODbL)</p>`;
   box.innerHTML = html;
   if (set) set.innerHTML = (complete ? `Alle Orte geladen: ${C.kc(p.e.length)} Orte, Stand ${new Date(p.built).toLocaleDateString('de-DE')}.` : html ? '' : '') +
     `<div class="row">${complete ? '<button type="button" data-dl="new">Neu laden (aktualisieren)</button>' : d && d.running ? '' : `<button type="button" class="main" data-dl="1">${doneN ? 'Weiter laden' : 'Jetzt laden'}</button>`}${p && doneN ? '<button type="button" data-dl="del">Orte löschen</button>' : ''}</div>` + (d && d.running ? `<div class="prog"><i style="width:${doneN / NB * 100}%"></i></div>` : '');
@@ -598,7 +610,7 @@ function vpInitMap() {
     if (vpMap || !R) return;
     vpMap = L.map('vpMap', { zoomControl: true });
     if (POS) vpMap.setView([POS.lat, POS.lon], 14); else vpFitAhead(true);
-    const osmAttr = 'Orte © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+    const osmAttr = 'Orte © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Refill: <a href="https://kartevonmorgen.org/">Karte von morgen</a>';
     const esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, crossOrigin: true, attribution: 'Karte © Esri, HERE, Garmin, © OpenStreetMap; ' + osmAttr });
     let goog = null;
     if (PXCAP.map && PXCAP.mapsKey && navigator.onLine && SET.mapBase !== 'esri') {

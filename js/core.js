@@ -702,6 +702,23 @@ function osmCat(t) {
   return -1;
 }
 // Orte (Elemente [id, lat, lon, cat, name, oh]) -> Einträge je Vorbeifahrt mit km und Abstand
+// Refill-Stationen der „Karte von morgen“ (Refill Deutschland) -> Orte in derselben Form wie die aus OSM.
+// Stationen, die schon als Wasserstelle aus OSM da sind (bis 40 m), werden übersprungen.
+const KVM_SRC = 'Refill-Station laut Karte von morgen';
+function kvmEls(list, have = []) {
+  const water = have.filter(e => e[3] === 0), out = [];
+  const near = (la, lo, arr) => arr.some(e => Math.hypot(e[1] - la, (e[2] - lo) * Math.cos(la * RAD)) * 111195 < 40);
+  (list || []).forEach(x => {
+    if (!x || x.lat == null || x.lng == null || /^(archived|rejected)$/.test(x.status || '')) return;
+    const tags = x.tags || [];
+    if (tags.length && !tags.some(t => /^refill(-station|-trinkbrunnen)?$/.test(t))) return;
+    const la = +(+x.lat).toFixed(5), lo = +(+x.lng).toFixed(5);
+    if (near(la, lo, water) || near(la, lo, out)) return;
+    const nm = String(x.title || '').trim().slice(0, 80);
+    out.push(['k' + x.id, la, lo, 0, `Refill${nm ? ': ' + nm : ''}`, KVM_SRC]);
+  });
+  return out;
+}
 function placePOIs(R, els, max = 300) {
   const T = R.T, N = R.N, out = [];
   els.forEach(([id, la, lo, c, name, oh]) => {
@@ -728,5 +745,5 @@ function placePOIs(R, els, max = 300) {
 }
 
 const CORE = { MIN, H, STEP, K_HM, haversine, parseGPX, buildTrack, findClimbs, Route, sunTimes, setTZ, fmtT, fmtClock, fmtDate, zonedToMs, msToZoned, dur, hhmm, kmf, kmi, hmf, kc, answer, speakable, parseCommand, windPlan, windAnswer, windAt, windHeads, motivation, windPower, windSpeed, bearing, compass,
-  PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, placePOIs, norm, get TZ() { return TZ; } };
+  PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, kvmEls, KVM_SRC, placePOIs, norm, get TZ() { return TZ; } };
 if (typeof module !== 'undefined') module.exports = CORE; else window.CORE = CORE;
