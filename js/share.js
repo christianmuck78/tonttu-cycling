@@ -119,7 +119,7 @@ const SHARE = (() => {
   // GPX der Gesamtstrecke (Punkte [lat, lon, ele])
   function gpx(name, pts) {
     const t = pts.map(([la, lo, e]) => `<trkpt lat="${la.toFixed(6)}" lon="${lo.toFixed(6)}">${e != null ? `<ele>${Math.round(e)}</ele>` : ''}</trkpt>`).join('\n');
-    return new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Ultracycling Buddy" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>${escX(name)}</name><trkseg>\n${t}\n</trkseg></trk>\n</gpx>\n`], { type: 'application/gpx+xml' });
+    return new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="${escX(cur && cur.creator || "Ultracycling Buddy")}" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>${escX(name)}</name><trkseg>\n${t}\n</trkseg></trk>\n</gpx>\n`], { type: 'application/gpx+xml' });
   }
   const fileName = s => (String(s || 'Strecke').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'Strecke');
 
@@ -183,7 +183,7 @@ const SHARE = (() => {
   }
   // o: { title, text, img: {…für image()}, gpxName, gpxPts: () => [[lat,lon,ele]] }
   async function open(o) {
-    el(); cur = { title: o.title, base: fileName(o.title), gbase: fileName(o.gpxName || o.title), png: null, gpx: () => gpx(o.gpxName || o.title, o.gpxPts()) };
+    el(); cur = { title: o.title, base: fileName(o.title), gbase: fileName(o.gpxName || o.title), creator: o.creator, png: null, gpx: () => gpx(o.gpxName || o.title, o.gpxPts()) };
     $('shTxt').value = o.text; $('shHint').textContent = navigator.share ? 'Ein Schnappschuss von jetzt. Für einen neuen Stand einfach nochmal teilen. Kommt bei WhatsApp nur das Bild an, „Nur Text“ für den Karten-Link hinterherschicken.' : 'Ein Schnappschuss von jetzt. Das Bild mit „Speichern“ sichern und anhängen.';
     $('shImg').outerHTML = '<div id="shImg" class="ph">Bild der Strecke entsteht …</div>';
     $('shTxt').oninput = () => { if (!navigator.share) buttons(); };

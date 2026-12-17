@@ -334,7 +334,7 @@ $('shareBtn').addEventListener('click', () => {
   if (!R) return;
   if (race().km != null || (POS && Date.now() - POS.t < 15 * MIN) || !navigator.geolocation) return SHARE.open(shareData(null));
   // noch keine Position: einmal kurz das GPS fragen
-  const t0 = setTimeout(() => SHARE.open(shareData(null)), 8000); let done = false;
+  const t0 = setTimeout(() => { if (!done) { done = true; SHARE.open(shareData(null)); } }, 8000); let done = false;
   navigator.geolocation.getCurrentPosition(p => { if (done) return; done = true; clearTimeout(t0); POS = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() }; SHARE.open(shareData(POS)); },
     () => { if (done) return; done = true; clearTimeout(t0); SHARE.open(shareData(null)); }, { enableHighAccuracy: false, maximumAge: 120000, timeout: 7000 });
 });
