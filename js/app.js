@@ -81,7 +81,7 @@ function setTab(t) {
 // ---------- Kopf ----------
 const QS = [
   ['motiv', 'Motivier mich!', 'wenn es gerade zäh ist'],
-  ['plan', 'Wie liege ich zum Plan?', 'Vorsprung oder Rückstand'], ['puffer', 'Puffer zur Zielzeit', 'Prognose gegen Plan'],
+  ['plan', 'Wie liege ich zum Plan?', 'Vorsprung oder Rückstand'], ['puffer', 'Puffer zur Zielzeit', 'Prognose gegen Plan'], ['cutoff', 'Puffer zum Cutoff', 'Prognose gegen Zeitlimit'],
   ['schlaf', 'Bis zum Schlafstopp', 'km, hm, Ankunft'], ['verlegen', 'Stopp früher oder später?', 'mit Ausweich-km'],
   ['anstieg', 'Nächster Anstieg', 'wann, wie hoch'], ['hm10', 'Höhenmeter nächste 10 km', 'hoch, runter, steilstes Stück'],
   ['ziel', 'Bis ins Ziel', 'Rest und Ankunft'], ['licht', 'Wann wird es dunkel?', 'oder wieder hell'],
@@ -162,7 +162,7 @@ function ask(q) {
   document.querySelectorAll('#grid button').forEach(b => b.classList.toggle('sel', b.dataset.q === q));
   if (q === 'vp') return vpCommand('nächste verpflegung', true);
   if (race().km == null && q !== 'licht') return show({ title: 'Erst die Position', big: 'km?', lines: ['Oben „GPS an“ tippen oder den Kilometer sagen, z. B. „km 470“.'], speak: 'Schalte das GPS ein oder sag den Kilometer.' });
-  if (notStarted() && ['plan', 'puffer', 'schlaf', 'verlegen'].includes(q)) return show({ title: 'Noch vor dem Start', big: C.fmtT(ROUTE.start), lines: [`Start ist ${C.fmtDate(ROUTE.start)}. Bis dahin kannst du alles im Testmodus ausprobieren (Einstellungen).`], speak: `Start ist ${C.fmtT(ROUTE.start)}.` });
+  if (notStarted() && ['plan', 'puffer', 'cutoff', 'schlaf', 'verlegen'].includes(q)) return show({ title: 'Noch vor dem Start', big: C.fmtT(ROUTE.start), lines: [`Start ist ${C.fmtDate(ROUTE.start)}. Bis dahin kannst du alles im Testmodus ausprobieren (Einstellungen).`], speak: `Start ist ${C.fmtT(ROUTE.start)}.` });
   if (q === 'wind') return windAsk();
   if (q === 'motiv') return motivAsk();
   show(C.answer(R, q, state()));
@@ -185,7 +185,7 @@ function run(text) {
     show({ title: 'Kilometer gesetzt', big: 'km ' + C.kmi(race().km), lines: [`Position km ${C.kmf(race().km)} um ${C.fmtClock(race().kmT)}.${extra}`], speak: `Kilometer ${C.kmi(race().km)}.${extra}` }); }
   else if (c.type === 'menu') { $('grid').scrollIntoView({ block: 'start' }); say('Wähle eine Frage aus der Liste.'); }
   else if (c.type === 'q') ask(c.q);
-  else show({ title: 'Nicht verstanden', big: '?', lines: [`„${c.text}“ kenne ich nicht.`, 'Sag zum Beispiel: Motivation, Plan, Puffer, Schlafstopp, früher schlafen, Anstieg, Wind, Ziel, dunkel, nächste Bäckerei, km 812 oder „2 Gels“.'], speak: 'Das habe ich nicht verstanden.' });
+  else show({ title: 'Nicht verstanden', big: '?', lines: [`„${c.text}“ kenne ich nicht.`, 'Sag zum Beispiel: Motivation, Plan, Puffer, Cutoff, Schlafstopp, früher schlafen, Anstieg, Wind, Ziel, dunkel, nächste Bäckerei, km 812 oder „2 Gels“.'], speak: 'Das habe ich nicht verstanden.' });
 }
 $('askForm').addEventListener('submit', e => { e.preventDefault(); run($('q').value); });
 $('again').addEventListener('click', () => { const t = SET.tts; SET.tts = true; say(lastSpeak); SET.tts = t; });
