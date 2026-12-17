@@ -183,6 +183,6 @@ nav.tabs button.gear{flex:0 0 48px;font-size:20px}
 .drop input{display:none}
 .found{background:var(--card);border-radius:10px;padding:10px 12px;margin-top:8px}
 
-#shareBtn{align-self:start;width:48px;height:48px;min-height:48px;padding:0;border:0;border-radius:12px;background:#3a4046;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}
-#shareBtn svg{width:26px;height:26px}
-#shareBtn:active{background:#4a5157}
+#shareBtn{align-self:end;justify-self:end;width:40px;height:40px;min-height:40px;padding:0;margin:0 0 4px;border:0;border-radius:8px;background:none;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}
+#shareBtn svg{width:30px;height:30px}
+#shareBtn:active{background:#3a4046}
