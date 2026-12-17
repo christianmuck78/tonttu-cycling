@@ -416,7 +416,7 @@ function windHeads(plan, wx) {
   }).filter(Boolean);
 }
 // Sammelt, was gerade für einen spricht (Strecke, Höhenmeter, Wind, Plan, Schlafstopp, Licht), und nimmt die stärksten drei Punkte.
-// c = { total, km, ascAt, eleAt, climbs, delta, trend, stop: {name, km}, atStop, now, dawn, wind: windHeads(...), team, rnd }
+// c = { total, km, ascAt, eleAt, climbs, delta, trend, stop: {name, km}, atStop, now, dawn, wind: windHeads(...), team, names, rnd }
 function motivation(c) {
   const rnd = c.rnd || Math.random, pick = a => a[Math.floor(rnd() * a.length)];
   const w = c.team ? { Du: 'Ihr', dich: 'euch', dir: 'euch', hastdu: 'habt ihr', hast: 'habt', bist: 'seid', holst: 'holt', schaffst: 'schafft', kannst: 'könnt' }
@@ -474,8 +474,10 @@ function motivation(c) {
   if (!F.length) add(1, 'Weiter!', `Jeder Tritt bringt ${w.dich} näher: noch ${kmi(rest)} km.`);
   F.sort((a, b) => b.score - a.score);
   const top = F.slice(0, 3);
-  const end = pick(c.team ? ['Ihr schafft das!', 'Weiter so, ihr seid stark!', 'Kurbel rund, trinken, essen. Weiter!', 'Kopf hoch, ihr seid auf einem guten Weg!', 'Genau dafür habt ihr trainiert.']
-    : ['Du schaffst das!', 'Weiter so, du bist stark!', 'Kurbel rund, trinken, essen. Weiter!', 'Kopf hoch, du bist auf einem guten Weg!', 'Genau dafür hast du trainiert.']);
+  // Namen aus den Einstellungen: einmal pro Ansage, im Schlusssatz („Du schaffst das, Christian!“)
+  const nm = (c.names || []).filter(Boolean), who = nm.length > 1 ? nm.slice(0, -1).join(', ') + ' und ' + nm[nm.length - 1] : nm[0] || '', n = who ? ', ' + who : '';
+  const end = pick(c.team ? [`Ihr schafft das${n}!`, `Weiter so${n}, ihr seid stark!`, `Kurbel rund, trinken, essen. Weiter${n}!`, `Kopf hoch${n}, ihr seid auf einem guten Weg!`, `Genau dafür habt ihr trainiert${n}.`]
+    : [`Du schaffst das${n}!`, `Weiter so${n}, du bist stark!`, `Kurbel rund, trinken, essen. Weiter${n}!`, `Kopf hoch${n}, du bist auf einem guten Weg!`, `Genau dafür hast du trainiert${n}.`]);
   const lines = [...top.map(f => f.text), end];
   return { title: 'Motivation', big: top[0].big, lines, speak: lines.join(' ') };
 }
@@ -701,7 +703,6 @@ function osmCat(t) {
   if (a === 'grave_yard' || t.landuse === 'cemetery') return 8;
   return -1;
 }
-// Orte (Elemente [id, lat, lon, cat, name, oh]) -> Einträge je Vorbeifahrt mit km und Abstand
 // Refill-Stationen der „Karte von morgen“ (Refill Deutschland) -> Orte in derselben Form wie die aus OSM.
 // Stationen, die schon als Wasserstelle aus OSM da sind (bis 40 m), werden übersprungen.
 const KVM_SRC = 'Refill-Station laut Karte von morgen';
@@ -719,9 +720,16 @@ function kvmEls(list, have = []) {
   });
   return out;
 }
+// Adresse aus OSM-Tags: „Straße 12, 12345 Ort“ (so viel, wie da ist)
+function osmAddr(t) {
+  const st = [t['addr:street'] || t['addr:place'] || '', t['addr:housenumber'] || ''].join(' ').trim();
+  const town = [t['addr:postcode'] || '', t['addr:city'] || (t['addr:street'] ? t['addr:place'] || '' : '')].join(' ').trim();
+  return [st, town].filter(Boolean).join(', ');
+}
+// Orte (Elemente [id, lat, lon, cat, name, oh, addr]) -> Einträge je Vorbeifahrt mit km und Abstand
 function placePOIs(R, els, max = 300) {
   const T = R.T, N = R.N, out = [];
-  els.forEach(([id, la, lo, c, name, oh]) => {
+  els.forEach(([id, la, lo, c, name, oh, addr]) => {
     const cl = Math.cos(la * RAD), d = i => Math.hypot(T.lat[i] - la, (T.lon[i] - lo) * cl) * 111195, lim = max * 1.5 / 111195;
     let cur = null; const runs = [];
     for (let i = 0; i < N; i++) {
@@ -736,7 +744,7 @@ function placePOIs(R, els, max = 300) {
         const ay = T.lat[j], ax = T.lon[j] * cl, vy = T.lat[j + 1] - ay, vx = T.lon[j + 1] * cl - ax, L2 = vy * vy + vx * vx || 1e-12;
         const f = Math.max(0, Math.min(1, ((la - ay) * vy + (lo * cl - ax) * vx) / L2));
         best = Math.min(best, Math.hypot(ay + f * vy - la, ax + f * vx - lo * cl) * 111195); }
-      if (best <= max) out.push({ km: Math.round(r.i * STEP * 10) / 10, off: Math.round(best), c, lat: la, lon: lo, name, oh });
+      if (best <= max) out.push({ km: Math.round(r.i * STEP * 10) / 10, off: Math.round(best), c, lat: la, lon: lo, name, oh, addr: addr || '' });
     });
   });
   out.sort((a, b) => a.km - b.km || a.off - b.off);
@@ -745,5 +753,5 @@ function placePOIs(R, els, max = 300) {
 }
 
 const CORE = { MIN, H, STEP, K_HM, haversine, parseGPX, buildTrack, findClimbs, Route, sunTimes, setTZ, fmtT, fmtClock, fmtDate, zonedToMs, msToZoned, dur, hhmm, kmf, kmi, hmf, kc, answer, speakable, parseCommand, windPlan, windAnswer, windAt, windHeads, motivation, windPower, windSpeed, bearing, compass,
-  PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, kvmEls, KVM_SRC, placePOIs, norm, get TZ() { return TZ; } };
+  PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, osmAddr, kvmEls, KVM_SRC, placePOIs, norm, get TZ() { return TZ; } };
 if (typeof module !== 'undefined') module.exports = CORE; else window.CORE = CORE;

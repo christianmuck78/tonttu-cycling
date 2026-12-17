@@ -12,6 +12,8 @@ const debounce = (f, ms) => { let t; return (...a) => { clearTimeout(t); t = set
 const KEY = 'ucbuddy-settings-v1';
 let SET = { activeRoute: null, riders: [], pack: null, packUse: {}, tts: true, voice: '', rate: 1, wake: false, gps: false, tab: 'race', qHide: [], test: { on: false, base: null, at: null }, vp: { cats: ['wasser', 'baeckerei', 'metzgerei', 'imbiss', 'restaurant', 'tankstelle', 'supermarkt'], off: 150, ahead: 25 } };
 try { Object.assign(SET, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+// Tonttu ist eine Ein-Fahrer-App: von früher gespeicherte weitere Fahrer fallen weg.
+if (Array.isArray(SET.riders) && SET.riders.length > 1) SET.riders = SET.riders.slice(0, 1);
 if (!SET.pack) SET.pack = C.PACK_DEFAULT.map(x => ({ ...x }));
 const saveSet = () => { try { localStorage.setItem(KEY, JSON.stringify(SET)); } catch (e) {} };
 // Dienst-Server (Cloudflare Worker, Ordner proxy/): Wetter über Apple WeatherKit, Orte und Ortssuche über Geoapify.
@@ -61,7 +63,7 @@ const hush = () => { try { speechSynthesis.cancel(); } catch (e) {} };
 // ---------- Reiter ----------
 const riderById = id => SET.riders.find(r => r.id === id);
 function buildTabs() {
-  const t = [['race', 'Rennen'], ...SET.riders.map(r => ['r:' + r.id, r.name || 'Fahrer']), ['vp', 'Verpflegung'], ['set', '⚙']];
+  const t = [['race', 'Overview'], ...SET.riders.map(r => ['r:' + r.id, 'Burn it!']), ['vp', 'Refill'], ['set', '⚙']];
   if (!t.some(x => x[0] === SET.tab)) SET.tab = 'race';
   $('tabs').innerHTML = t.map(([k, l]) => `<button type="button" role="tab" data-tab="${esc(k)}" aria-selected="${SET.tab === k}"${k === 'set' ? ' class="gear" aria-label="Einstellungen"' : ''}>${esc(l)}</button>`).join('');
 }
@@ -96,7 +98,6 @@ function buildGrid() {
 }
 buildGrid();
 $('grid').addEventListener('click', e => { const b = e.target.closest('button'); if (b) ask(b.dataset.q); });
-const team = () => SET.riders.length > 1;
 const notStarted = () => R && R.timed && now() < ROUTE.start - H && !SET.test.on;
 
 function render() {
@@ -156,7 +157,7 @@ function show(a) {
   if (a.src) { const p = document.createElement('p'), l = document.createElement('a'); p.className = 'hint'; l.href = a.src.href; l.target = '_blank'; l.rel = 'noopener'; l.textContent = a.src.text; p.appendChild(l); box.appendChild(p); }
   $('ans').scrollIntoView({ block: 'nearest' }); say(a.speak);
 }
-const state = () => ({ now: now(), km: race().km ?? 0, kmT: race().kmT, arrivals: race().arrivals, log: race().log, cutoff: ROUTE.cutoff, team: team() });
+const state = () => ({ now: now(), km: race().km ?? 0, kmT: race().kmT, arrivals: race().arrivals, log: race().log, cutoff: ROUTE.cutoff });
 function ask(q) {
   document.querySelectorAll('#grid button').forEach(b => b.classList.toggle('sel', b.dataset.q === q));
   if (q === 'vp') return vpCommand('nächste verpflegung', true);
@@ -272,7 +273,7 @@ async function motivAsk() {
     const sit = timed ? R.situation(n, km, st.arrivals, st.kmT) : null, ni = R.nextStopIndex(km);
     const [lat, lon] = R.posAt(km), day = C.sunTimes(n, lat, lon), dawn = n < day.dawn ? day.dawn : n > day.dusk ? C.sunTimes(n + 864e5, lat, lon).dawn : null;
     show(C.motivation({ total: R.total, km, ascAt: R.ascAt, eleAt: R.eleAt, climbs: R.climbs, delta: sit ? sit.delta : null, trend: timed ? R.trend(st.log, n) : null,
-      stop: ni >= 0 ? R.stops[ni] : null, atStop: !!(sit && sit.atStop >= 0), now: n, dawn, wind, team: team() }));
+      stop: ni >= 0 ? R.stops[ni] : null, atStop: !!(sit && sit.atStop >= 0), now: n, dawn, wind, names: SET.riders.map(r => (r.name || '').trim()) }));
   } finally { motivBusy = false; }
 }
 
@@ -374,7 +375,7 @@ function renderRider() {
   const t = now(), rc = race(), log = foodLog(r), n = C.nutrition(R, r, rc.km, t, rc.arrivals, rc.temps, ROUTE.draft, log);
   $('nTitle').textContent = `${r.name}: Energie-Bilanz`;
   if (!r.weight) { $('nBig').textContent = 'Gewicht fehlt'; $('nNote').textContent = 'In den Einstellungen (⚙) beim Fahrer eintragen oder aus intervals.icu holen.'; }
-  else if (rc.km == null) { $('nBig').textContent = '–'; $('nNote').textContent = 'Im Reiter „Rennen“ GPS einschalten, dann rechnet die App den Verbrauch.'; }
+  else if (rc.km == null) { $('nBig').textContent = '–'; $('nNote').textContent = 'Im Reiter „Overview“ GPS einschalten, dann rechnet die App den Verbrauch.'; }
   else { $('nBig').textContent = n.deficit > 0 ? `−${C.kc(n.deficit)} kcal` : `+${C.kc(-n.deficit)} kcal`;
     $('nNote').textContent = (n.deficit > 0 ? 'Defizit' : 'Überschuss') + ` bis km ${C.kmi(rc.km)}, grobe Schätzung` + (n.unknown ? `. ${n.unknown} Einträge ohne Kalorien zählen nicht mit.` : '.'); }
   $('nUsed').textContent = r.weight && rc.km != null ? `≈ ${C.kc(n.used)} kcal` : '–';
@@ -489,8 +490,8 @@ async function kvmFetch(blocks) {
 async function vpDownload() {
   if (!ROUTE || (dl && dl.running)) return;
   const rec = ROUTE, NB = Math.ceil((R.N - 1) / BLK);
-  rec.pois = rec.pois || { built: null, done: [], e: [], blocks: NB };
-  if (rec.pois.blocks !== NB) { rec.pois = { built: null, done: [], e: [], blocks: NB }; }
+  rec.pois = rec.pois || { built: null, done: [], e: [], blocks: NB, v: POIS_V };
+  if (rec.pois.blocks !== NB) { rec.pois = { built: null, done: [], e: [], blocks: NB, v: POIS_V }; }
   const done = new Set(rec.pois.done), els = new Map(rec.pois.e.map(x => [x[0], x]));
   dl = { running: true, done: done.size, total: NB, err: '', route: rec.id }; vpStatus();
   let fails = 0;
@@ -505,7 +506,7 @@ async function vpDownload() {
         const nm = t.name || t.brand || t.operator || '', refill = c === 0 && (t['drinking_water:refill'] === 'yes' || t.refill === 'yes') && !/^(drinking_water|water_point)$/.test(t.amenity || ''),
           wc = c === 0 && t.amenity === 'toilets';
         els.set(e.type[0] + e.id, [e.type[0] + e.id, +la.toFixed(5), +lo.toFixed(5), c, refill ? `Refill${nm ? ': ' + nm : ''}` : wc ? `Toilette mit Trinkwasser${nm ? ': ' + nm : ''}` : nm,
-          c === 0 && t.seasonal ? 'saisonal: ' + t.seasonal : (t.opening_hours || '')]); });
+          c === 0 && t.seasonal ? 'saisonal: ' + t.seasonal : (t.opening_hours || ''), C.osmAddr(t)]); });
       try { C.kvmEls(await kvmFetch(blocks), [...els.values()]).forEach(x => els.set(x[0], x)); } catch (e) { /* Karte von morgen nicht erreichbar: nur OSM */ }
       blocks.forEach(b => done.add(b));
       rec.pois.done = [...done]; rec.pois.e = [...els.values()]; rec.pois.built = Date.now();
@@ -541,6 +542,16 @@ const vpRacing = () => race().km != null && !notStarted();
 const vpK0 = () => race().km ?? 0;
 const vpEta = km => !R.timed ? null : vpRacing() ? now() + Math.max(0, R.planT(km) - R.planT(race().km)) : R.planT(km);
 const vpName = p => p.name || VPC[p.c][1];
+// Google-Maps-Ortskarte (Öffnungszeiten, Bewertungen) so genau wie möglich:
+// - mit Namen: Name plus Adresse aus OSM (Straße, PLZ, Ort), ohne Adresse Name plus Koordinaten
+// - ohne Namen (z. B. Wasserstelle): Stecknadel genau auf der Koordinate statt einer Suche nach der Art
+// Android: geo-Link, die Maps-App sucht dann rund um den Ort statt um den eigenen Standort.
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+function vpPlaceUrl(p) {
+  const ll = `${p.lat},${p.lon}`, nm = (p.name || '').replace(/^(Refill|Toilette mit Trinkwasser)(: |$)/, ''), q = nm ? [nm, p.addr].filter(Boolean).join(', ') : '';
+  if (IS_ANDROID) return q ? `geo:${ll}?z=18&q=${encodeURIComponent(q)}` : `geo:${ll}?q=${encodeURIComponent(`${ll}(${vpName(p)})`)}`;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(!q ? ll : p.addr ? q : `${q} ${ll}`)}`;
+}
 const vpOffTxt = p => p.off < 25 ? 'direkt an der Strecke' : `${Math.round(p.off / 10) * 10} m neben der Strecke`;
 function vpSt(p) {
   if (p.c === 0 || p.c === 8) return { open: null, txt: p.oh || '' };
@@ -643,7 +654,7 @@ function vpMapUpdate(force) {
     vpMarkers[p.id] = L.marker([p.lat, p.lon], { icon: ico, title: vpName(p) }).bindPopup(`<b>${esc(vpName(p))}</b><br>${c[1]} · km ${C.kmf(p.km)} · ${vpOffTxt(p)}` + (p.km >= k0 ? `<br>noch ${C.kmf(p.km - k0)} km` : '') +
       (st.txt ? `<br><span class="${ohCls(st)}">${esc(st.txt)}</span>` : '') + (p.oh && p.c !== 0 ? `<br><small>${esc(p.oh)}</small>` : '') +
       (vpHoursOk(p) ? `<div class="gh" data-ghout="${p.id}"><button type="button" class="ghb" data-gh="${p.id}">Öffnungszeiten von Google</button></div>` : '') +
-      `<br><a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}&travelmode=bicycling" target="_blank" rel="noopener">Hinfahren (Karten-App)</a>`).addTo(vpLayer); });
+      `<br><a href="${vpPlaceUrl(p)}"${IS_ANDROID ? '' : ' target="_blank" rel="noopener"'}>Ort ansehen (Google Maps)</a>`).addTo(vpLayer); });
   $('vpMapNote').textContent = (POS ? `Du: blauer Punkt (${C.fmtClock(POS.t)}). ` : SET.gps ? 'Warte auf GPS … ' : 'GPS ist aus: „Meine Position“ tippen. ') + note;
 }
 // Öffnungszeiten von Google nur auf der Google-Karte (Google-Bedingungen) und nicht für Wasserstellen und Friedhöfe.
@@ -689,7 +700,7 @@ function vpCommand(text, force) {
   if (!force && !/n(ä|ae)chst|wo (ist|gibt)|wo kann/.test(t)) return false;
   const ci = VPC.findIndex(c => c[4].test(t));
   if (!force && ci < 0 && !/verpflegung|essen|was zu/.test(t)) return false;
-  if (!POIS || !POIS.length) { show({ title: 'Verpflegung', big: '–', lines: ['Die Verpflegungsorte sind noch nicht geladen (Reiter „Verpflegung“).'], speak: 'Die Verpflegungsorte sind noch nicht geladen.' }); return true; }
+  if (!POIS || !POIS.length) { show({ title: 'Verpflegung', big: '–', lines: ['Die Verpflegungsorte sind noch nicht geladen (Reiter „Refill“).'], speak: 'Die Verpflegungsorte sind noch nicht geladen.' }); return true; }
   const k0 = vpK0(), lab = ci < 0 ? 'Verpflegung' : VPC[ci][1];
   const cand = POIS.filter(p => (ci < 0 ? SET.vp.cats.includes(VPC[p.c][0]) : p.c === ci) && p.off <= Math.max(SET.vp.off, 150) && p.km >= k0 - 0.2);
   if (!cand.length) { show({ title: `${lab} voraus`, big: '–', lines: ['Bis ins Ziel nichts gefunden.'], speak: `Keine ${lab} mehr gefunden.` }); return true; }
@@ -839,7 +850,8 @@ function renderRouteSet() {
     <label class="fld"><span>Name des Vorhabens</span><input id="rsName" value="${esc(ROUTE.name)}"></label>
     <div class="two"><label class="fld"><span>Start</span><input type="datetime-local" id="rsStart" value="${ROUTE.start ? C.msToZoned(ROUTE.start) : ''}"></label><label class="fld"><span>Geplante Ankunft</span><input type="datetime-local" id="rsFin" value="${ROUTE.finish ? C.msToZoned(ROUTE.finish) : ''}"></label></div>
     <div class="two"><label class="fld"><span>Zeitzone</span><select id="rsTz">${tzList().map(z => `<option${z === tz ? ' selected' : ''}>${z}</option>`).join('')}</select></label><label class="fld"><span>Zeitlimit (optional)</span><input type="datetime-local" id="rsCut" value="${ROUTE.cutoff ? C.msToZoned(ROUTE.cutoff) : ''}"></label></div>
-    <label class="fld" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="rsDraft"${ROUTE.draft ? ' checked' : ''}> Im Team mit Windschatten (Verbrauch −8 %)</label>
+    <label class="fld" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="rsDraft"${ROUTE.draft ? ' checked' : ''}> Im Windschatten fahren (Verbrauch −8 %)</label>
+    <p class="hint" style="margin-top:-4px">Sinnvoll, wenn du als Pair oder im Team fährst und euch vorne abwechselt.</p>
     <p class="hint">${R.timed ? `Fahrzeit laut Plan: ${C.dur(R.ride)} für ${C.kmi(R.total)} km, Standzeiten ${C.dur(R.stops.reduce((a, s) => a + (+s.hours || 0), 0) * H)}.` : 'Start und Ankunft eintragen, dann rechnet die App die Planzeiten.'}</p>
     <div class="fld"><span>Schlafstopps (Ort und Standzeit in Stunden)</span></div><div id="rsStops" data-notes="1"></div>
     ${R.timed && R.stops.length ? `<p class="hint">${R.stops.map(s => `${esc(s.name)}: an ${C.fmtT(s.arr)}, ab ${C.fmtT(s.dep)}`).join(' · ')}</p>` : ''}
@@ -861,8 +873,7 @@ function renderRiderSet() {
     <div class="two"><label class="fld"><span>KH-Ziel von (g/h)</span><input data-f="kh0" type="number" inputmode="numeric" value="${(r.khTarget || [60, 90])[0]}"></label><label class="fld"><span>bis (g/h)</span><input data-f="kh1" type="number" inputmode="numeric" value="${(r.khTarget || [60, 90])[1]}"></label></div>
     <div class="fld"><span>intervals.icu</span>${r.ivKey ? `<span><span class="ivok">verbunden</span>${r.ivName ? ' als ' + esc(r.ivName) : ''} · Schlüssel ••••${esc(r.ivKey.slice(-4))}</span>` : '<input data-f="ivKey" type="password" autocomplete="off" placeholder="API-Schlüssel (intervals.icu › Einstellungen › Developer Settings)">'}</div>
     <div class="row">${r.ivKey ? '<button type="button" data-act="ivtest">Daten holen</button><button type="button" data-act="ivcal">Verbrauch kalibrieren</button><button type="button" data-act="ivdel">Schlüssel löschen</button>' : '<button type="button" data-act="ivtest">Verbinden und testen</button>'}</div>
-    <p class="hint" data-msg>Verbrauch: ${m.src === 'intervals.icu' ? `kalibriert aus ${m.n} Fahrten (±${m.err} %)` : 'Standardwerte'}; je km ${String(m.a).replace('.', ',')} kJ, je hm ${String(m.b).replace('.', ',')} kJ.</p>
-    ${SET.riders.length > 1 ? '<div class="row"><button type="button" data-act="del">Fahrer entfernen</button></div>' : ''}</div>`; }).join('');
+    <p class="hint" data-msg>Verbrauch: ${m.src === 'intervals.icu' ? `kalibriert aus ${m.n} Fahrten (±${m.err} %)` : 'Standardwerte'}; je km ${String(m.a).replace('.', ',')} kJ, je hm ${String(m.b).replace('.', ',')} kJ.</p></div>`; }).join('');
 }
 $('riderSet').addEventListener('change', e => { const box = e.target.closest('[data-r]'); if (!box) return; const r = riderById(box.dataset.r), f = e.target.dataset.f, v = e.target.value.trim();
   if (f === 'name') { r.name = v || r.name; buildTabs(); }
@@ -873,7 +884,6 @@ $('riderSet').addEventListener('change', e => { const box = e.target.closest('[d
   saveSet(); if (f !== 'ivKey') renderRiderSet(); });
 $('riderSet').addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return; const box = b.closest('[data-r]'), r = riderById(box.dataset.r), msg = box.querySelector('[data-msg]');
-  if (b.dataset.act === 'del') { SET.riders = SET.riders.filter(x => x !== r); saveSet(); buildTabs(); renderRiderSet(); return; }
   if (b.dataset.act === 'ivdel') { delete r.ivKey; delete r.ivId; delete r.ivName; saveSet(); renderRiderSet(); return; }
   if (b.dataset.act === 'ivtest') { const inp = box.querySelector('[data-f=ivKey]'); if (inp) r.ivKey = inp.value.trim(); if (!r.ivKey) { msg.textContent = 'Bitte zuerst den API-Schlüssel eintragen.'; return; }
     b.disabled = true; msg.textContent = 'frage intervals.icu …';
@@ -886,7 +896,6 @@ $('riderSet').addEventListener('click', async e => {
     catch (x) { msg.textContent = x.message === 'Failed to fetch' ? 'Keine Verbindung zu intervals.icu.' : x.message; }
     b.disabled = false; }
 });
-$('riderAdd').addEventListener('click', () => { SET.riders.push({ id: uid(), name: `Fahrer ${SET.riders.length + 1}`, weight: null, khTarget: [60, 90] }); saveSet(); buildTabs(); renderRiderSet(); if (ROUTE && SET.riders.length === 2 && ROUTE.draft == null) { ROUTE.draft = true; saveRoute(); } });
 function renderPackEdit() {
   $('packEdit').innerHTML = SET.pack.map((p, i) => `<div class="pe"><input data-pe="${i}" data-f="name" value="${esc(p.name)}" aria-label="Name"><input data-pe="${i}" data-f="kh" type="number" inputmode="decimal" value="${p.kh}" aria-label="Kohlenhydrate"><input data-pe="${i}" data-f="kcal" type="number" inputmode="decimal" value="${p.kcal}" aria-label="Kalorien"><button type="button" data-pdel="${i}" aria-label="Eintrag entfernen">×</button></div>`).join('') || '<p class="hint">Liste ist leer.</p>';
 }
@@ -934,7 +943,7 @@ function wizDraw() {
     b.innerHTML = `<p>Dein Begleiter für lange Rennen und Brevets: Er legt dein GPS auf die Strecke, sagt dir, wie du zum Plan liegst, wann du am Schlafstopp ankommst und wo die nächste Bäckerei ist, und führt deine Energie-Bilanz.</p>
     <p>In wenigen Schritten richtest du alles ein: Fahrer, optional intervals.icu, die Strecke als GPX-Datei, Start und Ziel sowie Schlafstopps.</p><p class="hint">Alles bleibt auf diesem Gerät. Es gibt kein Konto.</p>`; $('wizNext').textContent = 'Los geht’s'; }
   if (st === 'rider') { const r = wizRider(); $('wizT').textContent = 'Wer fährt?';
-    b.innerHTML = `<label class="fld"><span>Dein Name</span><input id="wzName" value="${esc(r.name || '')}" autocomplete="given-name"></label><label class="fld"><span>Gewicht in kg (optional, kommt sonst aus intervals.icu)</span><input id="wzW" type="number" inputmode="decimal" step="0.1" value="${r.weight ?? ''}"></label><p class="hint">Weitere Fahrer, etwa für ein Team, legst du später in den Einstellungen an.</p>`; }
+    b.innerHTML = `<label class="fld"><span>Dein Name</span><input id="wzName" value="${esc(r.name || '')}" autocomplete="given-name"></label><label class="fld"><span>Gewicht in kg (optional, kommt sonst aus intervals.icu)</span><input id="wzW" type="number" inputmode="decimal" step="0.1" value="${r.weight ?? ''}"></label>`; }
   if (st === 'intervals') { const r = wizRider(); $('wizT').textContent = 'intervals.icu verbinden';
     b.innerHTML = `<p>Mit deinem intervals.icu-Konto holt die App Gewicht und Größe und rechnet aus deinen langen Fahrten aus, wie viel Energie du je Kilometer und Höhenmeter verbrauchst.</p>
     <p class="hint">Den API-Schlüssel findest du in intervals.icu unter Einstellungen › Developer Settings. Er bleibt nur auf diesem Gerät und geht nur an intervals.icu. Achtung: Der Schlüssel erlaubt Zugriff auf dein Konto; die App liest nur.</p>
@@ -956,8 +965,7 @@ function wizDraw() {
     b.innerHTML = `<p>Wann startest du, und wann willst du im Ziel sein? Daraus rechnet die App die Planzeiten für jeden Kilometer.</p>
     <label class="fld"><span>Start</span><input type="datetime-local" id="wzS" value="${s0}"></label><label class="fld"><span>Geplante Ankunft</span><input type="datetime-local" id="wzF" value="${f0}"></label>
     <label class="fld"><span>Zeitzone des Rennens</span><select id="wzTz">${tzList().map(z => `<option${z === d.tz ? ' selected' : ''}>${z}</option>`).join('')}</select></label>
-    <label class="fld"><span>Zeitlimit des Rennens (optional)</span><input type="datetime-local" id="wzC" value="${d.cutoff ? C.msToZoned(d.cutoff) : ''}"></label>
-    ${SET.riders.length > 1 ? `<label class="fld" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="wzDraft"${d.draft !== false ? ' checked' : ''}> Im Team mit Windschatten</label>` : ''}`; }
+    <label class="fld"><span>Zeitlimit des Rennens (optional)</span><input type="datetime-local" id="wzC" value="${d.cutoff ? C.msToZoned(d.cutoff) : ''}"></label>`; }
   if (st === 'stops') { $('wizT').textContent = 'Schlafstopps';
     b.innerHTML = `<p>Wo willst du schlafen, und wie lange bleibst du jeweils stehen? Ein Ortsname reicht, die App nimmt die Ortsmitte. Statt eines Orts geht auch „km 450“.</p><div id="wzStops"></div><p class="hint">Keine Schlafstopps? Einfach weiter. Änderungen gehen jederzeit in den Einstellungen.</p>`;
     if (!d.stops.length) d.stops.push({ name: '', hours: 5, km: null });
@@ -982,7 +990,7 @@ function wizSave() {
   if (st === 'rider') { const r = wizRider(); r.name = $('wzName').value.trim(); r.weight = parseFloat($('wzW').value.replace(',', '.')) || r.weight || null; saveSet(); }
   if (st === 'intervals') { const k = $('wzKey').value.trim(); if (k && !wizRider().ivKey) wizRider().ivKeyDraft = k; }
   if (st === 'gpx' && $('wzRN')) d.name = $('wzRN').value.trim();
-  if (st === 'times') { d.tz = $('wzTz').value; C.setTZ(d.tz); d.start = $('wzS').value ? C.zonedToMs($('wzS').value) : null; d.finish = $('wzF').value ? C.zonedToMs($('wzF').value) : null; d.cutoff = $('wzC').value ? C.zonedToMs($('wzC').value) : null; if ($('wzDraft')) d.draft = $('wzDraft').checked; }
+  if (st === 'times') { d.tz = $('wzTz').value; C.setTZ(d.tz); d.start = $('wzS').value ? C.zonedToMs($('wzS').value) : null; d.finish = $('wzF').value ? C.zonedToMs($('wzF').value) : null; d.cutoff = $('wzC').value ? C.zonedToMs($('wzC').value) : null; }
 }
 $('wizNext').addEventListener('click', async () => {
   const st = W.steps[W.i], d = W.d, err = m => { $('wizErr').textContent = m; };
@@ -994,7 +1002,7 @@ $('wizNext').addEventListener('click', async () => {
   if (st === 'stops') { for (let i = d.stops.length - 1; i >= 0; i--) if (!d.stops[i].name.trim()) d.stops.splice(i, 1); if (d.stops.some(s => s.km == null)) { $('wizNext').disabled = true; $('wizNext').textContent = 'Suche Orte …'; const ok = await W.se.findAll(); $('wizNext').disabled = false; $('wizNext').textContent = 'Weiter'; if (!ok) return; if (d.stops.length) return err('Orte gefunden. Bitte prüfen (anderer Treffer im Auswahlfeld) und nochmal „Weiter“ tippen.'); }
     const standH = d.stops.reduce((a, s) => a + (+s.hours || 0), 0); if (d.finish - d.start <= standH * H) return err('Die Standzeiten sind länger als die ganze Zeit von Start bis Ziel.'); }
   if (st === 'done') {
-    const rec = { id: uid(), created: Date.now(), name: d.name, gpxName: d.gpxName, track: d.track, start: d.start, finish: d.finish, cutoff: d.cutoff || null, tz: d.tz, draft: SET.riders.length > 1 ? d.draft !== false : false,
+    const rec = { id: uid(), created: Date.now(), name: d.name, gpxName: d.gpxName, track: d.track, start: d.start, finish: d.finish, cutoff: d.cutoff || null, tz: d.tz, draft: false,
       stops: d.stops.map(({ cands, ...s }) => s), finishNote: '', pois: null, race: null };
     await dbPut(rec); useRoute(rec); vpReset(); $('wiz').hidden = true; W = null; SET.tab = 'race'; saveSet(); buildTabs(); renderAll(); setTab('race'); vpDownload(); return;
   }
@@ -1006,7 +1014,9 @@ document.addEventListener('input', e => { if (e.target.closest && e.target.close
 // ---------- Start ----------
 function vpReset() { if (vpMap) { vpMap.remove(); vpMap = null; vpRouteAhead = null; vpMeM = null; vpAcc = null; vpGoogle = false; } }
 function renderAll() { if (!ROUTE) return; render(); if (SET.tab === 'set') renderSettings(); }
-function maybeDownload() { if (ROUTE && navigator.onLine && ROUTE.pois && ROUTE.pois.done.length < ROUTE.pois.blocks && !(dl && dl.running)) vpDownload(); }
+// v2: Orte mit Adresse (für „Ort ansehen“). Ältere Daten bleiben sichtbar und werden im Hintergrund neu geladen.
+const POIS_V = 2;
+function maybeDownload() { if (ROUTE && ROUTE.pois && ROUTE.pois.v !== POIS_V) { ROUTE.pois.done = []; ROUTE.pois.v = POIS_V; } if (ROUTE && navigator.onLine && ROUTE.pois && ROUTE.pois.done.length < ROUTE.pois.blocks && !(dl && dl.running)) vpDownload(); }
 (async () => {
   try { ROUTES = await dbAll(); } catch (e) { ROUTES = []; }
   const rec = ROUTES.find(r => r.id === SET.activeRoute) || ROUTES[0];
