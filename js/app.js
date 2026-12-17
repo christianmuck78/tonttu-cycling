@@ -70,6 +70,7 @@ const QS = [
   ['schlaf', 'Bis zum Schlafstopp', 'km, hm, Ankunft'], ['verlegen', 'Stopp früher oder später?', 'mit Ausweich-km'],
   ['anstieg', 'Nächster Anstieg', 'wann, wie hoch'], ['hm10', 'Höhenmeter nächste 10 km', 'hoch, runter, steilstes Stück'],
   ['ziel', 'Bis ins Ziel', 'Rest und Ankunft'], ['licht', 'Wann wird es dunkel?', 'oder wieder hell'],
+  ['wind', 'Wind auf der Strecke', 'nächste 10, 50, 100 km'],
   ['vp', 'Nächste Verpflegung', 'nach deiner Auswahl'], ['etappe', 'Hinweise zur Etappe', 'deine Notizen'],
 ];
 $('grid').innerHTML = QS.map(([k, a, b]) => `<button type="button" data-q="${k}">${a}<small>${b}</small></button>`).join('');
@@ -136,6 +137,7 @@ function ask(q) {
   if (q === 'vp') return vpCommand('nächste verpflegung', true);
   if (race().km == null && q !== 'licht') return show({ title: 'Erst die Position', big: 'km?', lines: ['Oben „GPS an“ tippen oder den Kilometer sagen, z. B. „km 470“.'], speak: 'Schalte das GPS ein oder sag den Kilometer.' });
   if (notStarted() && ['plan', 'puffer', 'schlaf', 'verlegen'].includes(q)) return show({ title: 'Noch vor dem Start', big: C.fmtT(ROUTE.start), lines: [`Start ist ${C.fmtDate(ROUTE.start)}. Bis dahin kannst du alles im Testmodus ausprobieren (Einstellungen).`], speak: `Start ist ${C.fmtT(ROUTE.start)}.` });
+  if (q === 'wind') return windAsk();
   show(C.answer(R, q, state()));
 }
 function setKm(k) {
@@ -156,7 +158,7 @@ function run(text) {
     show({ title: 'Kilometer gesetzt', big: 'km ' + C.kmi(race().km), lines: [`Position km ${C.kmf(race().km)} um ${C.fmtClock(race().kmT)}.${extra}`], speak: `Kilometer ${C.kmi(race().km)}.${extra}` }); }
   else if (c.type === 'menu') { $('grid').scrollIntoView({ block: 'start' }); say('Wähle eine Frage aus der Liste.'); }
   else if (c.type === 'q') ask(c.q);
-  else show({ title: 'Nicht verstanden', big: '?', lines: [`„${c.text}“ kenne ich nicht.`, 'Sag zum Beispiel: Plan, Puffer, Schlafstopp, früher schlafen, Anstieg, Ziel, dunkel, nächste Bäckerei, km 812 oder „2 Gels“.'], speak: 'Das habe ich nicht verstanden.' });
+  else show({ title: 'Nicht verstanden', big: '?', lines: [`„${c.text}“ kenne ich nicht.`, 'Sag zum Beispiel: Plan, Puffer, Schlafstopp, früher schlafen, Anstieg, Wind, Ziel, dunkel, nächste Bäckerei, km 812 oder „2 Gels“.'], speak: 'Das habe ich nicht verstanden.' });
 }
 $('askForm').addEventListener('submit', e => { e.preventDefault(); run($('q').value); });
 $('again').addEventListener('click', () => { const t = SET.tts; SET.tts = true; say(lastSpeak); SET.tts = t; });
@@ -174,6 +176,44 @@ if (SR) {
     rec.onerror = () => { mic.classList.remove('on'); rec = null; };
     mic.classList.add('on'); try { rec.start(); } catch (e) { mic.classList.remove('on'); rec = null; }
   });
+}
+
+// ---------- Wind (Open-Meteo) ----------
+// Letzte Vorhersage je Strecke merken: hilft offline und spart Abfragen (neu nach 30 min oder wenn die Punkte nicht mehr passen).
+let WIND = null;
+const isoHour = ms => new Date(Math.floor(ms / H) * H).toISOString().slice(0, 13) + ':00';
+function windFromCache(plan, times) {
+  if (!WIND || WIND.route !== ROUTE.id) return null;
+  const wx = plan.samples.map((s, i) => { let best = null, bd = 5000;
+    WIND.locs.forEach(L => { const d = C.haversine(s.lat, s.lon, L.lat, L.lon); if (d < bd) { bd = d; best = L; } });
+    return best ? C.windAt(best.h, times[i]) : null; });
+  return wx.filter(Boolean).length >= Math.ceil(plan.samples.length * 0.8) ? wx : null;
+}
+async function windAsk() {
+  const st = state(), plan = C.windPlan(R, st);
+  if (!plan.sections.length) return show(C.windAnswer(R, st, plan, []));
+  // Testmodus: Wind von jetzt, so als würdest du gerade an dieser Stelle fahren
+  const shift = SET.test.on ? Date.now() - st.now : 0, times = plan.samples.map(s => s.t + shift);
+  const note = shift && Math.abs(shift) > 30 * MIN ? 'Testmodus: Vorhersage für die echte Uhrzeit, so als würdest du jetzt an dieser Stelle fahren.' : '';
+  if (Math.max(...times) > Date.now() + 15.5 * 24 * H) { const l = 'Eine Windvorhersage gibt es nur für die nächsten 16 Tage. Probier es im Testmodus aus, dann gilt die echte Uhrzeit.'; return show({ title: 'Wind auf der Strecke', big: '–', lines: [l], speak: l }); }
+  const fresh = WIND && Date.now() - WIND.at < 30 * MIN ? windFromCache(plan, times) : null;
+  if (fresh) return show(C.windAnswer(R, st, plan, fresh, note));
+  show({ title: 'Wind auf der Strecke', big: '…', lines: ['Hole die Windvorhersage …'], speak: '' });
+  try {
+    if (!navigator.onLine) throw new Error('offline');
+    const t0 = Math.min(Date.now(), ...times) - H, t1 = Math.max(Date.now() + 24 * H, ...times) + 2 * H;
+    const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + plan.samples.map(s => s.lat.toFixed(3)).join(',') + '&longitude=' + plan.samples.map(s => s.lon.toFixed(3)).join(',') +
+      `&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kmh&timeformat=unixtime&timezone=GMT&start_hour=${isoHour(t0)}&end_hour=${isoHour(t1 + H)}`;
+    const res = await fetch(url); if (!res.ok) throw new Error('HTTP ' + res.status);
+    let j = await res.json(); if (!Array.isArray(j)) j = [j];
+    WIND = { route: ROUTE.id, at: Date.now(), locs: j.map((x, i) => ({ lat: plan.samples[i].lat, lon: plan.samples[i].lon, h: x.hourly })) };
+    show(C.windAnswer(R, st, plan, plan.samples.map((s, i) => C.windAt(WIND.locs[i].h, times[i])), note));
+  } catch (e) {
+    const old = windFromCache(plan, times);
+    if (old) return show(C.windAnswer(R, st, plan, old, [note, `Kein Netz: Vorhersage von ${C.fmtClock(WIND.at)}.`].filter(Boolean).join(' ')));
+    const l = navigator.onLine ? 'Die Windvorhersage ist gerade nicht zu erreichen. Bitte gleich noch einmal.' : 'Für die Windvorhersage brauche ich Netz.';
+    show({ title: 'Wind auf der Strecke', big: '–', lines: [l], speak: l });
+  }
 }
 
 // ---------- GPS ----------

@@ -310,8 +310,83 @@ function answer(R, q, st) {
   return null;
 }
 
+// ---------- Wind entlang der Strecke ----------
+// Abschnitte: nächste 10 km, km 10–50, km 50–100 (bis höchstens ins Ziel).
+// windPlan liefert die Messpunkte (km, Ort, Ankunftszeit, Fahrtrichtung), windAnswer baut daraus die Antwort.
+const WIND_SECTIONS = [10, 50, 100];
+const COMPASS = ['Nord', 'Nordost', 'Ost', 'Südost', 'Süd', 'Südwest', 'West', 'Nordwest'];
+const compass = deg => COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+function bearing(a, b) {
+  const r = Math.PI / 180, f1 = a[0] * r, f2 = b[0] * r, dl = (b[1] - a[1]) * r;
+  return (Math.atan2(Math.sin(dl) * Math.cos(f2), Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl)) / r + 360) % 360;
+}
+function windPlan(R, st) {
+  const { now, km, arrivals = {}, log = [], kmT = null } = st, total = R.total, end = Math.min(total, km + WIND_SECTIONS[WIND_SECTIONS.length - 1]);
+  let etaAt;
+  if (R.timed && now >= R.r.start - H) { const d = R.situation(now, km, arrivals, kmT).delta; etaAt = k => Math.max(now, R.eta(km, d, k, 0, now)); }
+  else if (R.timed) etaAt = k => R.planT(k);
+  else {
+    // ohne Zeitplan: Tempo aus den letzten Stunden, sonst 25 km/h
+    const pts = log.filter(p => now - p.t < 3 * H), a = pts[0], b = pts[pts.length - 1];
+    let v = 25; if (a && b && b.t - a.t > 30 * MIN && b.km - a.km > 5) v = Math.max(10, Math.min(40, (b.km - a.km) / ((b.t - a.t) / H)));
+    etaAt = k => now + (k - km) / v * H;
+  }
+  const ks = [];
+  for (let k = km; k < Math.min(end, km + 10) - 0.01; k += 2.5) ks.push(k);
+  for (let k = km + 10; k < end - 0.01; k += 5) ks.push(k);
+  ks.push(end);
+  const samples = ks.map(k => { const p = R.posAt(k); return { km: k, lat: p[0], lon: p[1], t: etaAt(k), hd: bearing(R.posAt(Math.max(0, k - 1)), R.posAt(Math.min(total, k + 1))) }; });
+  const sections = []; let k0 = km;
+  for (const s of WIND_SECTIONS) { const k1 = Math.min(total, km + s); if (k1 - k0 >= 0.5) sections.push({ k0, k1, n: s }); k0 = k1; if (k1 >= total) break; }
+  return { samples, sections };
+}
+// wx[i] = { v, dir, g } (km/h, Grad woher, Böen km/h) passend zu plan.samples[i]
+function windAnswer(R, st, plan, wx, note = '') {
+  const { km } = st, total = R.total;
+  if (!plan.sections.length) { const l = 'Das Ziel ist weniger als einen Kilometer entfernt.'; return { title: 'Wind auf der Strecke', big: '–', lines: [l], speak: l }; }
+  const lines = [], says = []; let big = '';
+  plan.sections.forEach((sec, si) => {
+    const idx = plan.samples.map((s, i) => i).filter(i => plan.samples[i].km >= sec.k0 - 0.01 && plan.samples[i].km <= sec.k1 + 0.01 && wx[i]);
+    if (!idx.length) return;
+    let head = 0, cross = 0, v = 0, g = 0, ux = 0, uy = 0;
+    idx.forEach(i => { const w = wx[i], rel = (w.dir - plan.samples[i].hd) * Math.PI / 180;
+      head += w.v * Math.cos(rel); cross += w.v * Math.sin(rel); v += w.v; g = Math.max(g, w.g || 0);
+      ux += w.v * Math.sin(w.dir * Math.PI / 180); uy += w.v * Math.cos(w.dir * Math.PI / 180); });
+    const n = idx.length; head /= n; cross /= n; v /= n;
+    const from = compass(Math.atan2(ux, uy) * 180 / Math.PI), ang = Math.abs(Math.atan2(cross, head) * 180 / Math.PI), side = cross > 0 ? 'rechts' : 'links';
+    let kind;
+    if (v < 8) kind = 'Kaum Wind';
+    else if (Math.hypot(head, cross) < 0.5 * v) kind = 'Wechselnder Wind, die Strecke dreht';
+    else if (ang < 30) kind = 'Gegenwind';
+    else if (ang < 75) kind = `Schräg von vorne ${side}`;
+    else if (ang <= 105) kind = `Seitenwind von ${side}`;
+    else if (ang <= 150) kind = `Schräg von hinten ${side}`;
+    else kind = 'Rückenwind';
+    const t0 = plan.samples[idx[0]].t, t1 = plan.samples[idx[n - 1]].t;
+    const label = si === 0 ? `Nächste ${kmi(sec.k1 - sec.k0)} km` : `km ${kmi(sec.k0)}–${kmi(sec.k1)}`;
+    const vTxt = `${Math.round(v)} km/h aus ${from}${g >= v + 10 ? `, Böen bis ${Math.round(g)} km/h` : ''}`;
+    const hTxt = v >= 8 && Math.abs(head) >= 5 && !/^(Gegen|Rücken)/.test(kind) ? (head > 0 ? `, davon etwa ${Math.round(head)} km/h von vorne` : `, davon etwa ${Math.round(-head)} km/h von hinten`) : '';
+    lines.push(`${label} (bis km ${kmi(sec.k1)}, ${fmtClock(t0)}–${fmtClock(t1)}): ${kind}, ${vTxt}${hTxt}.`);
+    says.push(`${si === 0 ? `Die nächsten ${kmi(sec.k1 - sec.k0)} Kilometer` : `Bis Kilometer ${kmi(sec.k1)}`}: ${kind}, ${Math.round(v)} km/h aus ${from}${g >= v + 10 ? `, Böen bis ${Math.round(g)}` : ''}.`);
+    if (!big) big = v < 8 ? 'Kaum Wind' : `${kind.split(',')[0].replace('Wechselnder Wind', 'Wechselnd')} ${Math.round(v)} km/h`;
+  });
+  if (!lines.length) { const l = 'Für diese Zeit gibt es keine Vorhersage.'; return { title: 'Wind auf der Strecke', big: '–', lines: [l], speak: l }; }
+  if (plan.sections[plan.sections.length - 1].k1 >= total - 0.01 && total - km < WIND_SECTIONS[WIND_SECTIONS.length - 1]) lines.push('Danach ist das Ziel erreicht.');
+  if (note) lines.push(note);
+  return { title: 'Wind auf der Strecke', big, lines, speak: says.join(' ') };
+}
+// Stündliche Open-Meteo-Werte (timeformat=unixtime) zur Zeit t interpolieren
+function windAt(h, t) {
+  const ts = h.time.map(x => x * 1000); if (!ts.length || t < ts[0] - H || t > ts[ts.length - 1] + H) return null;
+  let i = ts.findIndex(x => x >= t); if (i < 0) i = ts.length - 1; const j = Math.max(0, i - 1), f = ts[i] === ts[j] ? 0 : Math.max(0, Math.min(1, (t - ts[j]) / (ts[i] - ts[j])));
+  const r = Math.PI / 180, vec = k => [h.wind_speed_10m[k] * Math.sin(h.wind_direction_10m[k] * r), h.wind_speed_10m[k] * Math.cos(h.wind_direction_10m[k] * r)];
+  const a = vec(j), b = vec(i), x = a[0] + f * (b[0] - a[0]), y = a[1] + f * (b[1] - a[1]);
+  const lerp = arr => arr[j] + f * (arr[i] - arr[j]);
+  return { v: lerp(h.wind_speed_10m), dir: (Math.atan2(x, y) / r + 360) % 360, g: lerp(h.wind_gusts_10m) };
+}
+
 function speakable(x) {
-  return x.replace(/(\d)\.(\d{3})/g, '$1$2').replace(/\b1 h\b/g, '1 Stunde').replace(/(\d+) h\b/g, '$1 Stunden').replace(/\b1 min\b/g, '1 Minute').replace(/(\d+) min\b/g, '$1 Minuten')
+  return x.replace(/(\d)\.(\d{3})/g, '$1$2').replace(/km\/h\b/g, 'Kilometer pro Stunde').replace(/\b1 h\b/g, '1 Stunde').replace(/(\d+) h\b/g, '$1 Stunden').replace(/\b1 min\b/g, '1 Minute').replace(/(\d+) min\b/g, '$1 Minuten')
     .replace(/(\d) hm\b/g, '$1 Höhenmeter').replace(/\bkm (\d)/g, 'Kilometer $1').replace(/(\d) km\b/g, '$1 Kilometer').replace(/(\d) W\b/g, '$1 Watt')
     .replace(/\bMo\. /g, 'Montag ').replace(/\bDi\. /g, 'Dienstag ').replace(/\bMi\. /g, 'Mittwoch ').replace(/\bDo\. /g, 'Donnerstag ').replace(/\bFr\. /g, 'Freitag ').replace(/\bSa\. /g, 'Samstag ').replace(/\bSo\. /g, 'Sonntag ')
     .replace(/(\d{1,2}):(\d{2})/g, (m, h, mi) => `${+h} Uhr${+mi ? ' ' + +mi : ''}`).replace(/−/g, 'minus ').replace(/~/g, 'etwa ');
@@ -324,7 +399,7 @@ function parseCommand(text) {
   if (/\b(fragen|menü|menu|optionen|auswahl|hilfe)\b/.test(s)) return { type: 'menu' };
   const map = [
     ['verlegen', /(früher|später|verleg|verschieb|ausweich|woanders)/], ['schlaf', /(schlaf|hotel|unterkunft|übernacht|pension)/],
-    ['puffer', /(puffer|zielzeit|zeitziel|zeitlimit|reserve|luft)/], ['plan', /(plan|vorsprung|rückstand|hinterher|liegen wir|wie stehen)/],
+    ['wind', /(wind|böe|boe|sturm)/], ['puffer', /(puffer|zielzeit|zeitziel|zeitlimit|reserve|luft)/], ['plan', /(plan|vorsprung|rückstand|hinterher|liegen wir|wie stehen)/],
     ['hm10', /(nächsten? (10|zehn)|höhenmeter|\bhm\b|wie steil|steigung|wie hügelig|profil)/], ['anstieg', /(anstieg|berg|klettern|steig|pass\b)/],
     ['licht', /(dunkel|hell|sonne|licht|nacht)/], ['ziel', /(ziel|rest|wie weit|noch weit|insgesamt)/], ['etappe', /(etappe|hinweis|notiz)/],
   ];
@@ -548,6 +623,6 @@ function placePOIs(R, els, max = 300) {
   return out;
 }
 
-const CORE = { MIN, H, STEP, K_HM, haversine, parseGPX, buildTrack, findClimbs, Route, sunTimes, setTZ, fmtT, fmtClock, fmtDate, zonedToMs, msToZoned, dur, hhmm, kmf, kmi, hmf, kc, answer, speakable, parseCommand,
+const CORE = { MIN, H, STEP, K_HM, haversine, parseGPX, buildTrack, findClimbs, Route, sunTimes, setTZ, fmtT, fmtClock, fmtDate, zonedToMs, msToZoned, dur, hhmm, kmf, kmi, hmf, kc, answer, speakable, parseCommand, windPlan, windAnswer, windAt, bearing, compass,
   PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, placePOIs, norm, get TZ() { return TZ; } };
 if (typeof module !== 'undefined') module.exports = CORE; else window.CORE = CORE;
