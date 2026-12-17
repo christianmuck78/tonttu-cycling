@@ -416,7 +416,7 @@ function windHeads(plan, wx) {
   }).filter(Boolean);
 }
 // Sammelt, was gerade für einen spricht (Strecke, Höhenmeter, Wind, Plan, Schlafstopp, Licht), und nimmt die stärksten drei Punkte.
-// c = { total, km, ascAt, eleAt, climbs, delta, trend, stop: {name, km}, atStop, now, dawn, wind: windHeads(...), team, rnd }
+// c = { total, km, ascAt, eleAt, climbs, delta, trend, stop: {name, km}, atStop, now, dawn, wind: windHeads(...), team, names, rnd }
 function motivation(c) {
   const rnd = c.rnd || Math.random, pick = a => a[Math.floor(rnd() * a.length)];
   const w = c.team ? { Du: 'Ihr', dich: 'euch', dir: 'euch', hastdu: 'habt ihr', hast: 'habt', bist: 'seid', holst: 'holt', schaffst: 'schafft', kannst: 'könnt' }
@@ -474,8 +474,10 @@ function motivation(c) {
   if (!F.length) add(1, 'Weiter!', `Jeder Tritt bringt ${w.dich} näher: noch ${kmi(rest)} km.`);
   F.sort((a, b) => b.score - a.score);
   const top = F.slice(0, 3);
-  const end = pick(c.team ? ['Ihr schafft das!', 'Weiter so, ihr seid stark!', 'Kurbel rund, trinken, essen. Weiter!', 'Kopf hoch, ihr seid auf einem guten Weg!', 'Genau dafür habt ihr trainiert.']
-    : ['Du schaffst das!', 'Weiter so, du bist stark!', 'Kurbel rund, trinken, essen. Weiter!', 'Kopf hoch, du bist auf einem guten Weg!', 'Genau dafür hast du trainiert.']);
+  // Namen aus den Einstellungen: einmal pro Ansage, im Schlusssatz („Du schaffst das, Christian!“)
+  const nm = (c.names || []).filter(Boolean), who = nm.length > 1 ? nm.slice(0, -1).join(', ') + ' und ' + nm[nm.length - 1] : nm[0] || '', n = who ? ', ' + who : '';
+  const end = pick(c.team ? [`Ihr schafft das${n}!`, `Weiter so${n}, ihr seid stark!`, `Kurbel rund, trinken, essen. Weiter${n}!`, `Kopf hoch${n}, ihr seid auf einem guten Weg!`, `Genau dafür habt ihr trainiert${n}.`]
+    : [`Du schaffst das${n}!`, `Weiter so${n}, du bist stark!`, `Kurbel rund, trinken, essen. Weiter${n}!`, `Kopf hoch${n}, du bist auf einem guten Weg!`, `Genau dafür hast du trainiert${n}.`]);
   const lines = [...top.map(f => f.text), end];
   return { title: 'Motivation', big: top[0].big, lines, speak: lines.join(' ') };
 }
