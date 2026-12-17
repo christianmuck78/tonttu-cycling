@@ -435,12 +435,12 @@ function motivation(c) {
   const hmTot = ascAt(total), hmDone = ascAt(km), hmRest = hmTot - hmDone;
   if (hmTot > 300) {
     const hp = hmDone / hmTot;
-    if (hp >= 0.5 && hmRest > 50) add(55 + hp * 30, `${Math.round(hp * 100)} % der Höhenmeter`, `Die meisten Höhenmeter ${w.hastdu} hinter ${w.dir}: ${hmf(hmDone)} von ${hmf(hmTot)} hm sind geschafft, es bleiben ${hmf(hmRest)}.`);
+    if (hp >= 0.55 && hmRest > 50) add(55 + hp * 30, `${Math.round(hp * 100)} % der Höhenmeter`, `Die meisten Höhenmeter ${w.hastdu} hinter ${w.dir}: ${hmf(hmDone)} von ${hmf(hmTot)} hm sind geschafft, es bleiben ${hmf(hmRest)}.`);
     const rb = hmDone / Math.max(1, km) * 10, ra = hmRest / Math.max(1, rest) * 10;
     if (km > 30 && rest > 30 && rb > 30 && ra < rb * 0.7) add(66, 'Ab hier flacher', `Ab hier wird es flacher: im Schnitt noch ${Math.round(ra)} hm je 10 km, bisher waren es ${Math.round(rb)}.`);
     const nc = (c.climbs || []).find(x => x.km1 > km);
     if (nc && km >= nc.km0) { const left = Math.max(0, ascAt(nc.km1) - hmDone);
-      add(90, `Noch ${hmf(left)} hm bis oben`, `Nur noch ${kmf(nc.km1 - km)} km und ${hmf(left)} hm bis oben${nc.name ? ` am ${nc.name}` : ''}. Danach geht es wieder runter.`); }
+      add(90, `Noch ${hmf(left)} hm bis oben`, `Nur noch ${kmf(nc.km1 - km)} km und ${hmf(left)} hm bis oben${nc.name ? ` (${nc.name})` : ''}. Danach geht es wieder runter.`); }
     else if (!nc && rest > 10) add(82, 'Kein Berg mehr', 'Kein großer Anstieg mehr bis ins Ziel. Die Berge sind erledigt.');
     else if (nc && nc.km0 - km > 40) add(48, 'Erst mal kein Berg', `Der nächste große Anstieg kommt erst in ${kmi(nc.km0 - km)} km.`);
   }
