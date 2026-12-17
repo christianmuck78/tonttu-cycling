@@ -457,8 +457,8 @@ async function ovpFetch(blocks) {
 async function vpDownload() {
   if (!ROUTE || (dl && dl.running)) return;
   const rec = ROUTE, NB = Math.ceil((R.N - 1) / BLK);
-  rec.pois = rec.pois || { built: null, done: [], e: [], blocks: NB };
-  if (rec.pois.blocks !== NB) { rec.pois = { built: null, done: [], e: [], blocks: NB }; }
+  rec.pois = rec.pois || { built: null, done: [], e: [], blocks: NB, v: POIS_V };
+  if (rec.pois.blocks !== NB) { rec.pois = { built: null, done: [], e: [], blocks: NB, v: POIS_V }; }
   const done = new Set(rec.pois.done), els = new Map(rec.pois.e.map(x => [x[0], x]));
   dl = { running: true, done: done.size, total: NB, err: '', route: rec.id }; vpStatus();
   let fails = 0;
@@ -470,7 +470,7 @@ async function vpDownload() {
     try {
       const res = await ovpFetch(blocks); fails = 0; dl.err = '';
       res.forEach(e => { const t = e.tags || {}, c = C.osmCat(t); if (c < 0) return; const la = e.lat ?? (e.center && e.center.lat), lo = e.lon ?? (e.center && e.center.lon); if (la == null) return;
-        els.set(e.type[0] + e.id, [e.type[0] + e.id, +la.toFixed(5), +lo.toFixed(5), c, t.name || t.brand || t.operator || '', c === 0 && t.seasonal ? 'saisonal: ' + t.seasonal : (t.opening_hours || '')]); });
+        els.set(e.type[0] + e.id, [e.type[0] + e.id, +la.toFixed(5), +lo.toFixed(5), c, t.name || t.brand || t.operator || '', c === 0 && t.seasonal ? 'saisonal: ' + t.seasonal : (t.opening_hours || ''), C.osmAddr(t)]); });
       blocks.forEach(b => done.add(b));
       rec.pois.done = [...done]; rec.pois.e = [...els.values()]; rec.pois.built = Date.now();
       dl.done = done.size; await dbPut(rec).catch(() => {});
@@ -504,11 +504,16 @@ const vpRacing = () => race().km != null && !notStarted();
 const vpK0 = () => race().km ?? 0;
 const vpEta = km => !R.timed ? null : vpRacing() ? now() + Math.max(0, R.planT(km) - R.planT(race().km)) : R.planT(km);
 const vpName = p => p.name || VPC[p.c][1];
-// Google-Maps-Ortskarte (Öffnungszeiten, Bewertungen). Android: geo-Link, die Maps-App sucht den Namen rund um die
-// Koordinaten des Ortes (nicht um den eigenen Standort). Sonst: Suche nach Name plus Koordinaten.
+// Google-Maps-Ortskarte (Öffnungszeiten, Bewertungen) so genau wie möglich:
+// - mit Namen: Name plus Adresse aus OSM (Straße, PLZ, Ort), ohne Adresse Name plus Koordinaten
+// - ohne Namen (z. B. Wasserstelle): Stecknadel genau auf der Koordinate statt einer Suche nach der Art
+// Android: geo-Link, die Maps-App sucht dann rund um den Ort statt um den eigenen Standort.
 const IS_ANDROID = /Android/i.test(navigator.userAgent);
-const vpPlaceUrl = p => IS_ANDROID ? `geo:${p.lat},${p.lon}?q=${encodeURIComponent(vpName(p))}`
-  : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${vpName(p)} ${p.lat},${p.lon}`)}`;
+function vpPlaceUrl(p) {
+  const ll = `${p.lat},${p.lon}`, q = p.name ? [p.name, p.addr].filter(Boolean).join(', ') : '';
+  if (IS_ANDROID) return q ? `geo:${ll}?z=18&q=${encodeURIComponent(q)}` : `geo:${ll}?q=${encodeURIComponent(`${ll}(${vpName(p)})`)}`;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(!q ? ll : p.addr ? q : `${q} ${ll}`)}`;
+}
 const vpOffTxt = p => p.off < 25 ? 'direkt an der Strecke' : `${Math.round(p.off / 10) * 10} m neben der Strecke`;
 function vpSt(p) {
   if (p.c === 0 || p.c === 8) return { open: null, txt: p.oh || '' };
@@ -896,7 +901,9 @@ document.addEventListener('input', e => { if (e.target.closest && e.target.close
 // ---------- Start ----------
 function vpReset() { if (vpMap) { vpMap.remove(); vpMap = null; vpRouteAhead = null; vpMeM = null; vpAcc = null; } }
 function renderAll() { if (!ROUTE) return; render(); if (SET.tab === 'set') renderSettings(); }
-function maybeDownload() { if (ROUTE && navigator.onLine && ROUTE.pois && ROUTE.pois.done.length < ROUTE.pois.blocks && !(dl && dl.running)) vpDownload(); }
+// v2: Orte mit Adresse (für „Ort ansehen“). Ältere Daten bleiben sichtbar und werden im Hintergrund neu geladen.
+const POIS_V = 2;
+function maybeDownload() { if (ROUTE && ROUTE.pois && ROUTE.pois.v !== POIS_V) { ROUTE.pois.done = []; ROUTE.pois.v = POIS_V; } if (ROUTE && navigator.onLine && ROUTE.pois && ROUTE.pois.done.length < ROUTE.pois.blocks && !(dl && dl.running)) vpDownload(); }
 (async () => {
   try { ROUTES = await dbAll(); } catch (e) { ROUTES = []; }
   const rec = ROUTES.find(r => r.id === SET.activeRoute) || ROUTES[0];
