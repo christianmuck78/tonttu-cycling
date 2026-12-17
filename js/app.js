@@ -95,7 +95,7 @@ function render() {
   $('stale').textContent = rc.km != null && age > 30 * MIN && !notStarted() ? `Position von ${C.fmtClock(rc.kmT)}, vor ${C.dur(age)}.` + (SET.gps ? ' GPS wartet auf Empfang.' : ' GPS einschalten oder km sagen.') : '';
   $('tempNow').textContent = rc.temps.length ? `${Math.round(rc.temps[rc.temps.length - 1].T)} °C` : '';
   $('banner').textContent = SET.test.on ? 'Testmodus: Uhrzeit ist vorgegeben' : '';
-  $('testOn').checked = !!SET.test.on; if (SET.test.on) $('testBox').open = true;
+  $('testOn').checked = !!SET.test.on;
   if (!$('testT').value || (SET.test.on && document.activeElement !== $('testT'))) $('testT').value = C.msToZoned(SET.test.on ? n : (ROUTE.start || n));
   $('planKm').disabled = !R.timed;
   drawProfile();
