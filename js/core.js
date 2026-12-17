@@ -1,4 +1,4 @@
-// UMBRA Cycling – Rechenlogik ohne Oberfläche (läuft auch in Node für Tests)
+// Tonttu Cycling – Rechenlogik ohne Oberfläche (läuft auch in Node für Tests)
 'use strict';
 const MIN = 60000, H = 3600000;
 const STEP = 0.25;          // Streckenpunkte alle 250 m
