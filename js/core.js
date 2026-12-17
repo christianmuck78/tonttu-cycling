@@ -1,0 +1,553 @@
+// Ultracycling Buddy – Rechenlogik ohne Oberfläche (läuft auch in Node für Tests)
+'use strict';
+const MIN = 60000, H = 3600000;
+const STEP = 0.25;          // Streckenpunkte alle 250 m
+const K_HM = 0.023;         // 1 hm zählt für die Planzeit wie 23 m flach
+const SYS_EXTRA_KG = 13.5;  // Rad, Gepäck, Kleidung zum Körpergewicht
+
+// ---------- Geometrie ----------
+const RAD = Math.PI / 180;
+function haversine(a1, o1, a2, o2) {
+  const dA = (a2 - a1) * RAD, dO = (o2 - o1) * RAD;
+  const s = Math.sin(dA / 2) ** 2 + Math.cos(a1 * RAD) * Math.cos(a2 * RAD) * Math.sin(dO / 2) ** 2;
+  return 12742000 * Math.asin(Math.min(1, Math.sqrt(s)));
+}
+
+// ---------- GPX einlesen ----------
+// liefert {name, lat[], lon[], ele[]} (Rohpunkte)
+function parseGPX(text, DOMParserImpl) {
+  const P = DOMParserImpl || (typeof DOMParser !== 'undefined' ? DOMParser : null);
+  let pts = [], name = '';
+  if (P) {
+    const doc = new P().parseFromString(text, 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length) throw new Error('Die Datei ist keine gültige GPX-Datei.');
+    let nodes = doc.getElementsByTagName('trkpt');
+    if (!nodes.length) nodes = doc.getElementsByTagName('rtept');
+    for (const n of nodes) {
+      const e = n.getElementsByTagName('ele')[0];
+      pts.push([+n.getAttribute('lat'), +n.getAttribute('lon'), e ? parseFloat(e.textContent) : NaN]);
+    }
+    const nm = doc.querySelector ? doc.querySelector('trk > name, rte > name, metadata > name') : null;
+    name = nm ? nm.textContent.trim() : '';
+  } else { // einfacher Regex-Weg (Node-Tests)
+    const re = /<(?:trkpt|rtept)\s+([^>]*?)\/?>([\s\S]*?)(?:<\/(?:trkpt|rtept)>|(?=<(?:trkpt|rtept)\s)|$)/g;
+    let m;
+    while ((m = re.exec(text))) {
+      const la = m[1].match(/lat="([-\d.]+)"/), lo = m[1].match(/lon="([-\d.]+)"/), el = (m[2] || '').match(/<ele>([-\d.]+)<\/ele>/);
+      if (la && lo) pts.push([+la[1], +lo[1], el ? +el[1] : NaN]);
+    }
+    const nm = text.match(/<name>([^<]*)<\/name>/); name = nm ? nm[1].trim() : '';
+  }
+  pts = pts.filter(p => isFinite(p[0]) && isFinite(p[1]));
+  if (pts.length < 2) throw new Error('In der Datei ist keine Strecke (keine Trackpunkte).');
+  return { name, pts };
+}
+
+// Rohpunkte -> gleichmäßige Strecke alle 250 m mit geglätteter Höhe und Höhenmetern
+function buildTrack(pts) {
+  const n = pts.length, cum = new Float64Array(n);
+  for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + haversine(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
+  const total = cum[n - 1] / 1000;
+  if (total < 1) throw new Error('Die Strecke ist kürzer als 1 km.');
+  // fehlende Höhen auffüllen
+  const hasEle = pts.some(p => isFinite(p[2]));
+  let lastE = null; const E = pts.map(p => (isFinite(p[2]) ? (lastE = p[2]) : lastE));
+  let firstE = E.find(x => x != null) ?? 0; for (let i = 0; i < n && E[i] == null; i++) E[i] = firstE;
+  const N = Math.floor(total / STEP) + 1;
+  const lat = new Array(N), lon = new Array(N), ele0 = new Array(N);
+  let j = 0;
+  for (let k = 0; k < N; k++) {
+    const d = Math.min(k * STEP * 1000, cum[n - 1]);
+    while (j < n - 2 && cum[j + 1] < d) j++;
+    const seg = cum[j + 1] - cum[j], f = seg > 0 ? (d - cum[j]) / seg : 0;
+    lat[k] = pts[j][0] + f * (pts[j + 1][0] - pts[j][0]);
+    lon[k] = pts[j][1] + f * (pts[j + 1][1] - pts[j][1]);
+    ele0[k] = E[j] + f * (E[j + 1] - E[j]);
+  }
+  // leicht glätten (750 m gleitender Mittelwert) gegen GPS-Rauschen
+  const ele = ele0.map((_, k) => { let s = 0, c = 0; for (let q = Math.max(0, k - 1); q <= Math.min(N - 1, k + 1); q++) { s += ele0[q]; c++; } return s / c; });
+  const asc = new Array(N); asc[0] = 0;
+  for (let k = 1; k < N; k++) asc[k] = asc[k - 1] + Math.max(0, ele[k] - ele[k - 1]);
+  return { total: Math.round(total * 10) / 10, N, lat: lat.map(x => Math.round(x * 1e5) / 1e5), lon: lon.map(x => Math.round(x * 1e5) / 1e5),
+    ele: ele.map(x => Math.round(x)), asc: asc.map(x => Math.round(x)), hasEle };
+}
+
+// Anstiege erkennen: Tal -> Gipfel mit mind. 120 hm, mind. 1,5 km, im Schnitt mind. 3 %
+function findClimbs(tr) {
+  const { ele, N } = tr, out = [];
+  let lo = 0, hi = 0;
+  const close = () => {
+    const gain = ele[hi] - ele[lo], len = (hi - lo) * STEP;
+    if (gain >= 120 && len >= 1.5 && gain / (len * 10) >= 3) out.push({ km0: lo * STEP, km1: hi * STEP, hm: Math.round(gain), top: Math.round(ele[hi]), grad: Math.round(gain / (len * 10) * 10) / 10 });
+  };
+  for (let k = 1; k < N; k++) {
+    if (ele[k] > ele[hi]) hi = k;
+    if (ele[hi] - ele[k] > 40 || k === N - 1) { if (hi > lo) close(); lo = k; hi = k; }
+    else if (ele[k] < ele[lo] && hi === lo) { lo = k; hi = k; }
+  }
+  return out;
+}
+
+// ---------- Strecke als Objekt mit Hilfsfunktionen ----------
+function Route(r) {
+  const N = r.track.N, T = r.track, total = T.total;
+  const clampI = x => Math.max(0, Math.min(N - 1, x));
+  const interp = (arr, km) => { const x = clampI(km / STEP), i = Math.floor(x), f = x - i; return i >= N - 1 ? arr[N - 1] : arr[i] + f * (arr[i + 1] - arr[i]); };
+  const ascAt = km => interp(T.asc, km), eleAt = km => interp(T.ele, km);
+  const posAt = km => [interp(T.lat, km), interp(T.lon, km)];
+  const eff = km => km + K_HM * ascAt(km);
+  const stops = (r.stops || []).filter(s => s.km != null).slice().sort((a, b) => a.km - b.km);
+  const start = r.start, finish = r.finish;
+  // Planzeiten: Fahrzeit = Ziel − Start − Standzeiten, verteilt nach km + 0,023 × hm
+  const standH = stops.reduce((a, s) => a + (+s.hours || 0), 0);
+  const ride = finish && start ? finish - start - standH * H : null;
+  const effTot = eff(total);
+  const timed = ride != null && ride > 0;
+  let acc = 0;
+  const S = stops.map(s => { const arr = timed ? start + acc + ride * eff(s.km) / effTot : null; acc += (+s.hours || 0) * H; return { ...s, arr, dep: arr != null ? arr + (+s.hours || 0) * H : null }; });
+  const segs = [];
+  { let k0 = 0, t0 = start; S.forEach(x => { segs.push({ k0, t0, k1: x.km, t1: x.arr, stop: x }); k0 = x.km; t0 = x.dep; }); segs.push({ k0, t0, k1: total, t1: finish, stop: null }); }
+  const segOf = km => segs.find(s => km <= s.k1) || segs[segs.length - 1];
+  function planT(km) {
+    if (!timed) return null;
+    const s = segOf(km), f = (eff(km) - eff(s.k0)) / ((eff(s.k1) - eff(s.k0)) || 1);
+    return s.t0 + Math.max(0, Math.min(1, f)) * (s.t1 - s.t0);
+  }
+  function kmAtPlanTime(time) { let lo = 0, hi = total; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (planT(m) < time) lo = m; else hi = m; } return lo; }
+  function situation(now, km, arrivals = {}, kmT = null) {
+    const i = S.findIndex(s => Math.abs(km - s.km) <= 2);
+    if (i >= 0 && now >= S[i].arr - 6 * H && now <= S[i].dep + 6 * H) {
+      const s = S[i], arr = arrivals[i] ?? now, lateArr = Math.max(0, arr - s.arr), depNew = s.dep + lateArr;
+      if (now < depNew) return { atStop: i, delta: Math.max(0, now - s.dep), depNew, arrLate: lateArr, stop: s };
+      return { atStop: i, delta: now - s.dep, depNew, arrLate: lateArr, stop: s, overdue: true };
+    }
+    return { atStop: -1, delta: (kmT ?? now) - planT(km) };
+  }
+  // Vorsprung wird am Schlafstopp zu Extra-Schlaf, Rückstand bleibt
+  function eta(fromKm, delta, K, trendPerH = 0, now = 0) {
+    let d = delta;
+    for (const s of S) if (s.km > fromKm + 0.5 && s.km < K - 0.01) d = Math.max(0, d);
+    let e = planT(K) + d;
+    if (trendPerH && now) e += trendPerH * Math.max(0, Math.min(e - now, 12 * H)) / H;
+    return e;
+  }
+  const nextStopIndex = km => S.findIndex(s => s.km > km + 2);
+  function trend(log, now) {
+    const pts = log.filter(p => now - p.t <= 3 * H && now - p.t >= 0 && S.every(s => Math.abs(p.km - s.km) > 2));
+    if (pts.length < 2) return null;
+    const a = pts[0], b = pts[pts.length - 1];
+    if (b.t - a.t < 45 * MIN) return null;
+    return ((b.t - planT(b.km)) - (a.t - planT(a.km))) / ((b.t - a.t) / H);
+  }
+  // GPS auf die Strecke legen; bei Kreuzungen den Treffer nahe am letzten km
+  function snap(la, lo, lastKm) {
+    const cl = Math.cos(la * RAD), d = i => Math.hypot(T.lat[i] - la, (T.lon[i] - lo) * cl) * 111195;
+    let best = -1, bd = 1e12; const near = [];
+    for (let i = 0; i < N; i++) { const x = d(i); if (x < bd) { bd = x; best = i; } if (x < 400) near.push(i); }
+    if (bd > 1500) return { off: bd };
+    if (near.length) {
+      const runs = [];
+      near.forEach(i => { const r = runs[runs.length - 1]; if (r && i - r.last <= 4) { r.last = i; if (d(i) < d(r.best)) r.best = i; } else runs.push({ last: i, best: i }); });
+      const ref = lastKm != null ? lastKm / STEP : 0;
+      best = runs.reduce((a, b) => (Math.abs(b.best - ref) < Math.abs(a.best - ref) ? b : a)).best;
+    }
+    return { km: best * STEP, d: d(best) };
+  }
+  // Ort (lat/lon) -> km auf der Strecke (nächster Punkt, ab minKm bevorzugt)
+  function locate(la, lo, minKm = 0) {
+    const cl = Math.cos(la * RAD); let best = -1, bd = 1e12, bestAfter = -1, bdA = 1e12;
+    for (let i = 0; i < N; i++) { const x = Math.hypot(T.lat[i] - la, (T.lon[i] - lo) * cl) * 111195; if (x < bd) { bd = x; best = i; } if (i * STEP >= minKm && x < bdA) { bdA = x; bestAfter = i; } }
+    if (bestAfter >= 0 && bdA < bd + 3000) { best = bestAfter; bd = bdA; }
+    return { km: Math.round(best * STEP * 10) / 10, off: Math.round(bd) };
+  }
+  return { r, N, T, total, interp, ascAt, eleAt, posAt, eff, stops: S, segs, segOf, planT, kmAtPlanTime, situation, eta, nextStopIndex, trend, snap, locate, timed, ride, climbs: r.track.climbs || [] };
+}
+
+// ---------- Sonne (nach SunCalc, V. Agafonkin, BSD) ----------
+function sunTimes(date, lat, lng) {
+  const rad = RAD, J1970 = 2440588, J2000 = 2451545, e = rad * 23.4397, J0 = 0.0009;
+  const toDays = d => d / 864e5 - 0.5 + J1970 - J2000, fromJ = j => (j + 0.5 - J1970) * 864e5;
+  const lw = rad * -lng, phi = rad * lat, d = toDays(date);
+  const n = Math.round(d - J0 - lw / (2 * Math.PI)), ds = J0 + lw / (2 * Math.PI) + n;
+  const M = rad * (357.5291 + 0.98560028 * ds);
+  const L = M + rad * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M)) + rad * 102.9372 + Math.PI;
+  const dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const Jnoon = J2000 + ds + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * L);
+  const at = h => { const w = Math.acos(Math.max(-1, Math.min(1, (Math.sin(h) - Math.sin(phi) * Math.sin(dec)) / (Math.cos(phi) * Math.cos(dec)))));
+    const Jset = J2000 + (J0 + (w + lw) / (2 * Math.PI) + n) + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * L);
+    return [fromJ(Jnoon - (Jset - Jnoon)), fromJ(Jset)]; };
+  const [rise, set] = at(-0.833 * rad), [dawn, dusk] = at(-6 * rad);
+  return { rise, set, dawn, dusk };
+}
+
+// ---------- Zeit und Zahlen ----------
+let TZ = 'Europe/Berlin';
+const setTZ = z => { TZ = z; FMT = mkFmt(); };
+const mkFmt = () => ({
+  T: new Intl.DateTimeFormat('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: TZ }),
+  C: new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: TZ }),
+  D: new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: TZ }),
+  P: new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZone: TZ }),
+});
+let FMT = mkFmt();
+const fmtT = ms => FMT.T.format(ms).replace(',', '');
+const fmtClock = ms => FMT.C.format(ms);
+const fmtDate = ms => FMT.D.format(ms).replace(',', '');
+function zParts(ms) { const o = {}; FMT.P.formatToParts(ms).forEach(p => { o[p.type] = +p.value || p.value; }); return o; }
+// "2027-05-22T10:00" in Zeitzone TZ -> ms
+function zonedToMs(str) {
+  const [d, t] = str.split('T'), [Y, Mo, D] = d.split('-').map(Number), [h, mi] = (t || '00:00').split(':').map(Number);
+  let guess = Date.UTC(Y, Mo - 1, D, h, mi);
+  for (let i = 0; i < 2; i++) { const p = zParts(guess); const asUTC = Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute); guess += Date.UTC(Y, Mo - 1, D, h, mi) - asUTC; }
+  return guess;
+}
+function msToZoned(ms) { const p = zParts(ms), z = n => String(n).padStart(2, '0'); return `${p.year}-${z(p.month)}-${z(p.day)}T${z(p.hour % 24)}:${z(p.minute)}`; }
+const hourOf = ms => zParts(ms).hour % 24, minOf = ms => zParts(ms).minute;
+function dur(ms) { const m = Math.round(Math.abs(ms) / MIN), h = Math.floor(m / 60), r = m % 60; if (h === 0) return `${r} min`; return r ? `${h} h ${r} min` : `${h} h`; }
+const hhmm = ms => { const m = Math.round(Math.abs(ms) / MIN); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
+const kmf = k => (Math.round(k * 10) / 10).toLocaleString('de-DE');
+const kmi = k => Math.round(k).toLocaleString('de-DE');
+const hmf = h => Math.round(h / 10) * 10 > 0 ? (Math.round(h / 10) * 10).toLocaleString('de-DE') : '0';
+const kc = n => Math.round(n).toLocaleString('de-DE');
+const lateness = d => Math.abs(d) < 5 * MIN ? 'genau im Plan' : d > 0 ? `${dur(d)} hinter dem Plan` : `${dur(d)} vor dem Plan`;
+function minutesPastMidnight(ms) { const h = hourOf(ms), m = minOf(ms); return h >= 12 ? (h - 24) * 60 + m : h * 60 + m; }
+
+// ---------- Antworten {title, big, lines[], speak} ----------
+function answer(R, q, st) {
+  const { now, km, arrivals = {}, log = [], lastMeal, kmT = null, cutoff = null, team = false } = st;
+  const wir = team ? { ihr: 'ihr', Ihr: 'Ihr', seid: 'seid', euer: 'euer', euren: 'euren', verliert: 'verliert', holt: 'holt', kommt: 'kommt' } : { ihr: 'du', Ihr: 'Du', seid: 'bist', euer: 'dein', euren: 'deinen', verliert: 'verlierst', holt: 'holst', kommt: 'kommst' };
+  if (!R.timed && ['plan', 'puffer', 'schlaf', 'verlegen'].includes(q)) { const l = 'Für diese Strecke fehlen Start- und Zielzeit. In den Einstellungen eintragen.'; return { title: 'Zeiten fehlen', big: '–', lines: [l], speak: l }; }
+  const sit = R.timed ? R.situation(now, km, arrivals, kmT) : { atStop: -1, delta: 0 };
+  const tr = R.timed ? R.trend(log, now) : null, d = sit.delta, ni = R.nextStopIndex(km), ns = R.stops[ni], total = R.total;
+  const trTxt = tr == null || Math.abs(tr) < 5 * MIN ? '' : tr > 0 ? `Trend der letzten Stunden: ${wir.ihr} ${wir.verliert} etwa ${dur(tr)} pro Stunde.` : `Trend der letzten Stunden: ${wir.ihr} ${wir.holt} etwa ${dur(tr)} pro Stunde auf.`;
+  const atStopTxt = sit.atStop >= 0 ? (sit.overdue ? `${wir.Ihr} ${wir.seid} am Schlafstopp ${sit.stop.name}, die Abfahrt um ${fmtClock(sit.depNew)} ist schon vorbei.` :
+    `${wir.Ihr} ${wir.seid} am Schlafstopp ${sit.stop.name}. Abfahrt um ${fmtClock(sit.depNew)}${sit.arrLate > 5 * MIN ? `, wegen der späteren Ankunft ${dur(sit.arrLate)} nach Plan` : ''}.`) : '';
+  if (q === 'plan') {
+    if (sit.atStop >= 0 && !sit.overdue) return { title: 'Lage zum Plan', big: sit.arrLate > 5 * MIN ? `+${dur(sit.arrLate)}` : 'Im Plan', lines: [atStopTxt], speak: atStopTxt };
+    const big = Math.abs(d) < 5 * MIN ? 'Im Plan' : (d > 0 ? '+' : '−') + dur(d);
+    const l1 = `${wir.Ihr} ${wir.seid} ${lateness(d)}.`, l2 = `Plan für km ${kmi(km)}: ${fmtT(R.planT(km))}. Erreicht: ${fmtT(kmT ?? now)}.`;
+    return { title: 'Lage zum Plan', big, lines: [l1, l2, trTxt].filter(Boolean), speak: [l1, trTxt].join(' ') };
+  }
+  if (q === 'puffer') {
+    const fin = R.eta(km, d, total, 0, now), target = cutoff || R.r.finish, buf = target - fin;
+    const finTr = tr ? R.eta(km, d, total, tr, now) : null;
+    const l1 = `Prognose Ziel: ${fmtT(fin)}. ${cutoff ? 'Zeitlimit' : 'Geplante Ankunft'}: ${fmtT(target)}.`;
+    const l2 = buf >= 0 ? `Puffer: ${dur(buf)}.` : `${wir.Ihr} ${wir.seid} ${dur(buf)} darüber.`;
+    const l3 = d < -5 * MIN && ni >= 0 ? `${wir.euren[0].toUpperCase() + wir.euren.slice(1)} Vorsprung von ${dur(d)} gibt es am nächsten Schlafstopp als Extra-Schlaf, die Abfahrtszeit bleibt.` : '';
+    const l4 = finTr && Math.abs(finTr - fin) > 15 * MIN ? `Wenn der Trend der letzten Stunden bis zum nächsten Stopp anhält: Ziel ${fmtT(finTr)}.` : '';
+    return { title: 'Puffer zur Zielzeit', big: (buf >= 0 ? '' : '−') + dur(buf), lines: [l1, l2, l3, l4].filter(Boolean), speak: [l2, `Ankunft voraussichtlich ${fmtT(fin)}.`, l3].join(' ') };
+  }
+  if (q === 'schlaf') {
+    if (sit.atStop >= 0 && !sit.overdue) return { title: 'Schlafstopp', big: fmtClock(sit.depNew), lines: [atStopTxt], speak: atStopTxt };
+    if (ni < 0) { const e = R.eta(km, d, total, 0, now); const l = `Kein Schlafstopp mehr. Noch ${kmi(total - km)} km bis ins Ziel, Ankunft etwa ${fmtT(e)}.`; return { title: 'Schlafstopp', big: 'Ziel', lines: [l], speak: l }; }
+    const e = R.eta(km, d, ns.km, 0, now), rem = ns.km - km, hm = R.ascAt(ns.km) - R.ascAt(km);
+    const l1 = `Nächster Schlafstopp: ${ns.name}, km ${kmi(ns.km)}${ns.off > 1500 ? ` (${kmf(ns.off / 1000)} km abseits)` : ''}.`;
+    const l2 = `Noch ${kmi(rem)} km und ${hmf(hm)} hm. Ankunft etwa ${fmtT(e)}, also in ${dur(e - now)}.`;
+    const l3 = `Plan: Ankunft ${fmtClock(ns.arr)}, ${String(ns.hours).replace('.', ',')} h Stopp, Abfahrt ${fmtT(ns.dep)}.`;
+    return { title: 'Bis zum Schlafstopp', big: dur(e - now), lines: [l1, l2, l3], speak: `${ns.name}: noch ${kmi(rem)} Kilometer und ${hmf(hm)} Höhenmeter. Ankunft etwa ${fmtClock(e)}, in ${dur(e - now)}.` };
+  }
+  if (q === 'verlegen') {
+    if (ni < 0) { const l = 'Es kommt kein Schlafstopp mehr, nur noch das Ziel.'; return { title: 'Schlafstopp verlegen?', big: '–', lines: [l], speak: l }; }
+    if (sit.atStop >= 0 && !sit.overdue) return { title: 'Schlafstopp verlegen?', big: '–', lines: [atStopTxt], speak: atStopTxt };
+    const e = R.eta(km, d, ns.km, tr && tr > 0 ? tr : 0, now), late = minutesPastMidnight(e);
+    const back = Math.max(km + 5, ns.km - 60), alt = [];
+    // Ausweich-Möglichkeiten: Kilometer 20, 40 km vorher/nachher (Orte über die Karte/Verpflegung)
+    [-40, -20, 20].forEach(dk => { const k = ns.km + dk; if (k > km + 3 && k < total - 3 && k >= back) alt.push({ name: `km ${kmi(k)}`, km: k }); });
+    const opts = [{ name: ns.name, km: ns.km, plan: true }, ...(ns.alt || []), ...alt].filter(o => o.km > km + 1).sort((a, b) => a.km - b.km)
+      .map(o => ({ ...o, e: o.km > ns.km + 0.5 ? e + (R.planT(o.km) - ns.dep) : R.eta(km, d, o.km, tr && tr > 0 ? tr : 0, now), rem: o.km - km, hm: R.ascAt(o.km) - R.ascAt(km) }));
+    let verdict, rec;
+    if (late > 30) {
+      const before = opts.filter(o => o.km < ns.km && minutesPastMidnight(o.e) <= 0).pop();
+      verdict = before ? 'Früher stoppen' : 'Spät, Schlaf nicht kürzen';
+      rec = `${wir.Ihr} ${wir.kommt} erst gegen ${fmtClock(e)} in ${ns.name} an, also nach Mitternacht. ` + (before ? `Besser schon bei ${before.name} (Ankunft etwa ${fmtClock(before.e)}) eine Unterkunft suchen; der nächste Tag wird dafür ${kmi(ns.km - before.km)} km länger.` : 'Pausen kurz halten und die volle Schlafzeit nehmen, auch wenn die Abfahrt dadurch später wird.');
+    } else if (late > -30) { verdict = 'Plan halten, knapp'; rec = `Ankunft in ${ns.name} etwa ${fmtClock(e)}, knapp um Mitternacht. Pausen kurz halten, aber den Schlaf nicht kürzen.`; }
+    else { const early = ns.arr - e; verdict = 'Plan halten'; rec = `Ankunft in ${ns.name} etwa ${fmtClock(e)}.` + (early > 45 * MIN ? ` Das ist ${dur(early)} früher als geplant: Nach dem Plan wird das Extra-Schlaf, die Abfahrt bleibt ${fmtClock(ns.dep)}.` : ''); }
+    const lines = [rec, ...opts.map(o => `${o.name}${o.plan ? ' (Plan)' : ''}: km ${kmi(o.km)}, noch ${kmi(o.rem)} km / ${hmf(o.hm)} hm, an ${fmtT(o.e)}`)];
+    return { title: 'Schlafstopp früher oder später?', big: verdict, lines, speak: rec, opts };
+  }
+  if (q === 'anstieg') {
+    const c = R.climbs.find(x => x.km1 > km);
+    if (!c) { const l = 'Keine großen Anstiege mehr bis ins Ziel.'; return { title: 'Nächster Anstieg', big: '–', lines: [l], speak: l }; }
+    const at = R.timed ? (k => ` etwa ${fmtT(R.eta(km, d, k, 0, now))}`) : (() => '');
+    if (km >= c.km0) { const hm = R.ascAt(c.km1) - R.ascAt(km); const l = `${wir.Ihr} ${wir.seid} im Anstieg. Noch ${kmf(c.km1 - km)} km und etwa ${hmf(hm)} hm bis oben (${c.top} m)${R.timed ? `, oben${at(c.km1)}` : ''}.`; return { title: 'Nächster Anstieg', big: `${hmf(hm)} hm`, lines: [l], speak: l }; }
+    const l1 = `Nächster Anstieg in ${kmf(c.km0 - km)} km (km ${kmi(c.km0)})${R.timed ? `,${at(c.km0)}` : ''}.`;
+    const l2 = `${kmf(c.km1 - c.km0)} km mit ${hmf(c.hm)} hm, im Schnitt ${String(c.grad).replace('.', ',')} %, oben auf ${c.top} m.`;
+    return { title: 'Nächster Anstieg', big: `${kmi(c.km0 - km)} km`, lines: [l1, l2], speak: `${l1} ${l2}` };
+  }
+  if (q === 'hm10') {
+    const k1 = Math.min(total, km + 10), len = k1 - km;
+    if (len < 0.5) { const l = 'Das Ziel ist weniger als einen Kilometer entfernt.'; return { title: 'Die nächsten 10 km', big: '–', lines: [l], speak: l }; }
+    const up = R.ascAt(k1) - R.ascAt(km), dn = Math.max(0, up - (R.eleAt(k1) - R.eleAt(km)));
+    let maxG = 0, at = km; for (let k = km; k + 0.5 <= k1 + 1e-9; k += 0.25) { const g = (R.eleAt(k + 0.5) - R.eleAt(k)) / 5; if (g > maxG) { maxG = g; at = k; } }
+    const l1 = `Auf den nächsten ${kmf(len)} km: ${hmf(up)} hm bergauf und ${hmf(dn)} hm bergab.`;
+    const l2 = maxG >= 3 ? `Steilstes Stück: etwa ${Math.round(maxG)} % bei km ${kmi(at)}, in ${kmf(at - km)} km.` : 'Kein steiles Stück dabei, höchstens 3 %.';
+    const l3 = `Von ${Math.round(R.eleAt(km))} m auf ${Math.round(R.eleAt(k1))} m.`;
+    return { title: 'Die nächsten 10 km', big: `${hmf(up)} hm`, lines: [l1, l2, l3], speak: `${l1} ${l2}` };
+  }
+  if (q === 'ziel') {
+    const hm = R.ascAt(total) - R.ascAt(km);
+    const l = `Noch ${kmi(total - km)} km und ${hmf(hm)} hm bis ins Ziel.` + (R.timed ? ` Ankunft etwa ${fmtT(R.eta(km, d, total, 0, now))}.` : '');
+    const pct = `Geschafft: ${Math.round(km / total * 100)} % der Strecke, ${Math.round(R.ascAt(km) / (R.ascAt(total) || 1) * 100)} % der Höhenmeter.`;
+    return { title: 'Bis ins Ziel', big: `${kmi(total - km)} km`, lines: [l, pct], speak: l };
+  }
+  if (q === 'licht') {
+    const [lat, lon] = R.posAt(km), day = sunTimes(now, lat, lon), next = sunTimes(now + 864e5, lat, lon);
+    let l1, big;
+    if (now < day.dawn) { l1 = `Es ist dunkel. Hell wird es ab ${fmtClock(day.dawn)}, Sonnenaufgang ${fmtClock(day.rise)}, in ${dur(day.rise - now)}.`; big = fmtClock(day.rise); }
+    else if (now < day.dusk) {
+      let where = '';
+      if (R.timed) { const kmDusk = km + (R.kmAtPlanTime(day.dusk - d) - R.kmAtPlanTime(now - d)); where = kmDusk >= total - 1 ? ' Bis dahin ist das Ziel erreicht.' : ` Dann etwa bei km ${kmi(kmDusk)}. Licht vorher prüfen.`; }
+      l1 = `Sonnenuntergang ${fmtClock(day.set)}, richtig dunkel ab ${fmtClock(day.dusk)}, also in ${dur(day.dusk - now)}.${where}`; big = fmtClock(day.dusk);
+    } else { l1 = `Es ist dunkel. Hell wird es ab ${fmtClock(next.dawn)}, Sonnenaufgang ${fmtClock(next.rise)}, in ${dur(next.rise - now)}.`; big = fmtClock(next.rise); }
+    return { title: 'Hell und dunkel', big, lines: [l1], speak: l1 };
+  }
+  if (q === 'etappe') {
+    const s = R.segOf(km), i = R.segs.indexOf(s);
+    const l1 = `Etappe ${i + 1}: km ${kmi(s.k0)}–${kmi(s.k1)}${s.stop ? `, bis ${s.stop.name}` : ', bis ins Ziel'}, ${hmf(R.ascAt(s.k1) - R.ascAt(s.k0))} hm.`;
+    const note = s.stop ? s.stop.note : R.r.finishNote;
+    return { title: 'Hinweise zur Etappe', big: `Etappe ${i + 1}`, lines: [l1, note || 'Keine Notiz hinterlegt (Einstellungen › Schlafstopps).'], speak: note || l1 };
+  }
+  return null;
+}
+
+function speakable(x) {
+  return x.replace(/(\d)\.(\d{3})/g, '$1$2').replace(/\b1 h\b/g, '1 Stunde').replace(/(\d+) h\b/g, '$1 Stunden').replace(/\b1 min\b/g, '1 Minute').replace(/(\d+) min\b/g, '$1 Minuten')
+    .replace(/(\d) hm\b/g, '$1 Höhenmeter').replace(/\bkm (\d)/g, 'Kilometer $1').replace(/(\d) km\b/g, '$1 Kilometer').replace(/(\d) W\b/g, '$1 Watt')
+    .replace(/\bMo\. /g, 'Montag ').replace(/\bDi\. /g, 'Dienstag ').replace(/\bMi\. /g, 'Mittwoch ').replace(/\bDo\. /g, 'Donnerstag ').replace(/\bFr\. /g, 'Freitag ').replace(/\bSa\. /g, 'Samstag ').replace(/\bSo\. /g, 'Sonntag ')
+    .replace(/(\d{1,2}):(\d{2})/g, (m, h, mi) => `${+h} Uhr${+mi ? ' ' + +mi : ''}`).replace(/−/g, 'minus ').replace(/~/g, 'etwa ');
+}
+
+function parseCommand(text) {
+  const s = text.toLowerCase().replace(/[„“"!?.]/g, ' ').trim();
+  const m = s.match(/(?:km|kilometer)\s*(\d{1,4}(?:[.,]\d+)?)/) || s.match(/^(\d{1,4}(?:[.,]\d+)?)\s*(?:km|kilometer)?$/);
+  if (m) return { type: 'km', km: parseFloat(m[1].replace(',', '.')) };
+  if (/\b(fragen|menü|menu|optionen|auswahl|hilfe)\b/.test(s)) return { type: 'menu' };
+  const map = [
+    ['verlegen', /(früher|später|verleg|verschieb|ausweich|woanders)/], ['schlaf', /(schlaf|hotel|unterkunft|übernacht|pension)/],
+    ['puffer', /(puffer|zielzeit|zeitziel|zeitlimit|reserve|luft)/], ['plan', /(plan|vorsprung|rückstand|hinterher|liegen wir|wie stehen)/],
+    ['hm10', /(nächsten? (10|zehn)|höhenmeter|\bhm\b|wie steil|steigung|wie hügelig|profil)/], ['anstieg', /(anstieg|berg|klettern|steig|pass\b)/],
+    ['licht', /(dunkel|hell|sonne|licht|nacht)/], ['ziel', /(ziel|rest|wie weit|noch weit|insgesamt)/], ['etappe', /(etappe|hinweis|notiz)/],
+  ];
+  for (const [q, re] of map) if (re.test(s)) return { type: 'q', q };
+  return { type: 'free', text };
+}
+
+// ---------- Ernährung ----------
+const PACK_DEFAULT = [
+  { id: 'd-n90h', name: 'Nrgy Drink 90, ½ Flasche', kh: 67, kcal: 270, def: true, keys: 'flasche|nrgy ?drink|drink 90' },
+  { id: 'd-n90p', name: 'Nrgy Drink 90, 1 Portion', kh: 90, kcal: 360, def: true },
+  { id: 'd-d21', name: '2:1 Drink', kh: 30, kcal: 120, def: true, keys: '2:1 ?drink|elektrolyt' },
+  { id: 'd-gel', name: 'Nrgy Gel 45', kh: 45, kcal: 180, def: true, keys: 'nrgy ?gel|gel 45|\\bgels?\\b' },
+  { id: 'd-bar', name: '2:1 Bar', kh: 30, kcal: 175, def: true, keys: '2:1 ?bar|\\bbars?\\b|riegel' },
+  { id: 'd-jel', name: '2:1 Jelly', kh: 20, kcal: 80, def: true, keys: 'jelly|jellies' },
+];
+const FOOD_DB = [
+  [/snickers/, 'Snickers', 'st', 245, 30], [/\bmars\b/, 'Mars', 'st', 230, 35], [/twix/, 'Twix', 'st', 250, 32], [/bounty/, 'Bounty', 'st', 270, 33],
+  [/kitkat|kit kat/, 'KitKat', 'st', 210, 27], [/duplo|hanuta|kinder ?riegel/, 'Schokoriegel klein', 'st', 120, 13], [/müsliriegel|muesliriegel|getreideriegel/, 'Müsliriegel', 'st', 120, 18],
+  [/haribo|gummibär|fruchtgummi/, 'Fruchtgummi', { g: 100 }, 343, 77], [/schokolade|schoki/, 'Schokolade', { g: 100 }, 540, 57], [/chips/, 'Chips', { g: 100 }, 530, 50],
+  [/salzstangen|salzbrezel/, 'Salzstangen', { g: 100 }, 380, 77], [/erdnüsse|erdnuss|nüsse|nuss/, 'Nüsse', { g: 100 }, 600, 12], [/kekse|keks|cookies/, 'Kekse', { g: 100 }, 480, 65],
+  [/cola zero|coke zero|cola light|wasser|mineralwasser/, 'ohne Kalorien', { ml: 500 }, 0, 0], [/kofola/, 'Kofola', { ml: 500 }, 170, 42], [/cola|coke|pepsi/, 'Cola', { ml: 500 }, 210, 53],
+  [/fanta|sprite|limo|limonade/, 'Limo', { ml: 500 }, 200, 50], [/red ?bull|energy ?drink|monster/, 'Energydrink', { ml: 250 }, 112, 27], [/apfelschorle|saftschorle|schorle/, 'Apfelschorle', { ml: 500 }, 120, 28],
+  [/radler/, 'Radler', { ml: 500 }, 200, 40], [/bier/, 'Bier alkoholfrei', { ml: 500 }, 110, 24], [/eistee|ice ?tea/, 'Eistee', { ml: 500 }, 140, 34],
+  [/\bsaft\b|orangensaft|apfelsaft/, 'Saft', { ml: 500 }, 230, 52], [/kakao|schokomilch|kakaomilch/, 'Kakao', { ml: 500 }, 330, 50], [/trinkjoghurt|joghurtdrink|actimel/, 'Trinkjoghurt', { ml: 250 }, 180, 30],
+  [/milchreis/, 'Milchreis', 'st', 230, 36], [/cappuccino|latte|milchkaffee/, 'Milchkaffee', 'st', 110, 10], [/kaffee|espresso/, 'Kaffee mit Zucker', 'st', 40, 8],
+  [/dürüm|durum|yufka/, 'Dürüm', 'st', 750, 75], [/döner|doner|kebab|kebap/, 'Döner', 'st', 700, 70], [/pizzastück|pizza ?stück|stück pizza/, 'Pizzastück', 'st', 280, 33], [/pizza/, 'Pizza', 'st', 900, 110],
+  [/big ?mac/, 'Big Mac', 'st', 500, 42], [/cheeseburger/, 'Cheeseburger', 'st', 300, 32], [/burger/, 'Burger', 'st', 550, 45], [/schnitzel/, 'Schnitzel mit Beilage', 'st', 1000, 85],
+  [/currywurst/, 'Currywurst mit Pommes', 'st', 850, 70], [/bratwurst|wurstsemmel|würstchen/, 'Bratwurst im Brötchen', 'st', 450, 35], [/leberkäs|leberkas|fleischkäse/, 'Leberkässemmel', 'st', 450, 35],
+  [/pierogi|piroggen/, 'Pierogi (Portion)', 'st', 550, 75], [/pommes|fritten/, 'Pommes', 'st', 450, 55], [/nudeln|pasta|spaghetti/, 'Nudeln mit Soße', 'st', 700, 100],
+  [/reis(gericht)?\b/, 'Reisgericht', 'st', 650, 95], [/gulasch/, 'Gulasch mit Knödel', 'st', 750, 70], [/knödel/, 'Knödel (Portion)', 'st', 300, 55], [/kaiserschmarrn/, 'Kaiserschmarrn', 'st', 700, 90],
+  [/strudel/, 'Apfelstrudel', 'st', 300, 40], [/kuchen|torte/, 'Kuchen (Stück)', 'st', 350, 45], [/berliner|krapfen|donut|kreppel/, 'Berliner', 'st', 300, 40],
+  [/schokocroissant|pain au chocolat/, 'Schokocroissant', 'st', 300, 33], [/croissant|hörnchen/, 'Croissant', 'st', 230, 26], [/butterbrezel|butterbreze/, 'Butterbrezel', 'st', 320, 45],
+  [/brezel|breze/, 'Brezel', 'st', 220, 45], [/franzbrötchen|zimtschnecke|plunder/, 'Plunderteilchen', 'st', 400, 50], [/brötchen|semmel|sandwich|baguette/, 'Belegtes Brötchen', 'st', 330, 40],
+  [/toast|brot(scheibe)?\b/, 'Brot mit Belag', 'st', 200, 25], [/banane/, 'Banane', 'st', 105, 27], [/apfel/, 'Apfel', 'st', 80, 20], [/rosinen|datteln|trockenobst/, 'Trockenobst', { g: 100 }, 300, 70],
+  [/magnum|eis am stiel|\beis\b/, 'Eis', 'st', 260, 25], [/joghurt/, 'Joghurt', 'st', 150, 20], [/kartoffelsalat/, 'Kartoffelsalat', 'st', 400, 35],
+  [/frühstück|fruhstuck|buffet/, 'Frühstück', 'st', 800, 90], [/abendessen|dinner/, 'Großes Abendessen', 'st', 1500, 160], [/\bgels?\b/, 'Gel', 'st', 100, 25], [/riegel/, 'Energieriegel', 'st', 200, 36],
+];
+const NUMW = { ein: 1, eine: 1, einen: 1, einem: 1, einer: 1, eins: 1, zwei: 2, drei: 3, vier: 4, fünf: 5, sechs: 6, halbe: 0.5, halber: 0.5, halbes: 0.5, halb: 0.5, viertel: 0.25, doppelte: 2, doppelt: 2 };
+function parseAmount(s) {
+  let m = s.match(/^(\d+(?:[.,]\d+)?)\s*(l|liter|ml|g|gramm)\b\s*(.*)$/);
+  if (m) { const v = parseFloat(m[1].replace(',', '.')), u = m[2]; return { ml: u === 'l' || u === 'liter' ? v * 1000 : u === 'ml' ? v : null, g: u === 'g' || u === 'gramm' ? v : null, rest: m[3] }; }
+  m = s.match(/^(\d+(?:[.,]\d+)?)\s*(?:x|×|stück|stk\.?|mal)?\s*(.*)$/);
+  if (m) return { n: parseFloat(m[1].replace(',', '.')), rest: m[2] };
+  m = s.match(/^(\S+)\s+(.*)$/);
+  if (m && NUMW[m[1]] != null) { const r = parseAmount(m[2]); return r.n != null ? { ...r, n: r.n * NUMW[m[1]] } : { ...r, n: NUMW[m[1]] * (r.n ?? 1) }; }
+  return { rest: s };
+}
+const norm = s => s.toLowerCase().replace(/[„“"!?.]/g, ' ').replace(/\s+/g, ' ').trim();
+function matchPack(rest, pack) {
+  const r = norm(rest);
+  for (const p of pack) if (r === norm(p.name) || (norm(p.name).length > 3 && r.includes(norm(p.name)))) return p;
+  // Kurzformen ("2 Gels", "Flasche") nur, wenn höchstens zwei Wörter dastehen, sonst ist es wohl ein anderes Produkt
+  if (r.split(' ').length <= 2) for (const p of pack) if (p.keys && new RegExp(p.keys).test(r)) return p;
+  return null;
+}
+function parseFoodPart(text, pack) {
+  const s = norm(text); if (!s) return null;
+  const a = parseAmount(s), qty = a.n ?? 1, rest = a.rest || s;
+  const p = matchPack(rest, pack);
+  if (p) { const half = /(^|\s)(halbe?|½)(\s|$)/, q = /½/.test(p.name) && half.test(s) && !half.test(rest) ? qty * 2 : qty; return { name: p.name, qty: q, kh: p.kh * q, kcal: p.kcal * q, known: true, pack: p.id }; }
+  for (const [re, name, per, kcal, kh] of FOOD_DB) {
+    if (!re.test(rest)) continue;
+    let f = qty;
+    if (per !== 'st' && per.g && a.g != null) f = a.g / per.g; else if (per !== 'st' && per.ml && a.ml != null) f = a.ml / per.ml;
+    const own = rest.split(' ').length > name.split(' ').length + 1 || /^(gel|energieriegel)$/i.test(name) && rest.split(' ').length > 1;
+    const nm = own ? rest.charAt(0).toUpperCase() + rest.slice(1) : name;
+    return { name: nm, qty: f, kh: Math.round(kh * f), kcal: Math.round(kcal * f), known: true, guess: own };
+  }
+  return { name: text.trim().replace(/^\d+(?:[.,]\d+)?\s*(x|×)?\s*/, '') || text.trim(), qty, kh: null, kcal: null, known: false };
+}
+const parseFood = (text, pack) => text.split(/,(?!\d)|\bund\b|\+|;/).map(x => parseFoodPart(x, pack)).filter(Boolean);
+
+// Verbrauchsmodell je Fahrer: mechanische Arbeit kJ = (a + c·(T−15)) je km + b je hm (bei Systemgewicht ref)
+const MODEL_DEFAULT = { a: 18.4, c: -0.12, b: 0.595, ref: 97, src: 'Standardwerte' };
+const KCAL_PER_KJ = 1.087, T_DEFAULT = 12;
+function tempAt(km, temps) { let T = T_DEFAULT; for (const s of temps || []) { if (s.km <= km) T = s.T; else break; } return T; }
+function mechKJ(R, km, rider, temps, draft) {
+  const m = rider.model || MODEL_DEFAULT, ts = (temps || []).slice().sort((x, y) => x.km - y.km), w = rider.weight || 75;
+  const scale = (w + SYS_EXTRA_KG) / (m.ref || 97);
+  let flat = 0;
+  for (let k = 0; k < km; k += 1) flat += Math.min(1, km - k) * (m.a + m.c * (tempAt(k, ts) - 15));
+  // km-Anteil hängt nur schwach vom Gewicht ab (Luftwiderstand), Höhenmeter direkt
+  return flat * (0.85 + 0.15 * scale) * (draft ? 0.92 : 1) + m.b * R.ascAt(km) * scale;
+}
+function burned(R, km, rider, now, arrivals = {}, temps = [], draft = false) {
+  if (km == null || !rider.weight) return 0;
+  let kcal = KCAL_PER_KJ * mechKJ(R, km, rider, temps, draft);
+  R.stops.forEach((s, i) => {
+    if (s.arr == null) return;
+    if (km > s.km + 2) kcal += rider.weight * (s.dep - s.arr) / H;
+    else if (Math.abs(km - s.km) <= 2 && arrivals[i] && now > arrivals[i]) kcal += rider.weight * Math.min(now - arrivals[i], 10 * H) / H;
+  });
+  return kcal;
+}
+function rideHours(R, km) { // Fahrzeit laut Plan bis km
+  if (!R.timed) return km / 22;
+  return R.ride / H * R.eff(km) / R.eff(R.total);
+}
+function nutrition(R, rider, km, now, arrivals, temps, draft, log) {
+  log = log || [];
+  const ate = log.reduce((a, e) => a + (e.kcal || 0), 0), kh = log.reduce((a, e) => a + (e.kh || 0), 0);
+  const hour = log.filter(e => now - e.t <= H && now >= e.t).reduce((a, e) => a + (e.kh || 0), 0);
+  const used = burned(R, km, rider, now, arrivals, temps, draft), rh = km == null ? 0 : rideHours(R, km);
+  const tgt = rider.khTarget || [60, 90];
+  return { ate, kh, hour, used, deficit: used - ate, rh, khTarget: [tgt[0] * rh, tgt[1] * rh], khHour: tgt, unknown: log.filter(e => e.kcal == null).length };
+}
+
+// Kalibrierung aus intervals.icu-Aktivitäten: Kleinste Quadrate für kJ = a·km + c·km·(T−15) + b·hm
+function fitModel(acts, weightKg) {
+  const rows = acts.filter(x => x.km >= 60 && x.kj > 300 && x.h >= 3);
+  if (rows.length < 6) return { ok: false, n: rows.length };
+  const withT = rows.filter(x => x.T != null).length >= Math.max(6, rows.length * 0.6);
+  const X = rows.map(x => withT ? [x.km, x.km * ((x.T ?? 15) - 15), x.hm] : [x.km, x.hm]), y = rows.map(x => x.kj);
+  const p = X[0].length, A = Array.from({ length: p }, () => new Array(p).fill(0)), v = new Array(p).fill(0);
+  X.forEach((r, i) => { for (let a = 0; a < p; a++) { v[a] += r[a] * y[i]; for (let b = 0; b < p; b++) A[a][b] += r[a] * r[b]; } });
+  // Gauß
+  for (let i = 0; i < p; i++) { let mx = i; for (let k = i + 1; k < p; k++) if (Math.abs(A[k][i]) > Math.abs(A[mx][i])) mx = k; [A[i], A[mx]] = [A[mx], A[i]]; [v[i], v[mx]] = [v[mx], v[i]];
+    for (let k = i + 1; k < p; k++) { const f = A[k][i] / A[i][i]; for (let j = i; j < p; j++) A[k][j] -= f * A[i][j]; v[k] -= f * v[i]; } }
+  const s = new Array(p); for (let i = p - 1; i >= 0; i--) { let t = v[i]; for (let j = i + 1; j < p; j++) t -= A[i][j] * s[j]; s[i] = t / A[i][i]; }
+  let a, c, b; if (withT) [a, c, b] = s; else { [a, b] = s; c = MODEL_DEFAULT.c; }
+  if (!(a > 5 && a < 40) || !(b > 0.1 && b < 1.5)) return { ok: false, n: rows.length, reason: 'unplausibel' };
+  if (!(c > -0.6 && c < 0.2)) c = MODEL_DEFAULT.c;
+  const pred = rows.map(x => a * x.km + c * x.km * ((x.T ?? 15) - 15) + b * x.hm), err = rows.map((x, i) => Math.abs(pred[i] - x.kj) / x.kj);
+  const mape = err.reduce((q, e) => q + e, 0) / err.length;
+  return { ok: true, n: rows.length, model: { a: +a.toFixed(2), c: +c.toFixed(3), b: +b.toFixed(3), ref: Math.round((weightKg || 75) + SYS_EXTRA_KG), src: 'intervals.icu', n: rows.length, err: Math.round(mape * 100), withT } };
+}
+
+// ---------- Öffnungszeiten (OSM opening_hours, übliche Formen) ----------
+const WD = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'], WDDE = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'], MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const ohCache = new Map();
+function ohParse(s) { if (ohCache.has(s)) return ohCache.get(s); let r = null; try { r = ohParse1(s); } catch (e) { r = null; } ohCache.set(s, r); return r; }
+function ohParse1(s) {
+  s = (s || '').trim(); if (!s) return null;
+  if (/^24\/7$/.test(s) || /^Mo-Su 00:00-24:00$/.test(s)) return { all: true };
+  const week = [[], [], [], [], [], [], []].map(() => null), mon = {};
+  const rules = s.split(/\s*;\s*|(?<=\d)\s*,\s*(?=(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)\b)/).filter(Boolean);
+  for (let r of rules) {
+    r = r.replace(/"[^"]*"/g, '').trim();
+    let months = null;
+    const mm = r.match(/^((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))?(?:,(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))?)*)\s*:?\s*/);
+    if (mm) { months = new Set(); mm[1].split(',').forEach(x => { const [a, b] = x.split('-').map(m => MON.indexOf(m)); if (b == null) months.add(a); else for (let q = a; ; q = (q + 1) % 12) { months.add(q); if (q === b) break; } }); r = r.slice(mm[0].length); }
+    const m = r.match(/^((?:(?:Mo|Tu|We|Th|Fr|Sa|Su|PH|SH)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?)(?:\s*,\s*(?:(?:Mo|Tu|We|Th|Fr|Sa|Su|PH|SH)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?))*)?\s*(.*)$/);
+    if (!m) return null;
+    let days = [];
+    if (m[1]) { m[1].split(/\s*,\s*/).forEach(x => { if (x === 'PH' || x === 'SH') return; const [a, b] = x.split('-').map(d => WD.indexOf(d)); if (b == null || b < 0) days.push(a); else for (let d = a; ; d = (d + 1) % 7) { days.push(d); if (d === b) break; } }); if (!days.length) continue; }
+    else days = [0, 1, 2, 3, 4, 5, 6];
+    const rest = m[2].trim(); let iv;
+    if (/^(off|closed)$/i.test(rest)) iv = [];
+    else if (/^(open)?$/i.test(rest) && m[1]) iv = [[0, 1440]];
+    else { iv = []; for (const p of rest.split(/\s*,\s*/)) { const t = p.match(/^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\+?$/); if (!t) return null; let a = +t[1] * 60 + +t[2], b = +t[3] * 60 + +t[4]; if (b <= a) b += 1440; iv.push([a, b]); } }
+    days.forEach(d => { (months ? (mon[[...months].join()] = mon[[...months].join()] || { months, week: [null, null, null, null, null, null, null] }).week : week)[d] = iv; });
+  }
+  return { week: week.map(x => x || []), mon: Object.values(mon) };
+}
+const hmS = m => m === 1440 ? '24:00' : `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+function ohAt(s, t) {
+  const o = ohParse(s);
+  if (!o) return { open: null, txt: s ? 'Zeiten: ' + s : '' };
+  if (o.all) return { open: true, txt: '24 h offen' };
+  const p = zParts(t), wd = (new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay() + 6) % 7, min = (p.hour % 24) * 60 + p.minute, mo = p.month - 1;
+  const W = o.week.slice(); (o.mon || []).forEach(x => { if (x.months.has(mo)) x.week.forEach((iv, d) => { if (iv) W[d] = iv; }); });
+  const prev = (wd + 6) % 7;
+  for (const [a, b] of W[wd]) if (min >= a && min < b) return { open: true, txt: `offen bis ${hmS(b)}` };
+  for (const [a, b] of W[prev]) if (b > 1440 && min < b - 1440) return { open: true, txt: `offen bis ${hmS(b)}` };
+  for (let k = 0; k < 7; k++) { const d = (wd + k) % 7; const nx = W[d].filter(([a]) => k > 0 || a > min).sort((x, y) => x[0] - y[0])[0];
+    if (nx) return { open: false, txt: `zu, öffnet ${k === 0 ? '' : k === 1 ? 'morgen ' : WDDE[d] + ' '}${hmS(nx[0])}` }; }
+  return { open: false, txt: 'zu' };
+}
+
+// Verpflegungs-Kategorien (OSM)
+const VPC = [
+  ['wasser', 'Wasserstelle', '💧', '#2f7fd8', /wasser|trinkwasser|brunnen/],
+  ['baeckerei', 'Bäckerei', '🥐', '#c98a2b', /b(ä|ae)cker|backwaren|brötchen/],
+  ['metzgerei', 'Metzgerei', '🥩', '#b23a3a', /metzger|fleischer|schlachter/],
+  ['imbiss', 'Imbiss', '🌭', '#e07b20', /imbiss|imbiß|döner|kebab|fast ?food|pommes|pizza/],
+  ['restaurant', 'Restaurant', '🍽️', '#7a4fb5', /restaurant|gasthaus|gasthof|wirtshaus|kneipe|abendessen/],
+  ['tankstelle', 'Tankstelle', '⛽', '#3a7d44', /tankstelle|tanke/],
+  ['supermarkt', 'Supermarkt / Laden', '🛒', '#1f8f8f', /supermarkt|laden|einkaufen|lebensmittel/],
+  ['cafe', 'Café', '☕', '#8a6a4a', /caf(é|e)|kaffee|kuchen/],
+  ['friedhof', 'Friedhof (Wasser)', '🪦', '#6b7280', /friedhof/],
+];
+function osmCat(t) {
+  const a = t.amenity, s = t.shop;
+  if (a === 'drinking_water' || a === 'water_point') return 0;
+  if (t.man_made === 'water_tap' && t.drinking_water !== 'no') return 0;
+  if (t.natural === 'spring' && t.drinking_water === 'yes') return 0;
+  if (s === 'bakery' || s === 'pastry') return 1;
+  if (s === 'butcher') return 2;
+  if (a === 'fast_food') return 3;
+  if (['restaurant', 'pub', 'biergarten', 'food_court'].includes(a)) return 4;
+  if (a === 'fuel') return 5;
+  if (['supermarket', 'convenience', 'general'].includes(s)) return 6;
+  if (a === 'cafe') return 7;
+  if (a === 'grave_yard' || t.landuse === 'cemetery') return 8;
+  return -1;
+}
+// Orte (Elemente [id, lat, lon, cat, name, oh]) -> Einträge je Vorbeifahrt mit km und Abstand
+function placePOIs(R, els, max = 300) {
+  const T = R.T, N = R.N, out = [];
+  els.forEach(([id, la, lo, c, name, oh]) => {
+    const cl = Math.cos(la * RAD), d = i => Math.hypot(T.lat[i] - la, (T.lon[i] - lo) * cl) * 111195, lim = max * 1.5 / 111195;
+    let cur = null; const runs = [];
+    for (let i = 0; i < N; i++) {
+      if (Math.abs(T.lat[i] - la) > lim || Math.abs(T.lon[i] - lo) * cl > lim) { if (cur) { runs.push(cur); cur = null; } continue; }
+      const di = d(i);
+      if (di <= max * 1.2) { if (cur && i - cur.last <= 4) { cur.last = i; if (di < cur.d) { cur.d = di; cur.i = i; } } else { if (cur) runs.push(cur); cur = { i, d: di, last: i }; } }
+    }
+    if (cur) runs.push(cur);
+    runs.forEach(r => {
+      let best = r.d;
+      for (const j of [r.i - 1, r.i]) { if (j < 0 || j >= N - 1) continue;
+        const ay = T.lat[j], ax = T.lon[j] * cl, vy = T.lat[j + 1] - ay, vx = T.lon[j + 1] * cl - ax, L2 = vy * vy + vx * vx || 1e-12;
+        const f = Math.max(0, Math.min(1, ((la - ay) * vy + (lo * cl - ax) * vx) / L2));
+        best = Math.min(best, Math.hypot(ay + f * vy - la, ax + f * vx - lo * cl) * 111195); }
+      if (best <= max) out.push({ km: Math.round(r.i * STEP * 10) / 10, off: Math.round(best), c, lat: la, lon: lo, name, oh });
+    });
+  });
+  out.sort((a, b) => a.km - b.km || a.off - b.off);
+  out.forEach((p, i) => p.id = i);
+  return out;
+}
+
+const CORE = { MIN, H, STEP, K_HM, haversine, parseGPX, buildTrack, findClimbs, Route, sunTimes, setTZ, fmtT, fmtClock, fmtDate, zonedToMs, msToZoned, dur, hhmm, kmf, kmi, hmf, kc, answer, speakable, parseCommand,
+  PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, placePOIs, norm, get TZ() { return TZ; } };
+if (typeof module !== 'undefined') module.exports = CORE; else window.CORE = CORE;

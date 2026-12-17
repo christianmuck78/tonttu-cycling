@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ultracycling Buddy</title>
+<meta name="theme-color" content="#1d2125">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="UC Buddy">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="banner" class="wrap"></div>
+<header>
+  <div class="wrap">
+    <div class="top"><h1 id="title">Ultracycling Buddy</h1><span id="clock"></span></div>
+    <div class="stat">
+      <div><div class="lab">Position</div><div class="num" id="kmBig">km –</div></div>
+      <div><div class="lab">zum Plan</div><div class="num" id="delta">–</div></div>
+    </div>
+    <div class="gpsrow"><button type="button" id="gpsBtn">GPS an</button><span id="gpsInfo"></span><span id="tempNow"></span></div>
+    <div id="stale"></div>
+    <svg id="prof" role="img" aria-label="Höhenprofil der Strecke mit Schlafstopps und aktueller Position"></svg>
+  </div>
+</header>
+<nav class="tabs" aria-label="Bereiche"><div class="wrap" role="tablist" id="tabs"></div></nav>
+
+<!-- Rennen -->
+<div id="vRace" class="view">
+  <div class="wrap">
+    <form class="ask" id="askForm" autocomplete="off">
+      <input id="q" type="text" enterkeyhint="send" placeholder="Frage oder „2 Gels“ sagen …" aria-label="Frage oder Befehl">
+      <button type="button" id="mic" hidden aria-label="Spracheingabe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <button type="submit" id="send" aria-label="Senden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
+    </form>
+    <p class="hint">Sag oder tippe z. B. „Puffer“, „Schlafstopp“, „früher schlafen?“, „nächste Bäckerei“, „km 812“ oder „2 Gels“.</p>
+    <section id="ans" hidden aria-live="polite">
+      <div id="ansT"></div><div class="num" id="ansBig"></div><div id="ansL"></div>
+      <div class="row"><button type="button" id="again">Nochmal vorlesen</button><button type="button" id="hush">Stopp</button></div>
+    </section>
+    <div id="grid" role="group" aria-label="Fragen"></div>
+  </div>
+</div>
+
+<!-- Fahrer -->
+<div class="wrap view" id="vRider" hidden>
+  <section class="nsum" aria-live="polite">
+    <div class="lab" id="nTitle">Energie-Bilanz</div>
+    <div class="num" id="nBig">–</div>
+    <div id="nNote" class="hint" style="margin-top:2px"></div>
+    <div class="kv">
+      <div><b id="nUsed">–</b><span>verbraucht (Schätzung)</span></div>
+      <div><b id="nAte">–</b><span>gegessen</span></div>
+      <div><b id="nHour">–</b><span id="nHourLab">KH letzte Stunde</span><div class="bar"><i id="nHourBar"></i></div></div>
+      <div><b id="nKh">–</b><span id="nKhLab">KH gesamt</span><div class="bar"><i id="nKhBar"></i></div></div>
+    </div>
+  </section>
+  <h2 class="sec">Antippen und eintragen</h2>
+  <div id="packGrid" role="group" aria-label="Verpflegung antippen"></div>
+  <p class="hint">Ein Tipp trägt eine Portion ein. Lange drücken entfernt den Button aus der Liste.</p>
+  <h2 class="sec">Freie Eingabe</h2>
+  <form id="foodForm" autocomplete="off">
+    <input id="food" type="text" enterkeyhint="done" placeholder="z. B. 2 Snickers, halbe Pizza, 0,5 l Cola" aria-label="Was gegessen oder getrunken">
+    <button type="submit" id="foodAdd">Prüfen</button>
+  </form>
+  <div id="preview"></div>
+  <p class="hint">Mehrere Dinge mit Komma oder „und“ trennen. Unbekanntes selbst eintragen und mit „Als Button merken“ für später speichern.</p>
+  <h2 class="sec">Gegessen und getrunken</h2>
+  <ul id="logList"></ul>
+  <div class="row"><button type="button" id="logClear">Einträge dieses Fahrers löschen</button></div>
+  <p class="hint" id="modelNote" style="margin-top:14px"></p>
+</div>
+
+<!-- Verpflegung -->
+<div class="wrap view" id="vVp" hidden>
+  <section id="vpNext" aria-live="polite">
+    <div class="lab" id="vpNextT">Nächste Verpflegung</div>
+    <div class="num" id="vpNextBig">–</div>
+    <p id="vpNextL"></p>
+  </section>
+  <div id="vpLoadBox"></div>
+  <h2 class="sec">Was suchst du?</h2>
+  <div class="chips" id="vpCats" role="group" aria-label="Arten von Verpflegung"></div>
+  <div class="vplab">Neben der Strecke höchstens</div>
+  <div class="chips seg" id="vpOff" role="group" aria-label="Abstand zur Strecke"></div>
+  <div class="vplab">Vorausschau</div>
+  <div class="chips seg" id="vpAhead" role="group" aria-label="Wie weit voraus"></div>
+  <div class="maprow"><button type="button" id="vpMe">Meine Position</button><button type="button" id="vpFit">Strecke voraus</button></div>
+  <div id="vpMap" role="region" aria-label="Karte mit Verpflegung und eigener Position"></div>
+  <p id="vpMapNote"></p>
+  <h2 class="sec" id="vpListT">Vor dir</h2>
+  <ul id="vpList"></ul>
+  <div class="row" id="vpMore"></div>
+  <p class="hint" style="margin-top:14px">Orte: OpenStreetMap-Mitwirkende, bis 300 m neben der Strecke. Öffnungszeiten so gut wie in OSM eingetragen; „bei Ankunft“ rechnet mit dem Plan-Tempo ab deiner Position. Feiertage sind nicht berücksichtigt. Friedhöfe haben fast immer einen Wasserhahn.</p>
+</div>
+
+<!-- Einstellungen -->
+<div class="wrap view" id="vSet" hidden>
+  <h2 class="sec">Strecken</h2>
+  <ul id="routeList" class="cards"></ul>
+  <div class="row"><button type="button" class="main" id="routeNew">Neue Strecke (GPX)</button><button type="button" id="routeImport">Strecke importieren</button><input type="file" id="importFile" accept=".json,application/json" hidden></div>
+
+  <div id="routeSet"></div>
+
+  <h2 class="sec">Fahrer</h2>
+  <div id="riderSet"></div>
+  <div class="row"><button type="button" id="riderAdd">Fahrer hinzufügen</button></div>
+
+  <h2 class="sec">Verpflegung (Buttons)</h2>
+  <p class="hint">Diese Liste gilt für alle Strecken und Fahrer. KH in Gramm und kcal je Portion.</p>
+  <div class="head3"><span>Name</span><span>KH g</span><span>kcal</span><span></span></div>
+  <div id="packEdit"></div>
+  <div class="row"><button type="button" id="packAdd">Eintrag hinzufügen</button><button type="button" id="packRestore">Vorschläge wiederherstellen</button></div>
+
+  <h2 class="sec">Allgemein</h2>
+  <div class="set box">
+    <label><input type="checkbox" id="tts"> Antworten vorlesen</label>
+    <label><input type="checkbox" id="wake"> Bildschirm anlassen (braucht mehr Akku)</label>
+    <span class="hint" style="margin:0">Kilometer von Hand (ohne GPS oder zum Testen; per Sprache: „km 812“)</span>
+    <div class="kmrow">
+      <button type="button" data-step="-10">−10</button><button type="button" data-step="-1">−1</button>
+      <input id="kmIn" type="number" inputmode="decimal" min="0" step="0.1" aria-label="Kilometer auf der Strecke">
+      <button type="button" data-step="1">+1</button><button type="button" data-step="10">+10</button>
+    </div>
+    <div class="row"><button type="button" class="main" id="setKm">km übernehmen</button></div>
+    <label><input type="checkbox" id="testOn"> Testmodus (Uhrzeit vorgeben)</label>
+    <input type="datetime-local" id="testT" aria-label="Testzeit">
+    <div class="row"><button type="button" id="testApply">Testzeit übernehmen</button><button type="button" id="raceReset">Rennverlauf dieser Strecke löschen</button></div>
+    <p class="hint" style="margin:0">Im Testmodus läuft die Uhr ab der eingestellten Zeit weiter. Vor dem Start: Testmodus aus und Rennverlauf löschen.</p>
+  </div>
+  <details class="box"><summary>Als App installieren</summary><p class="hint">iPhone: in Safari öffnen, Teilen-Symbol, „Zum Home-Bildschirm“. Android: in Chrome öffnen, Menü, „App installieren“. Danach läuft die App auch ohne Netz (Kartenbilder brauchen Netz).</p></details>
+  <p class="foot">Ultracycling Buddy speichert alles nur auf diesem Gerät: Strecken, Fahrer, Verpflegung und den intervals.icu-Schlüssel. Karten: Esri, OpenStreetMap. Orte und Ortssuche: © OpenStreetMap-Mitwirkende.</p>
+</div>
+
+<!-- Einführung / neue Strecke -->
+<div id="wiz" hidden role="dialog" aria-modal="true" aria-labelledby="wizT">
+  <div class="wrap">
+    <div class="wizhead"><span id="wizStep"></span><button type="button" id="wizClose" aria-label="Schließen" hidden>×</button></div>
+    <h2 id="wizT"></h2>
+    <div id="wizBody"></div>
+    <p id="wizErr" class="err" role="alert"></p>
+    <div class="row wizbtn"><button type="button" id="wizBack">Zurück</button><button type="button" id="wizSkip" hidden>Überspringen</button><button type="button" class="main" id="wizNext">Weiter</button></div>
+  </div>
+</div>
+
+<script src="js/core.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
