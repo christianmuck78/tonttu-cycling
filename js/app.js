@@ -256,7 +256,7 @@ async function motivAsk() {
     const sit = timed ? R.situation(n, km, st.arrivals, st.kmT) : null, ni = R.nextStopIndex(km);
     const [lat, lon] = R.posAt(km), day = C.sunTimes(n, lat, lon), dawn = n < day.dawn ? day.dawn : n > day.dusk ? C.sunTimes(n + 864e5, lat, lon).dawn : null;
     show(C.motivation({ total: R.total, km, ascAt: R.ascAt, eleAt: R.eleAt, climbs: R.climbs, delta: sit ? sit.delta : null, trend: timed ? R.trend(st.log, n) : null,
-      stop: ni >= 0 ? R.stops[ni] : null, atStop: !!(sit && sit.atStop >= 0), now: n, dawn, wind, team: team() }));
+      stop: ni >= 0 ? R.stops[ni] : null, atStop: !!(sit && sit.atStop >= 0), now: n, dawn, wind, team: team(), names: SET.riders.map(r => (r.name || '').trim()) }));
   } finally { motivBusy = false; }
 }
 
