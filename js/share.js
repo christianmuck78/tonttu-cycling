@@ -2,7 +2,7 @@
 // Kein Server: alles entsteht auf dem Handy und geht über das Teilen-Menü (WhatsApp, E-Mail …).
 const SHARE = (() => {
   const TILE = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/';
-  const FONT = "'Barlow Condensed','Arial Narrow',Arial,sans-serif", FONT2 = "Barlow,Arial,sans-serif";
+  const FONT = "Figtree,Arial,sans-serif", FONT2 = FONT;
   const W = 1080, HH = 1350, TOP = 190, MAPH = 790, PROFY = TOP + MAPH, PROFH = 230;
   const RED = '#d7193c', DARK = '#1d2125';
   const escX = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]);
@@ -119,7 +119,7 @@ const SHARE = (() => {
   // GPX der Gesamtstrecke (Punkte [lat, lon, ele])
   function gpx(name, pts) {
     const t = pts.map(([la, lo, e]) => `<trkpt lat="${la.toFixed(6)}" lon="${lo.toFixed(6)}">${e != null ? `<ele>${Math.round(e)}</ele>` : ''}</trkpt>`).join('\n');
-    return new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="${escX(cur && cur.creator || "Ultracycling Buddy")}" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>${escX(name)}</name><trkseg>\n${t}\n</trkseg></trk>\n</gpx>\n`], { type: 'application/gpx+xml' });
+    return new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="${escX(cur && cur.creator || "Tonttu Cycling")}" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>${escX(name)}</name><trkseg>\n${t}\n</trkseg></trk>\n</gpx>\n`], { type: 'application/gpx+xml' });
   }
   const fileName = s => (String(s || 'Strecke').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'Strecke');
 
