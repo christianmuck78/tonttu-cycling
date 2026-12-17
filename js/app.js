@@ -49,7 +49,8 @@ const hush = () => { try { speechSynthesis.cancel(); } catch (e) {} };
 // ---------- Reiter ----------
 const riderById = id => SET.riders.find(r => r.id === id);
 function buildTabs() {
-  const t = [['race', 'Rennen'], ...SET.riders.map(r => ['r:' + r.id, r.name || 'Fahrer']), ['vp', 'Verpflegung'], ['set', '⚙']];
+  const one = SET.riders.length === 1;
+  const t = [['race', 'Overview'], ...SET.riders.map(r => ['r:' + r.id, one ? 'Burn it!' : `Burn it! ${r.name || 'Fahrer'}`]), ['vp', 'Refill'], ['set', '⚙']];
   if (!t.some(x => x[0] === SET.tab)) SET.tab = 'race';
   $('tabs').innerHTML = t.map(([k, l]) => `<button type="button" role="tab" data-tab="${esc(k)}" aria-selected="${SET.tab === k}"${k === 'set' ? ' class="gear" aria-label="Einstellungen"' : ''}>${esc(l)}</button>`).join('');
 }
@@ -357,7 +358,7 @@ function renderRider() {
   const t = now(), rc = race(), log = foodLog(r), n = C.nutrition(R, r, rc.km, t, rc.arrivals, rc.temps, ROUTE.draft, log);
   $('nTitle').textContent = `${r.name}: Energie-Bilanz`;
   if (!r.weight) { $('nBig').textContent = 'Gewicht fehlt'; $('nNote').textContent = 'In den Einstellungen (⚙) beim Fahrer eintragen oder aus intervals.icu holen.'; }
-  else if (rc.km == null) { $('nBig').textContent = '–'; $('nNote').textContent = 'Im Reiter „Rennen“ GPS einschalten, dann rechnet die App den Verbrauch.'; }
+  else if (rc.km == null) { $('nBig').textContent = '–'; $('nNote').textContent = 'Im Reiter „Overview“ GPS einschalten, dann rechnet die App den Verbrauch.'; }
   else { $('nBig').textContent = n.deficit > 0 ? `−${C.kc(n.deficit)} kcal` : `+${C.kc(-n.deficit)} kcal`;
     $('nNote').textContent = (n.deficit > 0 ? 'Defizit' : 'Überschuss') + ` bis km ${C.kmi(rc.km)}, grobe Schätzung` + (n.unknown ? `. ${n.unknown} Einträge ohne Kalorien zählen nicht mit.` : '.'); }
   $('nUsed').textContent = r.weight && rc.km != null ? `≈ ${C.kc(n.used)} kcal` : '–';
@@ -598,7 +599,7 @@ function vpCommand(text, force) {
   if (!force && !/n(ä|ae)chst|wo (ist|gibt)|wo kann/.test(t)) return false;
   const ci = VPC.findIndex(c => c[4].test(t));
   if (!force && ci < 0 && !/verpflegung|essen|was zu/.test(t)) return false;
-  if (!POIS || !POIS.length) { show({ title: 'Verpflegung', big: '–', lines: ['Die Verpflegungsorte sind noch nicht geladen (Reiter „Verpflegung“).'], speak: 'Die Verpflegungsorte sind noch nicht geladen.' }); return true; }
+  if (!POIS || !POIS.length) { show({ title: 'Verpflegung', big: '–', lines: ['Die Verpflegungsorte sind noch nicht geladen (Reiter „Refill“).'], speak: 'Die Verpflegungsorte sind noch nicht geladen.' }); return true; }
   const k0 = vpK0(), lab = ci < 0 ? 'Verpflegung' : VPC[ci][1];
   const cand = POIS.filter(p => (ci < 0 ? SET.vp.cats.includes(VPC[p.c][0]) : p.c === ci) && p.off <= Math.max(SET.vp.off, 150) && p.km >= k0 - 0.2);
   if (!cand.length) { show({ title: `${lab} voraus`, big: '–', lines: ['Bis ins Ziel nichts gefunden.'], speak: `Keine ${lab} mehr gefunden.` }); return true; }
