@@ -16,6 +16,18 @@ try { Object.assign(SET, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch
 if (Array.isArray(SET.riders) && SET.riders.length > 1) SET.riders = SET.riders.slice(0, 1);
 if (!SET.pack) SET.pack = C.PACK_DEFAULT.map(x => ({ ...x }));
 const saveSet = () => { try { localStorage.setItem(KEY, JSON.stringify(SET)); } catch (e) {} };
+// Dienst-Server (Cloudflare Worker, Ordner proxy/): Wetter über Apple WeatherKit, Orte und Ortssuche über Geoapify.
+// Leer = bisherige freie Dienste (Open-Meteo, Overpass, Nominatim). Adresse kommt aus js/config.js oder zum Testen aus ⚙ › Dienste.
+const PROXY = () => String(SET.proxy || (typeof TONTTU_PROXY === 'string' ? TONTTU_PROXY : '') || '').trim().replace(/\/+$/, '');
+async function px(path, opt) { const r = await fetch(PROXY() + path, opt); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
+// Was der Dienst-Server kann (aus /v1/ping): Wetter nur, wenn dort WeatherKit-Schlüssel hinterlegt sind, sonst bleibt Open-Meteo.
+let PXCAP = { weather: false, places: false, map: false, hours: false, mapsKey: '' };
+const WXP = () => PROXY() && PXCAP.weather ? PROXY() : '';
+const PLP = () => PROXY() && PXCAP.places ? PROXY() : '';
+async function pxPing() { if (!PROXY()) { PXCAP = { weather: false, places: false, map: false, hours: false, mapsKey: '' }; return PXCAP; }
+  const j = await px('/v1/ping'); PXCAP = { weather: !!j.weather, places: !!j.places, map: !!j.map, hours: !!j.hours, mapsKey: String(j.mapsKey || '') }; SET.pxCap = PXCAP; saveSet(); return PXCAP; }
+const WX_DAYS = () => WXP() ? 10 : 16;
+const WX_SRC = () => WXP() ? { text: 'Wetterdaten:  Weather · Datenquellen', href: 'https://developer.apple.com/weatherkit/data-source-attribution/' } : null;
 
 let dbP = null;
 function db() {
@@ -142,6 +154,7 @@ function show(a) {
   $('ans').hidden = false; $('ansT').textContent = a.title; $('ansBig').textContent = a.big; $('ansBig').classList.toggle('long', String(a.big || '').length > 16);
   const box = $('ansL'); box.textContent = '';
   a.lines.forEach((l, i) => { const p = document.createElement('p'); p.textContent = l; if (a.opts && i > 0) p.className = 'opt' + (a.opts[i - 1] && a.opts[i - 1].plan ? ' plan' : ''); box.appendChild(p); });
+  if (a.src) { const p = document.createElement('p'), l = document.createElement('a'); p.className = 'hint'; l.href = a.src.href; l.target = '_blank'; l.rel = 'noopener'; l.textContent = a.src.text; p.appendChild(l); box.appendChild(p); }
   $('ans').scrollIntoView({ block: 'nearest' }); say(a.speak);
 }
 const state = () => ({ now: now(), km: race().km ?? 0, kmT: race().kmT, arrivals: race().arrivals, log: race().log, cutoff: ROUTE.cutoff });
@@ -192,7 +205,7 @@ if (SR) {
   });
 }
 
-// ---------- Wind (Open-Meteo) ----------
+// ---------- Wind (Apple WeatherKit über den Dienst-Server, sonst Open-Meteo) ----------
 // Letzte Vorhersage je Strecke merken: hilft offline und spart Abfragen (neu nach 30 min oder wenn die Punkte nicht mehr passen).
 let WIND = null;
 const isoHour = ms => new Date(Math.floor(ms / H) * H).toISOString().slice(0, 13) + ':00';
@@ -207,7 +220,10 @@ function windFromCache(plan, times) {
 async function windFetch(plan, times, signal) {
   if (!navigator.onLine) throw new Error('offline');
   const t0 = Math.min(Date.now(), ...times) - H, t1 = Math.max(Date.now() + 24 * H, ...times) + 2 * H;
-  const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + plan.samples.map(s => s.lat.toFixed(3)).join(',') + '&longitude=' + plan.samples.map(s => s.lon.toFixed(3)).join(',') +
+  const lats = plan.samples.map(s => s.lat.toFixed(3)).join(','), lons = plan.samples.map(s => s.lon.toFixed(3)).join(',');
+  // Mit Dienst-Server: gleiche Antwortform wie Open-Meteo, Daten von Apple WeatherKit
+  const url = WXP() ? `${WXP()}/v1/wind?lat=${lats}&lon=${lons}&start=${Math.floor(t0 / 1000)}&end=${Math.ceil((t1 + H) / 1000)}`
+    : `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}` +
     `&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kmh&timeformat=unixtime&timezone=GMT&start_hour=${isoHour(t0)}&end_hour=${isoHour(t1 + H)}`;
   const res = await fetch(url, { signal }); if (!res.ok) throw new Error('HTTP ' + res.status);
   let j = await res.json(); if (!Array.isArray(j)) j = [j];
@@ -220,15 +236,16 @@ async function windAsk() {
   // Testmodus: Wind von jetzt, so als würdest du gerade an dieser Stelle fahren
   const shift = SET.test.on ? Date.now() - st.now : 0, times = plan.samples.map(s => s.t + shift);
   const note = shift && Math.abs(shift) > 30 * MIN ? 'Testmodus: Vorhersage für die echte Uhrzeit, so als würdest du jetzt an dieser Stelle fahren.' : '';
-  if (Math.max(...times) > Date.now() + 15.5 * 24 * H) { const l = 'Eine Windvorhersage gibt es nur für die nächsten 16 Tage. Probier es im Testmodus aus, dann gilt die echte Uhrzeit.'; return show({ title: 'Wind auf der Strecke', big: '–', lines: [l], speak: l }); }
+  if (Math.max(...times) > Date.now() + (WX_DAYS() - 0.5) * 24 * H) { const l = `Eine Windvorhersage gibt es nur für die nächsten ${WX_DAYS()} Tage.` + ' Probier es im Testmodus aus, dann gilt die echte Uhrzeit.'; return show({ title: 'Wind auf der Strecke', big: '–', lines: [l], speak: l }); }
   const fresh = WIND && Date.now() - WIND.at < 30 * MIN ? windFromCache(plan, times) : null;
-  if (fresh) return show(C.windAnswer(R, st, plan, fresh, note));
+  const wa = (...a) => ({ ...C.windAnswer(...a), src: WX_SRC() });
+  if (fresh) return show(wa(R, st, plan, fresh, note));
   show({ title: 'Wind auf der Strecke', big: '…', lines: ['Hole die Windvorhersage …'], speak: '' });
   try {
-    show(C.windAnswer(R, st, plan, await windFetch(plan, times), note));
+    show(wa(R, st, plan, await windFetch(plan, times), note));
   } catch (e) {
     const old = windFromCache(plan, times);
-    if (old) return show(C.windAnswer(R, st, plan, old, [note, `Kein Netz: Vorhersage von ${C.fmtClock(WIND.at)}.`].filter(Boolean).join(' ')));
+    if (old) return show(wa(R, st, plan, old, [note, `Kein Netz: Vorhersage von ${C.fmtClock(WIND.at)}.`].filter(Boolean).join(' ')));
     const l = navigator.onLine ? 'Die Windvorhersage ist gerade nicht zu erreichen. Bitte gleich noch einmal.' : 'Für die Windvorhersage brauche ich Netz.';
     show({ title: 'Wind auf der Strecke', big: '–', lines: [l], speak: l });
   }
@@ -243,7 +260,7 @@ async function motivAsk() {
     const st = state(), n = st.now, km = st.km, timed = R.timed && !notStarted();
     let wind = null;
     const plan = C.windPlan(R, st), shift = SET.test.on ? Date.now() - n : 0, times = plan.samples.map(s => s.t + shift);
-    if (plan.sections.length && Math.max(...times) < Date.now() + 15.5 * 24 * H) {
+    if (plan.sections.length && Math.max(...times) < Date.now() + (WX_DAYS() - 0.5) * 24 * H) {
       let wx = WIND && Date.now() - WIND.at < 30 * MIN ? windFromCache(plan, times) : null;
       if (!wx && navigator.onLine) {
         show({ title: 'Motivation', big: '…', lines: ['Moment …'], speak: '' });
@@ -264,7 +281,7 @@ async function motivAsk() {
 let watch = null, lastFix = 0, lastTemp = 0, POS = null;
 async function fetchTemp(lat, lon) {
   if (Date.now() - lastTemp < 20 * MIN || !navigator.onLine) return; lastTemp = Date.now();
-  try { const j = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&current=temperature_2m`)).json();
+  try { const q = `latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}`, j = WXP() ? await px(`/v1/temp?${q}`) : await (await fetch(`https://api.open-meteo.com/v1/forecast?${q}&current=temperature_2m`)).json();
     const T = j && j.current && j.current.temperature_2m, rc = race();
     if (typeof T === 'number' && rc.km != null) { rc.temps = rc.temps.filter(x => x.km < rc.km - 0.5); rc.temps.push({ km: rc.km, T, t: Date.now() }); rc.temps = rc.temps.slice(-400); saveRoute(); render(); } } catch (e) { lastTemp = 0; }
 }
@@ -436,13 +453,19 @@ const VPC = C.VPC, VPI = Object.fromEntries(VPC.map((c, i) => [c[0], i]));
 const OVP = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 let ovpBest = 0, dl = null; // dl: {running, done, total, err}
 const BLK = 20, GROUP = 5;
-function vpBox(b) {
+// Rechteck [Süd, West, Nord, Ost] um einen Abschnitt, mit Rand für Orte bis 300 m neben der Strecke
+function vpRect(b) {
   const T = R.T; let s = 90, w = 180, n = -90, e = -180;
   for (let i = b * BLK; i <= Math.min(R.N - 1, b * BLK + BLK); i++) { s = Math.min(s, T.lat[i]); n = Math.max(n, T.lat[i]); w = Math.min(w, T.lon[i]); e = Math.max(e, T.lon[i]); }
-  return `(${(s - 0.0042).toFixed(5)},${(w - 0.0066).toFixed(5)},${(n + 0.0042).toFixed(5)},${(e + 0.0066).toFixed(5)})`;
+  return [s - 0.0042, w - 0.0066, n + 0.0042, e + 0.0066].map(x => +x.toFixed(5));
 }
+const KVM_LINK = 'https://kartevonmorgen.org/';
+const vpBox = b => `(${vpRect(b).join(',')})`;
 async function ovpFetch(blocks) {
-  const st = blocks.map(vpBox).map(b => `nwr${b}[amenity~"^(drinking_water|water_point|fast_food|restaurant|pub|biergarten|food_court|fuel|cafe|grave_yard)$"];nwr${b}[shop~"^(bakery|pastry|butcher|supermarket|convenience|general)$"];node${b}[man_made=water_tap];node${b}[natural=spring][drinking_water=yes];way${b}[landuse=cemetery];`);
+  // Mit Dienst-Server: Geoapify Places, Antwort in derselben Form wie Overpass ({type, id, lat, lon, tags})
+  if (PLP()) { const ac = new AbortController(), to = setTimeout(() => ac.abort(), 120000);
+    try { return (await px('/v1/places', { method: 'POST', body: JSON.stringify({ boxes: blocks.map(vpRect) }), headers: { 'Content-Type': 'application/json' }, signal: ac.signal })).elements; } finally { clearTimeout(to); } }
+  const st = blocks.map(vpBox).map(b => `nwr${b}[amenity~"^(drinking_water|water_point|fast_food|restaurant|pub|biergarten|food_court|fuel|cafe|grave_yard)$"];nwr${b}[shop~"^(bakery|pastry|butcher|supermarket|convenience|general)$"];node${b}[man_made=water_tap];node${b}[natural=spring][drinking_water=yes];nwr${b}[amenity~"^(fountain|toilets)$"][drinking_water=yes];node${b}[man_made=water_well][drinking_water=yes];nwr${b}["drinking_water:refill"=yes];way${b}[landuse=cemetery];`);
   const q = `[out:json][timeout:90];(${st.join('')});out center tags;`;
   let last;
   for (let k = 0; k < OVP.length; k++) {
@@ -452,6 +475,16 @@ async function ovpFetch(blocks) {
     catch (e) { clearTimeout(to); last = e; }
   }
   throw last || new Error('Overpass');
+}
+// Refill-Stationen von der „Karte von morgen“ (Refill Deutschland), offene API ohne Schlüssel.
+// Ein Abruf je Gruppe von Abschnitten; geht er schief, bleiben die Orte aus OSM, nichts blockiert.
+const KVM_API = 'https://api.ofdb.io/v0/search';
+async function kvmFetch(blocks) {
+  const r = blocks.map(vpRect), bb = [Math.min(...r.map(x => x[0])), Math.min(...r.map(x => x[1])), Math.max(...r.map(x => x[2])), Math.max(...r.map(x => x[3]))];
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 30000);
+  try { const res = await fetch(`${KVM_API}?bbox=${bb.join(',')}&tags=refill-station&limit=2000`, { signal: ac.signal });
+    if (!res.ok) throw new Error('HTTP ' + res.status); const j = await res.json(); return j.visible || []; }
+  finally { clearTimeout(to); }
 }
 // Lädt alle Orte entlang der aktiven Strecke; fortsetzbar, speichert nach jedem Abschnitt
 async function vpDownload() {
@@ -470,7 +503,11 @@ async function vpDownload() {
     try {
       const res = await ovpFetch(blocks); fails = 0; dl.err = '';
       res.forEach(e => { const t = e.tags || {}, c = C.osmCat(t); if (c < 0) return; const la = e.lat ?? (e.center && e.center.lat), lo = e.lon ?? (e.center && e.center.lon); if (la == null) return;
-        els.set(e.type[0] + e.id, [e.type[0] + e.id, +la.toFixed(5), +lo.toFixed(5), c, t.name || t.brand || t.operator || '', c === 0 && t.seasonal ? 'saisonal: ' + t.seasonal : (t.opening_hours || ''), C.osmAddr(t)]); });
+        const nm = t.name || t.brand || t.operator || '', refill = c === 0 && (t['drinking_water:refill'] === 'yes' || t.refill === 'yes') && !/^(drinking_water|water_point)$/.test(t.amenity || ''),
+          wc = c === 0 && t.amenity === 'toilets';
+        els.set(e.type[0] + e.id, [e.type[0] + e.id, +la.toFixed(5), +lo.toFixed(5), c, refill ? `Refill${nm ? ': ' + nm : ''}` : wc ? `Toilette mit Trinkwasser${nm ? ': ' + nm : ''}` : nm,
+          c === 0 && t.seasonal ? 'saisonal: ' + t.seasonal : (t.opening_hours || ''), C.osmAddr(t)]); });
+      try { C.kvmEls(await kvmFetch(blocks), [...els.values()]).forEach(x => els.set(x[0], x)); } catch (e) { /* Karte von morgen nicht erreichbar: nur OSM */ }
       blocks.forEach(b => done.add(b));
       rec.pois.done = [...done]; rec.pois.e = [...els.values()]; rec.pois.built = Date.now();
       dl.done = done.size; await dbPut(rec).catch(() => {});
@@ -491,6 +528,7 @@ function vpStatus() {
   let html = '';
   if (d && d.running) html = `<div class="box"><b>Lade Verpflegungsorte … ${Math.round(doneN / NB * 100)} %</b><div class="prog"><i style="width:${doneN / NB * 100}%"></i></div><p class="hint">${C.kmi(doneN * 5)} von ${C.kmi(R.total)} km. Die App kann dabei offen bleiben und benutzt werden.${d.err ? ' ' + esc(d.err) : ''}</p></div>`;
   else if (!complete) html = `<div class="box"><b>${doneN ? `Verpflegungsorte für ${C.kmi(doneN * 5)} von ${C.kmi(R.total)} km geladen` : 'Verpflegungsorte noch nicht geladen'}</b><p class="hint">Einmal mit Netz laden, danach gehen sie auch offline. Dauert je nach Strecke einige Minuten.${d && d.err ? ' ' + esc(d.err) : ''}</p><div class="row"><button type="button" class="main" data-dl="1">${doneN ? 'Weiter laden' : 'Jetzt laden'}</button></div></div>`;
+  if (p && doneN) html += `<p class="hint">Orte: © OpenStreetMap-Mitwirkende${PLP() ? ' · Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a>' : ''} · Refill-Stationen: <a href="${KVM_LINK}" target="_blank" rel="noopener">Karte von morgen</a> (ODbL)</p>`;
   box.innerHTML = html;
   if (set) set.innerHTML = (complete ? `Alle Orte geladen: ${C.kc(p.e.length)} Orte, Stand ${new Date(p.built).toLocaleDateString('de-DE')}.` : html ? '' : '') +
     `<div class="row">${complete ? '<button type="button" data-dl="new">Neu laden (aktualisieren)</button>' : d && d.running ? '' : `<button type="button" class="main" data-dl="1">${doneN ? 'Weiter laden' : 'Jetzt laden'}</button>`}${p && doneN ? '<button type="button" data-dl="del">Orte löschen</button>' : ''}</div>` + (d && d.running ? `<div class="prog"><i style="width:${doneN / NB * 100}%"></i></div>` : '');
@@ -510,7 +548,7 @@ const vpName = p => p.name || VPC[p.c][1];
 // Android: geo-Link, die Maps-App sucht dann rund um den Ort statt um den eigenen Standort.
 const IS_ANDROID = /Android/i.test(navigator.userAgent);
 function vpPlaceUrl(p) {
-  const ll = `${p.lat},${p.lon}`, q = p.name ? [p.name, p.addr].filter(Boolean).join(', ') : '';
+  const ll = `${p.lat},${p.lon}`, nm = (p.name || '').replace(/^(Refill|Toilette mit Trinkwasser)(: |$)/, ''), q = nm ? [nm, p.addr].filter(Boolean).join(', ') : '';
   if (IS_ANDROID) return q ? `geo:${ll}?z=18&q=${encodeURIComponent(q)}` : `geo:${ll}?q=${encodeURIComponent(`${ll}(${vpName(p)})`)}`;
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(!q ? ll : p.addr ? q : `${q} ${ll}`)}`;
 }
@@ -558,19 +596,43 @@ $('vpList').addEventListener('click', e => { const b = e.target.closest('button[
   $('vpMap').scrollIntoView({ block: 'center', behavior: 'smooth' }); vpMap.setView([p.lat, p.lon], Math.max(vpMap.getZoom(), 15));
   setTimeout(() => { vpMapUpdate(p.id); const m = vpMarkers[p.id]; if (m) m.openPopup(); }, 350); });
 // Karte
+let vpGoogle = false, gmapsP = null;
 let vpMap = null, vpLayer = null, vpMeM = null, vpAcc = null, vpRouteAll = null, vpRouteAhead = null, vpMarkers = {}, leafletP = null;
 function loadLeaflet() { if (window.L) return Promise.resolve(); if (leafletP) return leafletP;
   leafletP = new Promise((ok, bad) => { const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'lib/leaflet.css'; document.head.appendChild(css);
     const js = document.createElement('script'); js.src = 'lib/leaflet.js'; js.onload = ok; js.onerror = bad; document.head.appendChild(js); }); return leafletP; }
 const routePts = (k0, k1) => { const a = [], i0 = Math.max(0, Math.floor(k0 / STEP)), i1 = Math.min(R.N - 1, Math.ceil(k1 / STEP)), st = Math.max(1, Math.round((i1 - i0) / 1500));
   for (let i = i0; i <= i1; i += st) a.push([R.T.lat[i], R.T.lon[i]]); return a; };
+// Google-Karte: Schlüssel kommt vom Dienst-Server (nie aus dem Repo). Ohne Netz oder Schlüssel bleibt es bei Esri (mit Kartenbildern aus dem Speicher).
+function loadGoogleMaps(key) {
+  if (gmapsP) return gmapsP;
+  gmapsP = new Promise((ok, bad) => {
+    const to = setTimeout(() => bad(new Error('timeout')), 15000);
+    window.__tonttuGm = () => { clearTimeout(to); const js = document.createElement('script'); js.src = 'lib/googlemutant.js?v=1'; js.onload = ok; js.onerror = bad; document.head.appendChild(js); };
+    const s = document.createElement('script'); s.async = true; s.onerror = () => { clearTimeout(to); bad(new Error('Google Maps')); };
+    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&language=de&region=DE&callback=__tonttuGm`;
+    document.head.appendChild(s);
+  }).catch(e => { gmapsP = null; throw e; });
+  return gmapsP;
+}
 function vpInitMap() {
   if (vpMap) { vpMap.invalidateSize(); return; }
-  loadLeaflet().then(() => {
+  loadLeaflet().then(async () => {
     if (vpMap || !R) return;
     vpMap = L.map('vpMap', { zoomControl: true });
     if (POS) vpMap.setView([POS.lat, POS.lon], 14); else vpFitAhead(true);
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, crossOrigin: true, attribution: 'Karte © Esri, HERE, Garmin, © OpenStreetMap; Orte © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(vpMap);
+    const osmAttr = 'Orte © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Refill: <a href="https://kartevonmorgen.org/">Karte von morgen</a>';
+    const esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, crossOrigin: true, attribution: 'Karte © Esri, HERE, Garmin, © OpenStreetMap; ' + osmAttr });
+    let goog = null;
+    if (PXCAP.map && PXCAP.mapsKey && navigator.onLine && SET.mapBase !== 'esri') {
+      try { await loadGoogleMaps(PXCAP.mapsKey); goog = L.gridLayer.googleMutant({ type: 'roadmap', maxZoom: 19, attribution: osmAttr }); } catch (e) { goog = null; }
+    }
+    if (!vpMap) return;
+    (goog || esri).addTo(vpMap); vpGoogle = !!goog;
+    if (goog) {
+      L.control.layers({ 'Google': goog, 'Esri (offline)': esri }, null, { position: 'topright' }).addTo(vpMap);
+      vpMap.on('baselayerchange', e => { vpGoogle = e.layer === goog; SET.mapBase = vpGoogle ? 'google' : 'esri'; saveSet(); vpMap.closePopup(); });
+    }
     vpRouteAll = L.polyline(routePts(0, R.total), { color: '#d7193c', weight: 3, opacity: .55 }).addTo(vpMap);
     vpLayer = L.layerGroup().addTo(vpMap);
     vpMap.on('moveend', () => setTimeout(() => vpMapUpdate(), 0));
@@ -591,8 +653,39 @@ function vpMapUpdate(force) {
     const ico = L.divIcon({ className: '', html: `<div class="vpi" style="background:${c[3]}">${c[2]}</div>`, iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -14] });
     vpMarkers[p.id] = L.marker([p.lat, p.lon], { icon: ico, title: vpName(p) }).bindPopup(`<b>${esc(vpName(p))}</b><br>${c[1]} · km ${C.kmf(p.km)} · ${vpOffTxt(p)}` + (p.km >= k0 ? `<br>noch ${C.kmf(p.km - k0)} km` : '') +
       (st.txt ? `<br><span class="${ohCls(st)}">${esc(st.txt)}</span>` : '') + (p.oh && p.c !== 0 ? `<br><small>${esc(p.oh)}</small>` : '') +
+      (vpHoursOk(p) ? `<div class="gh" data-ghout="${p.id}"><button type="button" class="ghb" data-gh="${p.id}">Öffnungszeiten von Google</button></div>` : '') +
       `<br><a href="${vpPlaceUrl(p)}"${IS_ANDROID ? '' : ' target="_blank" rel="noopener"'}>Ort ansehen (Google Maps)</a>`).addTo(vpLayer); });
   $('vpMapNote').textContent = (POS ? `Du: blauer Punkt (${C.fmtClock(POS.t)}). ` : SET.gps ? 'Warte auf GPS … ' : 'GPS ist aus: „Meine Position“ tippen. ') + note;
+}
+// Öffnungszeiten von Google nur auf der Google-Karte (Google-Bedingungen) und nicht für Wasserstellen und Friedhöfe.
+// Ergebnisse bleiben nur bis zum Neuladen der App im Speicher, gespeichert wird nichts.
+const vpHoursOk = p => vpGoogle && PXCAP.hours && PROXY() && p.c !== 0 && p.c !== 8;
+const GH = new Map();
+function ghHtml(p, g) {
+  if (!g) return '<small>Bei Google nicht gefunden.</small>';
+  if (g.err) return `<small>Google gerade nicht erreichbar.</small>`;
+  const t = vpEta(p.km), o = g.oh ? C.ohAt(g.oh, t ?? Date.now()) : { open: null, txt: '' };
+  const when = t == null ? 'jetzt' : vpRacing() ? `bei Ankunft ca. ${C.fmtClock(t)}` : `laut Plan ${C.fmtT(t)}`;
+  const closed = /CLOSED_PERMANENTLY|CLOSED_TEMPORARILY/.test(g.status || '');
+  return `<b>Google${g.name ? ': ' + esc(g.name) : ''}</b><br>` +
+    (closed ? '<span class="oh-closed">laut Google geschlossen</span>' : o.open != null ? `<span class="${ohCls(o)}">${esc(when)}: ${esc(o.txt)}</span>` : '<small>keine Öffnungszeiten bei Google</small>') +
+    (g.week && g.week.length ? `<br><small>${g.week.map(esc).join('<br>')}</small>` : '') +
+    (g.url ? `<br><small><a href="${esc(g.url)}" target="_blank" rel="noopener">Quelle: Google Maps</a></small>` : '<br><small>Quelle: Google Maps</small>');
+}
+// Leaflet hält Klicks im Popup von document fern, darum in der Capture-Phase lauschen
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-gh]'); if (b && !b.disabled) ghClick(b); }, true);
+async function ghClick(b) {
+  if (!POIS) return;
+  const p = POIS.find(x => String(x.id) === b.dataset.gh); if (!p) return;
+  const box = b.closest('[data-ghout]'); b.disabled = true; b.textContent = 'frage Google …';
+  let g = GH.get(p.id);
+  if (g === undefined) {
+    try { const j = await px(`/v1/hours?q=${encodeURIComponent(p.name || VPC[p.c][1])}&lat=${p.lat.toFixed(5)}&lon=${p.lon.toFixed(5)}`); g = j.found ? j : null; GH.set(p.id, g); }
+    catch (x) { g = { err: true }; }
+  }
+  if (!box.isConnected) return; box.innerHTML = ghHtml(p, g);
+  // Größe des Popups anpassen, ohne den Inhalt neu zu setzen (update() würde ihn überschreiben)
+  const pp = vpMap && vpMap._popup; if (pp && pp.isOpen() && pp._updateLayout) { pp._updateLayout(); pp._updatePosition(); }
 }
 function vpShowMe() { if (!vpMap || !POS) return; const ll = [POS.lat, POS.lon];
   if (!vpMeM) { vpAcc = L.circle(ll, { radius: POS.acc || 30, color: '#2f7fd8', weight: 1, fillOpacity: .12, interactive: false }).addTo(vpMap);
@@ -648,10 +741,12 @@ async function ivCalibrate(r) {
   return { f, rides: rides.length, long: rows.filter(x => x.h >= 3).length };
 }
 
-// ---------- Ortssuche (OpenStreetMap Nominatim) ----------
+// ---------- Ortssuche (Geoapify über den Dienst-Server, sonst OpenStreetMap Nominatim) ----------
 async function geocode(name, R0) {
   let bb = '';
-  if (R0) { let s = 90, w = 180, n = -90, e = -180; for (let i = 0; i < R0.N; i += 20) { s = Math.min(s, R0.T.lat[i]); n = Math.max(n, R0.T.lat[i]); w = Math.min(w, R0.T.lon[i]); e = Math.max(e, R0.T.lon[i]); } bb = `&viewbox=${w - .3},${n + .3},${e + .3},${s - .3}`; }
+  let s = 90, w = 180, n = -90, e = -180;
+  if (R0) { for (let i = 0; i < R0.N; i += 20) { s = Math.min(s, R0.T.lat[i]); n = Math.max(n, R0.T.lat[i]); w = Math.min(w, R0.T.lon[i]); e = Math.max(e, R0.T.lon[i]); } bb = `&viewbox=${w - .3},${n + .3},${e + .3},${s - .3}`; }
+  if (PLP()) return px(`/v1/geocode?q=${encodeURIComponent(name)}${R0 ? `&bbox=${[w - .3, s - .3, e + .3, n + .3].map(x => x.toFixed(4)).join(',')}` : ''}`);
   const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=de&q=${encodeURIComponent(name)}${bb}`);
   if (!r.ok) throw new Error('Ortssuche nicht erreichbar');
   return (await r.json()).map(x => ({ label: x.display_name.split(',').slice(0, 3).join(','), lat: +x.lat, lon: +x.lon }));
@@ -705,13 +800,31 @@ async function renderSettings() {
   $('routeList').innerHTML = ROUTES.sort((a, b) => a.created - b.created).map(r => `<li class="${ROUTE && r.id === ROUTE.id ? 'on' : ''}"><input type="radio" name="ract" value="${r.id}"${ROUTE && r.id === ROUTE.id ? ' checked' : ''} aria-label="${esc(r.name)} aktiv"><span><b>${esc(r.name)}</b><small>${C.kmi(r.track.total)} km · ${C.kmi(r.track.asc[r.track.N - 1])} hm · ${(r.stops || []).length} Schlafstopps · ${kb(sizeOf(r))}</small></span><span><button type="button" data-rexp="${r.id}" aria-label="Exportieren">⤓</button> <button type="button" data-rdel="${r.id}" aria-label="Löschen">🗑</button></span></li>`).join('');
   renderRouteSet(); renderRiderSet(); renderPackEdit();
   $('tts').checked = !!SET.tts; $('wake').checked = !!SET.wake; renderVoice();
-  renderQSet();
+  renderQSet(); renderProxy();
 }
 function renderQSet() {
   $('qSet').innerHTML = QS.map(([k, a]) => `<label><input type="checkbox" data-qk="${k}"${SET.qHide.includes(k) ? '' : ' checked'}> ${a}</label>`).join('');
 }
 $('qSet').addEventListener('change', e => { const k = e.target.dataset.qk; if (!k) return;
   SET.qHide = SET.qHide.filter(x => x !== k); if (!e.target.checked) SET.qHide.push(k); saveSet(); buildGrid(); });
+function renderProxy(msg) {
+  $('proxyIn').value = SET.proxy || '';
+  $('proxyInfo').textContent = msg || (PROXY() ? `Dienst-Server ${PROXY()}${SET.proxy ? '' : ' (fest eingestellt)'}. Wetter: ${PXCAP.weather ? 'Apple WeatherKit' : 'Open-Meteo'}. Orte und Ortssuche: ${PXCAP.places ? 'Geoapify' : 'Overpass und Nominatim'}. Karte: ${PXCAP.map ? 'Google' : 'Esri'}${PXCAP.hours ? ', Öffnungszeiten von Google beim Antippen' : ''}.` : 'Kein Dienst-Server: Wetter von Open-Meteo, Orte von Overpass, Ortssuche von Nominatim (nur für private Nutzung).');
+}
+$('proxySave').addEventListener('click', async () => {
+  const v = $('proxyIn').value.trim().replace(/\/+$/, '');
+  if (v && !/^https:\/\/[^\s/]+/.test(v)) return renderProxy('Bitte eine Adresse mit https:// eingeben.');
+  SET.proxy = v; saveSet(); WIND = null;
+  if (!v) return renderProxy();
+  renderProxy('Prüfe …');
+  try { const c = await pxPing();
+    renderProxy(`Verbunden. Wetter: ${c.weather ? 'Apple WeatherKit' : 'weiter Open-Meteo (kein WeatherKit-Schlüssel)'}. Orte und Ortssuche: ${c.places ? 'Geoapify' : 'weiter Overpass und Nominatim (kein Geoapify-Schlüssel)'}. Karte: ${c.map ? 'Google' : 'Esri'}. Öffnungszeiten von Google: ${c.hours ? 'ja' : 'nein'}.`); vpReset(); }
+  catch (e) { PXCAP = { weather: false, places: false, map: false, hours: false, mapsKey: '' }; renderProxy(`Nicht erreichbar (${e.message}). Bis das klappt, nutzt die App die freien Dienste.`); }
+});
+$('proxyOff').addEventListener('click', () => { SET.proxy = ''; saveSet(); WIND = null; pxPing().catch(() => {}).then(() => renderProxy()); });
+// Beim Start: zuletzt bekannte Fähigkeiten nehmen und mit Netz neu fragen
+if (SET.pxCap && PROXY()) PXCAP = SET.pxCap;
+if (PROXY() && navigator.onLine) pxPing().catch(() => {});
 $('qAll').addEventListener('click', () => { SET.qHide = []; saveSet(); buildGrid(); renderQSet(); });
 $('routeList').addEventListener('change', async e => { if (e.target.name !== 'ract') return; const r = await dbGet(e.target.value); if (r) { if (dl && dl.running) dl.running = false; useRoute(r); vpReset(); buildTabs(); renderAll(); renderSettings(); maybeDownload(); } });
 $('routeList').addEventListener('click', async e => {
@@ -899,7 +1012,7 @@ $('wizNext').addEventListener('click', async () => {
 document.addEventListener('input', e => { if (e.target.closest && e.target.closest('#wzStops')) $('wizErr').textContent = ''; });
 
 // ---------- Start ----------
-function vpReset() { if (vpMap) { vpMap.remove(); vpMap = null; vpRouteAhead = null; vpMeM = null; vpAcc = null; } }
+function vpReset() { if (vpMap) { vpMap.remove(); vpMap = null; vpRouteAhead = null; vpMeM = null; vpAcc = null; vpGoogle = false; } }
 function renderAll() { if (!ROUTE) return; render(); if (SET.tab === 'set') renderSettings(); }
 // v2: Orte mit Adresse (für „Ort ansehen“). Ältere Daten bleiben sichtbar und werden im Hintergrund neu geladen.
 const POIS_V = 2;
@@ -917,5 +1030,5 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('online', maybeDownload);
 window.addEventListener('resize', debounce(() => ROUTE && drawProfile(), 200));
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-window.__ub = { get SET() { return SET; }, get ROUTE() { return ROUTE; }, get POIS() { return POIS; }, setKm };
+window.__ub = { get SET() { return SET; }, get ROUTE() { return ROUTE; }, get POIS() { return POIS; }, setKm, svc: { PROXY, WXP, PLP, WX_DAYS, WX_SRC, geocode, px, pxPing, renderProxy } };
 })();

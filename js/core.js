@@ -197,7 +197,7 @@ let FMT = mkFmt();
 const fmtT = ms => FMT.T.format(ms).replace(',', '');
 const fmtClock = ms => FMT.C.format(ms);
 const fmtDate = ms => FMT.D.format(ms).replace(',', '');
-function zParts(ms) { const o = {}; FMT.P.formatToParts(ms).forEach(p => { o[p.type] = +p.value || p.value; }); return o; }
+function zParts(ms) { const o = {}; FMT.P.formatToParts(ms).forEach(p => { o[p.type] = /^\d+$/.test(p.value) ? +p.value : p.value; }); return o; }
 // "2027-05-22T10:00" in Zeitzone TZ -> ms
 function zonedToMs(str) {
   const [d, t] = str.split('T'), [Y, Mo, D] = d.split('-').map(Number), [h, mi] = (t || '00:00').split(':').map(Number);
@@ -690,6 +690,9 @@ function osmCat(t) {
   if (a === 'drinking_water' || a === 'water_point') return 0;
   if (t.man_made === 'water_tap' && t.drinking_water !== 'no') return 0;
   if (t.natural === 'spring' && t.drinking_water === 'yes') return 0;
+  // weitere Wasserquellen: Trinkbrunnen, Brunnen und Toiletten mit Trinkwasser, Refill-Stationen (Cafés und Läden füllen Flaschen gratis auf)
+  if ((a === 'fountain' || a === 'toilets' || t.man_made === 'water_well') && t.drinking_water === 'yes') return 0;
+  if (t['drinking_water:refill'] === 'yes' || t.refill === 'yes') return 0;
   if (s === 'bakery' || s === 'pastry') return 1;
   if (s === 'butcher') return 2;
   if (a === 'fast_food') return 3;
@@ -700,13 +703,30 @@ function osmCat(t) {
   if (a === 'grave_yard' || t.landuse === 'cemetery') return 8;
   return -1;
 }
-// Orte (Elemente [id, lat, lon, cat, name, oh]) -> Einträge je Vorbeifahrt mit km und Abstand
+// Refill-Stationen der „Karte von morgen“ (Refill Deutschland) -> Orte in derselben Form wie die aus OSM.
+// Stationen, die schon als Wasserstelle aus OSM da sind (bis 40 m), werden übersprungen.
+const KVM_SRC = 'Refill-Station laut Karte von morgen';
+function kvmEls(list, have = []) {
+  const water = have.filter(e => e[3] === 0), out = [];
+  const near = (la, lo, arr) => arr.some(e => Math.hypot(e[1] - la, (e[2] - lo) * Math.cos(la * RAD)) * 111195 < 40);
+  (list || []).forEach(x => {
+    if (!x || x.lat == null || x.lng == null || /^(archived|rejected)$/.test(x.status || '')) return;
+    const tags = x.tags || [];
+    if (tags.length && !tags.some(t => /^refill(-station|-trinkbrunnen)?$/.test(t))) return;
+    const la = +(+x.lat).toFixed(5), lo = +(+x.lng).toFixed(5);
+    if (near(la, lo, water) || near(la, lo, out)) return;
+    const nm = String(x.title || '').trim().slice(0, 80);
+    out.push(['k' + x.id, la, lo, 0, `Refill${nm ? ': ' + nm : ''}`, KVM_SRC]);
+  });
+  return out;
+}
 // Adresse aus OSM-Tags: „Straße 12, 12345 Ort“ (so viel, wie da ist)
 function osmAddr(t) {
   const st = [t['addr:street'] || t['addr:place'] || '', t['addr:housenumber'] || ''].join(' ').trim();
   const town = [t['addr:postcode'] || '', t['addr:city'] || (t['addr:street'] ? t['addr:place'] || '' : '')].join(' ').trim();
   return [st, town].filter(Boolean).join(', ');
 }
+// Orte (Elemente [id, lat, lon, cat, name, oh, addr]) -> Einträge je Vorbeifahrt mit km und Abstand
 function placePOIs(R, els, max = 300) {
   const T = R.T, N = R.N, out = [];
   els.forEach(([id, la, lo, c, name, oh, addr]) => {
@@ -733,5 +753,5 @@ function placePOIs(R, els, max = 300) {
 }
 
 const CORE = { MIN, H, STEP, K_HM, haversine, parseGPX, buildTrack, findClimbs, Route, sunTimes, setTZ, fmtT, fmtClock, fmtDate, zonedToMs, msToZoned, dur, hhmm, kmf, kmi, hmf, kc, answer, speakable, parseCommand, windPlan, windAnswer, windAt, windHeads, motivation, windPower, windSpeed, bearing, compass,
-  PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, osmAddr, placePOIs, norm, get TZ() { return TZ; } };
+  PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, osmAddr, kvmEls, KVM_SRC, placePOIs, norm, get TZ() { return TZ; } };
 if (typeof module !== 'undefined') module.exports = CORE; else window.CORE = CORE;

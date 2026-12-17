@@ -1,0 +1,9 @@
+# Cloudflare Worker für Tonttu Cycling. Schlüssel NIE hier eintragen, sondern als Secret:
+#   npx wrangler secret put GEOAPIFY_KEY
+name = "tonttu-proxy"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Herkunft der App: GitHub Pages, später die Store-Apps (Capacitor) und lokales Testen
+ALLOWED_ORIGINS = "https://christianmuck78.github.io,capacitor://localhost,https://localhost,http://localhost:8080"

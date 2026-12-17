@@ -1,0 +1,106 @@
+// node --test proxy/worker.test.mjs   (ohne Netz: Geoapify und WeatherKit werden nachgebildet)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker, { featToEl, hourlyToOM, wkToken } from './worker.js';
+
+const ORIGIN = 'https://christianmuck78.github.io';
+const call = (path, env, init = {}) => worker.fetch(new Request('https://proxy.test' + path, { headers: { Origin: ORIGIN, ...(init.headers || {}) }, ...init }), env, {});
+const ENV = { GEOAPIFY_KEY: 'k', ALLOWED_ORIGINS: ORIGIN };
+function mockFetch(fn) { const orig = globalThis.fetch, seen = []; globalThis.fetch = async (u, i) => { seen.push(String(u)); return fn(String(u), i); }; return { seen, done: () => { globalThis.fetch = orig; } }; }
+const ok = j => new Response(JSON.stringify(j), { status: 200 });
+
+test('ping zeigt, was eingerichtet ist', async () => {
+  const r = await call('/v1/ping', ENV); assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { ok: true, weather: false, places: true, map: false, hours: false, mapsKey: '' });
+  assert.equal(r.headers.get('Access-Control-Allow-Origin'), ORIGIN);
+});
+
+test('fremde Herkunft wird abgewiesen', async () => {
+  const r = await worker.fetch(new Request('https://proxy.test/v1/ping', { headers: { Origin: 'https://evil.example' } }), ENV, {});
+  assert.equal(r.status, 403);
+});
+
+test('ohne WeatherKit-Schlüssel kein Wetter', async () => {
+  const r = await call('/v1/wind?lat=50&lon=10&start=1&end=2', ENV); assert.equal(r.status, 501);
+});
+
+test('Orte: Geoapify-Antwort wird zu Overpass-Elementen', async () => {
+  const m = mockFetch(() => ok({ features: [
+    { type: 'Feature', geometry: { type: 'Point', coordinates: [10.1, 50.1] }, properties: { lat: 50.1, lon: 10.1, name: 'Bäckerei Mayer', categories: ['commercial', 'commercial.food_and_drink', 'commercial.food_and_drink.bakery'],
+      datasource: { sourcename: 'openstreetmap', raw: { osm_id: 123, osm_type: 'n', shop: 'bakery', name: 'Bäckerei Mayer', opening_hours: 'Mo-Sa 06:00-18:00' } } } },
+    { type: 'Feature', geometry: { type: 'Point', coordinates: [10.2, 50.2] }, properties: { lat: 50.2, lon: 10.2, place_id: 'abc', categories: ['amenity', 'amenity.drinking_water'], datasource: { sourcename: 'openstreetmap' } } },
+  ] }));
+  try {
+    const r = await call('/v1/places', ENV, { method: 'POST', body: JSON.stringify({ boxes: [[50, 10, 50.3, 10.3]] }), headers: { 'Content-Type': 'application/json' } });
+    assert.equal(r.status, 200);
+    const { elements } = await r.json();
+    assert.equal(elements.length, 2);
+    assert.deepEqual(elements[0], { type: 'node', id: 123, lat: 50.1, lon: 10.1, tags: { osm_id: '123', osm_type: 'n', shop: 'bakery', name: 'Bäckerei Mayer', opening_hours: 'Mo-Sa 06:00-18:00' } });
+    assert.equal(elements[1].tags.amenity, 'drinking_water');
+    assert.match(m.seen[0], /filter=rect:10,50,10.3,50.3/);
+    assert.match(m.seen[0], /categories=[^&]*commercial\.food_and_drink\.bakery/);
+  } finally { m.done(); }
+});
+
+test('Orte: falsche Eingaben', async () => {
+  const r = await call('/v1/places', ENV, { method: 'POST', body: JSON.stringify({ boxes: [[1, 2, 3]] }) }); assert.equal(r.status, 400);
+});
+
+test('Ortssuche mit Bias auf die Strecke', async () => {
+  const m = mockFetch(() => ok({ results: [{ formatted: 'Cham, Landkreis Cham, Bayern, Deutschland', lat: 49.22, lon: 12.66 }] }));
+  try {
+    const r = await call('/v1/geocode?q=Cham&bbox=11,48,13,50', ENV);
+    assert.deepEqual(await r.json(), [{ label: 'Cham, Landkreis Cham, Bayern', lat: 49.22, lon: 12.66 }]);
+    assert.match(m.seen[0], /geocode\/search\?text=Cham&lang=de/); assert.match(m.seen[0], /bias=rect:11,48,13,50/);
+  } finally { m.done(); }
+});
+
+test('WeatherKit: JWT ist ES256 und prüfbar', async () => {
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const der = Buffer.from(await crypto.subtle.exportKey('pkcs8', kp.privateKey)).toString('base64');
+  const env = { WK_TEAM_ID: 'TEAM123456', WK_SERVICE_ID: 'de.tonttu.weather', WK_KEY_ID: 'KEY1234567', WK_PRIVATE_KEY: `-----BEGIN PRIVATE KEY-----\n${der}\n-----END PRIVATE KEY-----` };
+  const jwt = await wkToken(env, 1000);
+  const [h, b, sig] = jwt.split('.'), dec = x => JSON.parse(Buffer.from(x, 'base64url').toString());
+  assert.deepEqual(dec(h), { alg: 'ES256', kid: 'KEY1234567', id: 'TEAM123456.de.tonttu.weather' });
+  assert.deepEqual(dec(b), { iss: 'TEAM123456', iat: 1000, exp: 4600, sub: 'de.tonttu.weather' });
+  assert.ok(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, kp.publicKey, Buffer.from(sig, 'base64url'), new TextEncoder().encode(`${h}.${b}`)));
+});
+
+test('WeatherKit-Stunden in Open-Meteo-Form', () => {
+  const j = hourlyToOM({ forecastHourly: { hours: [{ forecastStart: '2027-05-01T10:00:00Z', windSpeed: 12.5, windDirection: 270, windGust: 30 }] } });
+  assert.deepEqual(j, { hourly: { time: [1809165600], wind_speed_10m: [12.5], wind_direction_10m: [270], wind_gusts_10m: [30] } });
+});
+
+test('featToEl ohne Roh-Tags nimmt die Kategorie', () => {
+  const el = featToEl({ properties: { lat: 1, lon: 2, place_id: 'x', categories: ['service.vehicle.fuel'], opening_hours: '24/7' } });
+  assert.deepEqual(el.tags, { amenity: 'fuel', opening_hours: '24/7' });
+});
+
+import { periodsToOH } from './worker.js';
+test('Google-Öffnungszeiten werden zu OSM opening_hours', () => {
+  assert.equal(periodsToOH({ periods: [{ open: { day: 0, hour: 0, minute: 0 } }] }), '24/7');
+  const p = (d, h, m, cd, ch, cm) => ({ open: { day: d, hour: h, minute: m }, close: { day: cd, hour: ch, minute: cm } });
+  assert.equal(periodsToOH({ periods: [p(1, 6, 0, 1, 12, 0), p(1, 14, 0, 1, 18, 30), p(6, 7, 0, 6, 12, 0), p(5, 18, 0, 6, 2, 0), p(0, 8, 0, 1, 0, 0)] }),
+    'Mo 06:00-12:00,14:00-18:30; Fr 18:00-02:00; Sa 07:00-12:00; Su 08:00-24:00');
+});
+
+test('Öffnungszeiten: Textsuche nur nach ID, dann Details', async () => {
+  const m = mockFetch((u, i) => {
+    if (u.includes(':searchText')) { assert.equal(i.headers['X-Goog-FieldMask'], 'places.id'); return ok({ places: [{ id: 'ChIJ1' }] }); }
+    return ok({ id: 'ChIJ1', displayName: { text: 'Bäckerei Mayer' }, location: { latitude: 50.0001, longitude: 10.0001 }, businessStatus: 'OPERATIONAL',
+      regularOpeningHours: { weekdayDescriptions: ['Montag: 06:00–18:00'], periods: [{ open: { day: 1, hour: 6, minute: 0 }, close: { day: 1, hour: 18, minute: 0 } }] },
+      currentOpeningHours: { openNow: true }, googleMapsUri: 'https://maps.google.com/?cid=1' });
+  });
+  try {
+    const r = await call('/v1/hours?q=B%C3%A4ckerei%20Mayer&lat=50&lon=10', { ...ENV, GOOGLE_PLACES_KEY: 'g' });
+    const j = await r.json();
+    assert.equal(j.found, true); assert.equal(j.oh, 'Mo 06:00-18:00'); assert.equal(j.openNow, true); assert.ok(j.d < 20);
+    assert.match(m.seen[1], /places\/ChIJ1\?languageCode=de/);
+  } finally { m.done(); }
+});
+
+test('ping meldet Google-Karte und Schlüssel', async () => {
+  const r = await call('/v1/ping', { ...ENV, GOOGLE_MAPS_BROWSER_KEY: 'browser', GOOGLE_PLACES_KEY: 'srv' });
+  const j = await r.json(); assert.equal(j.map, true); assert.equal(j.hours, true); assert.equal(j.mapsKey, 'browser');
+  assert.ok(!JSON.stringify(j).includes('srv'));
+});
