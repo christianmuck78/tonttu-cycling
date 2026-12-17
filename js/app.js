@@ -138,7 +138,7 @@ function drawProfile() {
 const withUhr = s => (typeof s === 'string' ? s.replace(/(\d{1,2}:\d{2})(?!\d|\s?Uhr|\s?[–-]\s?\d)/g, '$1 Uhr') : s);
 function show(a) {
   a = { ...a, lines: a.lines.map(withUhr), speak: withUhr(a.speak) };
-  $('ans').hidden = false; $('ansT').textContent = a.title; $('ansBig').textContent = a.big;
+  $('ans').hidden = false; $('ansT').textContent = a.title; $('ansBig').textContent = a.big; $('ansBig').classList.toggle('long', String(a.big || '').length > 16);
   const box = $('ansL'); box.textContent = '';
   a.lines.forEach((l, i) => { const p = document.createElement('p'); p.textContent = l; if (a.opts && i > 0) p.className = 'opt' + (a.opts[i - 1] && a.opts[i - 1].plan ? ' plan' : ''); box.appendChild(p); });
   $('ans').scrollIntoView({ block: 'nearest' }); say(a.speak);

@@ -61,7 +61,8 @@ nav.tabs button.gear{flex:0 0 48px;font-size:20px}
 #mic svg,#send svg{width:24px;height:24px;vertical-align:middle}
 #ans{margin-top:14px;border-top:4px solid var(--red);padding-top:12px}
 #ansT{font-size:15px;color:var(--soft);font-weight:600}
-#ansBig{font-size:clamp(36px,10vw,52px);margin:4px 0 6px}
+#ansBig{font-size:clamp(36px,10vw,52px);margin:4px 0 6px;text-wrap:balance}
+#ansBig.long{font-size:clamp(28px,7.5vw,38px)}
 #ansL p{margin:0 0 8px;font-size:17px}
 #ansL p.opt{font-size:16px;padding:8px 12px;background:var(--card);border-radius:8px;margin-bottom:6px}
 #ansL p.opt.plan{border-left:4px solid var(--red)}
