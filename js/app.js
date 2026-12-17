@@ -504,8 +504,11 @@ const vpRacing = () => race().km != null && !notStarted();
 const vpK0 = () => race().km ?? 0;
 const vpEta = km => !R.timed ? null : vpRacing() ? now() + Math.max(0, R.planT(km) - R.planT(race().km)) : R.planT(km);
 const vpName = p => p.name || VPC[p.c][1];
-// Google-Maps-Ortskarte (Öffnungszeiten, Bewertungen): Suche nach Name plus Koordinaten.
-const vpPlaceUrl = p => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${vpName(p)} ${p.lat},${p.lon}`)}`;
+// Google-Maps-Ortskarte (Öffnungszeiten, Bewertungen). Android: geo-Link, die Maps-App sucht den Namen rund um die
+// Koordinaten des Ortes (nicht um den eigenen Standort). Sonst: Suche nach Name plus Koordinaten.
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+const vpPlaceUrl = p => IS_ANDROID ? `geo:${p.lat},${p.lon}?q=${encodeURIComponent(vpName(p))}`
+  : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${vpName(p)} ${p.lat},${p.lon}`)}`;
 const vpOffTxt = p => p.off < 25 ? 'direkt an der Strecke' : `${Math.round(p.off / 10) * 10} m neben der Strecke`;
 function vpSt(p) {
   if (p.c === 0 || p.c === 8) return { open: null, txt: p.oh || '' };
@@ -583,7 +586,7 @@ function vpMapUpdate(force) {
     const ico = L.divIcon({ className: '', html: `<div class="vpi" style="background:${c[3]}">${c[2]}</div>`, iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -14] });
     vpMarkers[p.id] = L.marker([p.lat, p.lon], { icon: ico, title: vpName(p) }).bindPopup(`<b>${esc(vpName(p))}</b><br>${c[1]} · km ${C.kmf(p.km)} · ${vpOffTxt(p)}` + (p.km >= k0 ? `<br>noch ${C.kmf(p.km - k0)} km` : '') +
       (st.txt ? `<br><span class="${ohCls(st)}">${esc(st.txt)}</span>` : '') + (p.oh && p.c !== 0 ? `<br><small>${esc(p.oh)}</small>` : '') +
-      `<br><a href="${vpPlaceUrl(p)}" target="_blank" rel="noopener">Ort ansehen (Google Maps)</a>`).addTo(vpLayer); });
+      `<br><a href="${vpPlaceUrl(p)}"${IS_ANDROID ? '' : ' target="_blank" rel="noopener"'}>Ort ansehen (Google Maps)</a>`).addTo(vpLayer); });
   $('vpMapNote').textContent = (POS ? `Du: blauer Punkt (${C.fmtClock(POS.t)}). ` : SET.gps ? 'Warte auf GPS … ' : 'GPS ist aus: „Meine Position“ tippen. ') + note;
 }
 function vpShowMe() { if (!vpMap || !POS) return; const ll = [POS.lat, POS.lon];
