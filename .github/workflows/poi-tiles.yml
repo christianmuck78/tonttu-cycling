@@ -82,7 +82,7 @@ jobs:
             [ -d "$d/tiles" ] && for f in "$d"/tiles/*.ndjson; do [ -e "$f" ] && cat "$f" >> "$WORK/tiles/$(basename "$f")"; done
             [ -d "$d/regions" ] && cp "$d"/regions/*.json "$WORK/regions/" 2>/dev/null || true
           done
-          curl -fsSL --retry 4 -o "$WORK/geofabrik.json" https://download.geofabrik.de/index-v1.json
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 20 -o "$WORK/geofabrik.json" https://download.geofabrik.de/index-v1.json
           node tools/poi/build.mjs finish "$WORK/geofabrik.json" "$WORK" "$OUT" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Nach Cloudflare R2 hochladen
         if: ${{ vars.R2_BUCKET != '' }}
