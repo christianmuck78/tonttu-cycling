@@ -1,4 +1,6 @@
 # Baut einmal pro Woche die Orte-Kacheln (Verpflegungsorte) aus OpenStreetMap und lädt sie nach Cloudflare R2.
+# Ganz Europa dauert in einem Lauf länger als die 6 Stunden, die GitHub erlaubt. Darum bauen 6 Läufe parallel je einen Teil
+# der Regionen (POI_SHARD), und der Schritt „merge“ fügt die Kacheln zusammen und lädt sie hoch.
 # Der Worker (proxy/) liefert sie unter /v1/poi/ aus. Einrichtung: proxy/README.md, Abschnitt „Eigene Orte-Kacheln“.
 # Zugangsdaten nur als Repository-Secrets: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY; Bucket-Name als Variable R2_BUCKET.
 name: Orte-Kacheln bauen
@@ -24,6 +26,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,12 +37,53 @@ jobs:
           node-version: 22
       - name: osmium installieren
         run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
-      - name: Kacheln bauen
+      - name: Kacheln bauen (Teil ${{ matrix.shard }} von 6)
         env:
           POI_ONLY: ${{ github.event.inputs.only }}
+          POI_SHARD: ${{ matrix.shard }}/6
           WORK: ${{ runner.temp }}/work
           OUT: ${{ runner.temp }}/out
         run: tools/poi/build.sh
+      - name: Teil aufheben
+        uses: actions/upload-artifact@v4
+        with:
+          name: poi-work-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/work/tiles
+            ${{ runner.temp }}/work/regions
+          if-no-files-found: ignore
+          retention-days: 2
+
+  # Erst wenn alle Teile fertig sind (sonst bliebe Europa lückenhaft und --delete würde Kacheln löschen)
+  merge:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Teile holen
+        uses: actions/download-artifact@v4
+        with:
+          pattern: poi-work-*
+          path: ${{ runner.temp }}/parts
+      - name: Zusammenführen
+        env:
+          POI_ONLY: ${{ github.event.inputs.only }}
+          PARTS: ${{ runner.temp }}/parts
+          WORK: ${{ runner.temp }}/work
+          OUT: ${{ runner.temp }}/out
+        run: |
+          mkdir -p "$WORK/tiles" "$WORK/regions" "$OUT"
+          # Grenzkacheln kommen aus mehreren Teilen: anhängen, doppelte IDs entfernt „finish“
+          for d in "$PARTS"/*/; do
+            [ -d "$d/tiles" ] && for f in "$d"/tiles/*.ndjson; do [ -e "$f" ] && cat "$f" >> "$WORK/tiles/$(basename "$f")"; done
+            [ -d "$d/regions" ] && cp "$d"/regions/*.json "$WORK/regions/" 2>/dev/null || true
+          done
+          curl -fsSL --retry 4 -o "$WORK/geofabrik.json" https://download.geofabrik.de/index-v1.json
+          node tools/poi/build.mjs finish "$WORK/geofabrik.json" "$WORK" "$OUT" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Nach Cloudflare R2 hochladen
         if: ${{ vars.R2_BUCKET != '' }}
         env:

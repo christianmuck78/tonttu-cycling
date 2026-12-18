@@ -106,7 +106,7 @@ Die Kacheln für Europa sind einige hundert MB groß. Lizenz: ODbL, Hinweis „�
    - Secrets: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`
    - Variable: `R2_BUCKET` = `tonttu-poi`
 4. **Erster Bau:** Actions › „Orte-Kacheln bauen“ › Run workflow. Mit einer Region im Feld (z. B. `bayern`) landet ein Test unter
-   `poi-test/`; leer baut ganz Europa nach `poi/` (dauert etwa 1 bis 3 Stunden). Danach läuft er jeden Dienstag von selbst.
+   `poi-test/`; leer baut ganz Europa nach `poi/` (6 Teile parallel, dann Zusammenführen; zusammen etwa 2 bis 3 Stunden). Danach läuft er jeden Dienstag von selbst.
 5. **Worker:** Einstellungen › Bindungen › Bindung hinzufügen › R2-Bucket, Variablenname `POI`, Bucket `tonttu-poi`.
    Den neuen `worker.js` einfügen und bereitstellen (oder `npx wrangler deploy`, die Bindung steht in `wrangler.toml`).
    Zum Testen mit dem Teil-Lauf: Text-Variable `POI_PREFIX` = `poi-test`, später wieder löschen.

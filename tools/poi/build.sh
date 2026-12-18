@@ -28,4 +28,5 @@ node "$HERE/build.mjs" regions "$WORK/geofabrik.json" | while read -r id url; do
   if [ "$ok" = 1 ]; then node "$HERE/build.mjs" ingest "$id" "$WORK/f.geojsonseq" "$WORK"; else echo "::warning::$id ausgelassen"; fi
   rm -f "$WORK/r.osm.pbf" "$WORK/f.osm.pbf" "$WORK/f.geojsonseq"
 done
-node "$HERE/build.mjs" finish "$WORK/geofabrik.json" "$WORK" "$OUT"
+# Teil eines parallelen Baus (POI_SHARD): zusammengeführt wird erst im Workflow-Schritt „merge“
+if [ -z "${POI_SHARD:-}" ]; then node "$HERE/build.mjs" finish "$WORK/geofabrik.json" "$WORK" "$OUT"; fi

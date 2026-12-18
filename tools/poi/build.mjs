@@ -1,6 +1,7 @@
 // Orte-Kacheln für Tonttu Cycling aus OpenStreetMap (Geofabrik-Extrakte), gebaut von tools/poi/build.sh.
 //
 //   node build.mjs regions <geofabrik-index.json>            Regionen (Länder Europas, große als Teilregionen), je Zeile „id url“
+//                                                            mit POI_SHARD=i/n nur jede n-te ab i (paralleler Bau, siehe Workflow)
 //   node build.mjs ingest  <region> <orte.geojsonseq> <work>  Orte einer Region auf Kacheln verteilen (work/tiles/*.ndjson)
 //   node build.mjs finish  <geofabrik-index.json> <work> <out> Kacheln zusammenführen: out/t/<Kachel>.json und out/index.json
 //
@@ -32,6 +33,11 @@ function regionsOf(feats) {
     if (kids.length) kids.forEach(k => out.push(Object.assign(k, { country: f.properties }))); else out.push(f);
   }
   return out.filter(f => !ONLY.length || ONLY.includes(f.properties.id) || (f.country && ONLY.includes(f.country.id)));
+}
+// Teil i von n (POI_SHARD=i/n): jede n-te Region, damit große und kleine sich auf die parallelen Läufe verteilen
+export function shard(list, spec = process.env.POI_SHARD || '') {
+  const m = /^(\d+)\/(\d+)$/.exec(spec); if (!m) return list;
+  const i = +m[1], n = +m[2]; return list.filter((_, k) => k % n === i);
 }
 function deName(f) {
   const land = p => { const iso = (p['iso3166-1:alpha2'] || [])[0];
@@ -141,7 +147,7 @@ function finish(indexFile, work, out) {
 }
 
 const [cmd, ...a] = process.argv.slice(2);
-if (cmd === 'regions') regionsOf(readIndex(a[0])).forEach(f => console.log(f.properties.id, f.properties.urls.pbf));
+if (cmd === 'regions') shard(regionsOf(readIndex(a[0]))).forEach(f => console.log(f.properties.id, f.properties.urls.pbf));
 else if (cmd === 'ingest') await ingest(a[0], a[1], a[2]);
 else if (cmd === 'finish') finish(a[0], a[1], a[2]);
 else if (cmd) { console.error('unbekannt: ' + cmd); process.exit(2); }
