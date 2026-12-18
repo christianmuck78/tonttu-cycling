@@ -6,7 +6,9 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${WORK:-work}"; OUT="${OUT:-out}"
 mkdir -p "$WORK" "$OUT"
-curl -fsSL --retry 4 -o "$WORK/geofabrik.json" https://download.geofabrik.de/index-v1.json
+# Parallele Teile nicht gleichzeitig bei Geofabrik anklopfen lassen (Teil i wartet i × 20 s)
+if [[ "${POI_SHARD:-}" =~ ^([0-9]+)/ ]]; then sleep $(( BASH_REMATCH[1] * 20 )); fi
+curl -fsSL --retry 6 --retry-all-errors --retry-delay 20 -o "$WORK/geofabrik.json" https://download.geofabrik.de/index-v1.json
 # Was die App braucht (siehe osmCat in js/core.js); osmEl filtert danach genau
 FILTER=(
   nwr/amenity=drinking_water,water_point,fast_food,restaurant,pub,biergarten,food_court,fuel,cafe,grave_yard,fountain,toilets
@@ -20,7 +22,7 @@ FILTER=(
 node "$HERE/build.mjs" regions "$WORK/geofabrik.json" | while read -r id url; do
   ok=0
   for try in 1 2 3; do
-    if curl -fsSL --retry 3 -o "$WORK/r.osm.pbf" "$url" \
+    if curl -fsSL --retry 5 --retry-all-errors --retry-delay 30 -o "$WORK/r.osm.pbf" "$url" \
       && osmium tags-filter --overwrite -o "$WORK/f.osm.pbf" "$WORK/r.osm.pbf" "${FILTER[@]}" \
       && osmium export --overwrite -f geojsonseq -x print_record_separator=false -a type,id --geometry-types=point,polygon -o "$WORK/f.geojsonseq" "$WORK/f.osm.pbf" 2>/dev/null; then ok=1; break; fi
     echo "::warning::$id: Versuch $try fehlgeschlagen"; sleep $((try * 30))
