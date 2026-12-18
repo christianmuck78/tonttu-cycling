@@ -124,7 +124,7 @@
           <div class="licSeg" id="licKind" role="group" aria-label="Version"><button type="button" data-k="t">14-Tage-Test</button><button type="button" data-k="v">Vollversion</button></div>
           <p id="licIntro"></p>
           <form id="licF" autocomplete="off">
-            <label for="licName" class="licLab">Wie sollen wir dich nennen?</label>
+            <label for="licName" class="licLab">Wie darf ich dich nennen?</label>
             <input id="licName" type="text" autocomplete="given-name" autocapitalize="words" maxlength="40" placeholder="z. B. Christian">
             <label for="licMail" class="licLab" id="licMailLab">Deine E-Mail-Adresse</label>
             <input id="licMail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="120" placeholder="name@beispiel.de">
@@ -190,7 +190,7 @@
 
   async function activate(input, mailIn, nameIn) {
     const code = norm(input), email = String(mailIn || '').trim().toLowerCase(), name = cleanName(nameIn), btn = gate.querySelector('#licGo');
-    if (!name) { gate.querySelector('#licName').focus(); return err('Bitte sag uns, wie wir dich nennen sollen.'); }
+    if (!name) { gate.querySelector('#licName').focus(); return err('Bitte sag mir, wie ich dich nennen darf.'); }
     // Testphase: ohne Server käme die Adresse nirgends an, darum dort ohne E-Mail
     if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) { gate.querySelector('#licMail').focus(); return err('Bitte gib deine E-Mail-Adresse ein.'); }
     if (code.length !== 12) return err('Der Code hat 12 Zeichen, zum Beispiel ABCD-EFGH-JKLM.');
@@ -235,7 +235,7 @@
   }
 
   const MAILMSG = 'Bitte hinterlege einmal deine E-Mail-Adresse. Dein Code ist schon eingetragen, tippe danach auf „Freischalten“.';
-  const NAMEMSG = 'Neu: Sag uns, wie wir dich nennen sollen. Dann spricht dich Tonttu in den Ansagen mit deinem Namen an. Dein Code ist schon eingetragen, tippe danach auf „Freischalten“.';
+  const NAMEMSG = 'Neu: Sag mir, wie ich dich nennen darf. Dann spreche ich dich in den Ansagen mit deinem Namen an. Dein Code ist schon eingetragen, tippe danach auf „Freischalten“.';
   // Bisher ohne E-Mail oder Namen freigeschaltet: Einstiegsseite einmal zeigen, Code und E-Mail sind vorbelegt
   const missing = l => !l.email ? MAILMSG : !l.name ? NAMEMSG : '';
   const askAgain = (l, msg) => { lastCode = l.code; lastMail = l.email || ''; return show(msg); };

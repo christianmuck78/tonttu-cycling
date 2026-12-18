@@ -5,7 +5,7 @@
 'use strict';
 window.TONTTU_NEWS = [
   { d: '2026-12-18', t: 'Tonttu spricht dich mit Namen an', items: [
-    ['Wie sollen wir dich nennen?', 'Beim Freischalten trägst du ein, wie wir dich nennen sollen. Wer schon freigeschaltet ist, trägt den Namen einmal nach, Code und E-Mail sind dann schon ausgefüllt.'],
+    ['Wie darf ich dich nennen?', 'Beim Freischalten trägst du ein, wie Tonttu dich nennen darf. Wer schon freigeschaltet ist, trägt den Namen einmal nach, Code und E-Mail sind dann schon ausgefüllt.'],
     ['Ansagen mit deinem Namen', 'Die Sprachansagen sprechen dich ab und zu mit deinem Namen an, die Motivation am Ende jeder Ansage. Ändern kannst du den Namen in ⚙ Einstellungen beim Fahrer.']
   ] },
   { d: '2026-12-18', t: 'Profil-Zoom und Stopps nach Kilometer', items: [
