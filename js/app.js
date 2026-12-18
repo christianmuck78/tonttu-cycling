@@ -928,17 +928,35 @@ async function geocode(name, R0) {
   if (!r.ok) throw new Error('Ortssuche nicht erreichbar');
   return (await r.json()).map(x => ({ label: x.display_name.split(',').slice(0, 3).join(','), lat: +x.lat, lon: +x.lon }));
 }
-// Stopp auflösen: "km 450" oder Ortsname -> {km, off, lat, lon, cands}
+// Nächster größerer Ort an einem Punkt der Strecke (OpenStreetMap über Overpass).
+// Stadt bis 8 km, Kleinstadt bis 5 km, Dorf bis 2,5 km entfernt; größere Orte zählen etwas mehr als nähere Dörfer.
+// Kein Treffer -> null, dann bleibt nur die Kilometerangabe stehen.
+const PLW = { city: [4, 8000], town: [2.5, 5000], village: [1, 2500] };
+async function placeNear(la, lo) {
+  const q = `[out:json][timeout:20];node(around:8000,${la.toFixed(5)},${lo.toFixed(5)})[place~"^(city|town|village)$"][name];out tags;`;
+  let els = null;
+  for (let k = 0; k < OVP.length && !els; k++) {
+    const n = (ovpBest + k) % OVP.length, ac = new AbortController(), to = setTimeout(() => ac.abort(), 25000);
+    try { const r = await fetch(OVP[n], { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ac.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status); els = (await r.json()).elements || []; ovpBest = n; } catch (e) {} finally { clearTimeout(to); }
+  }
+  return C.pickPlace(els || [], la, lo, PLW);
+}
+const KM_RE = /^(?:km\s*)?(\d+(?:[.,]\d+)?)(?:\s*km)?$/i;
+// Stopp auflösen: "km 450", "450" oder Ortsname -> {km, off, lat, lon, cands}
 async function resolveStop(st, R0, minKm) {
-  const m = st.name.trim().match(/^km\s*(\d+(?:[.,]\d+)?)$/i);
-  if (m) { const k = Math.min(R0.total, parseFloat(m[1].replace(',', '.'))); const [la, lo] = R0.posAt(k); Object.assign(st, { km: k, off: 0, lat: la, lon: lo, label: `km ${C.kmi(k)} auf der Strecke`, cands: null }); return st; }
+  const m = st.name.trim().match(KM_RE);
+  if (m) { const k = Math.min(R0.total, parseFloat(m[1].replace(',', '.'))); const [la, lo] = R0.posAt(k);
+    const pl = await placeNear(la, lo).catch(() => null);
+    Object.assign(st, { km: k, off: 0, lat: la, lon: lo, label: pl ? (pl.d > 1500 ? `bei ${pl.name}` : pl.name) : '', place: pl ? pl.name : null, cands: null }); return st; }
+  st.place = null;
   const c = await geocode(st.name, R0);
   if (!c.length) throw new Error(`„${st.name}“ nicht gefunden`);
   const ranked = c.map(x => ({ ...x, ...R0.locate(x.lat, x.lon, minKm) })).sort((a, b) => a.off - b.off);
   const b = ranked[0]; Object.assign(st, { km: b.km, off: b.off, lat: b.lat, lon: b.lon, label: b.label, cands: ranked.slice(0, 5) });
   return st;
 }
-const stopInfo = s => s.km == null ? '<small class="warn">Ort noch nicht gesucht</small>' : `<small class="${s.off > 5000 ? 'warn' : ''}">${esc(s.label || '')}: km ${C.kmf(s.km)}${s.off > 300 ? `, ${C.kmf(s.off / 1000)} km abseits` : ', an der Strecke'}</small>`;
+const stopInfo = s => s.km == null ? '<small class="warn">Ort noch nicht gesucht</small>' : `<small class="${s.off > 5000 ? 'warn' : ''}">${s.label ? esc(s.label) + ': ' : ''}km ${C.kmf(s.km)}${s.off > 300 ? `, ${C.kmf(s.off / 1000)} km abseits` : ', an der Strecke'}</small>`;
 
 // Editor für Schlaf- und Essensstopps (Einführung und Einstellungen)
 const FOOD_H = 0.5, SLEEP_H = 5;
@@ -950,7 +968,7 @@ function stopEditor(box, stops, R0, onChange) {
       `<div class="row"><button type="button" data-add="sleep">+ Schlafstopp</button><button type="button" data-add="food">+ Essensstopp</button>${stops.length ? '<button type="button" data-find="1">Orte suchen</button>' : ''}</div><p class="err" data-err></p>`;
   };
   box.oninput = e => { const d = e.target.closest('.stop'); if (!d) return; const s = stops[+d.dataset.i], f = e.target.dataset.f;
-    if (f === 'name') { s.name = e.target.value; s.km = null; s.cands = null; } if (f === 'hours') s.hours = parseFloat(e.target.value.replace(',', '.')) || 0; if (f === 'note') s.note = e.target.value; onChange && onChange(false); };
+    if (f === 'name') { s.name = e.target.value; s.km = null; s.cands = null; s.place = null; } if (f === 'hours') s.hours = parseFloat(e.target.value.replace(',', '.')) || 0; if (f === 'note') s.note = e.target.value; onChange && onChange(false); };
   box.onchange = e => { const d = e.target.closest('.stop'); if (!d) return; const s = stops[+d.dataset.i];
     if (e.target.dataset.f === 'type') { const was = s.type === 'food' ? 'food' : 'sleep', t = e.target.value; s.type = t;
       if (t !== was && (s.hours == null || s.hours === (was === 'food' ? FOOD_H : SLEEP_H))) s.hours = t === 'food' ? FOOD_H : SLEEP_H; draw(); onChange && onChange(true); }
@@ -963,7 +981,7 @@ function stopEditor(box, stops, R0, onChange) {
   };
   async function findAll() {
     const err = box.querySelector('[data-err]'); err.textContent = ''; let prev = 0, bad = [];
-    for (const s of stops) { if (!s.name.trim()) continue; if (s.km == null) { try { err.textContent = `suche ${s.name} …`; await resolveStop(s, R0, prev); await new Promise(r => setTimeout(r, 1100)); } catch (x) { bad.push(x.message); } } if (s.km != null) prev = s.km; }
+    for (const s of stops) { if (!s.name.trim()) continue; if (s.km == null || (s.place === undefined && KM_RE.test(s.name.trim()))) { try { err.textContent = `suche ${s.name} …`; await resolveStop(s, R0, prev); await new Promise(r => setTimeout(r, 1100)); } catch (x) { bad.push(x.message); } } if (s.km != null) prev = s.km; }
     draw(); box.querySelector('[data-err]').textContent = bad.join('. '); onChange && onChange(true);
     return !bad.length;
   }
@@ -1218,5 +1236,5 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('online', maybeDownload);
 window.addEventListener('resize', debounce(() => ROUTE && drawProfile(), 200));
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-window.__ub = { get SET() { return SET; }, get vpMap() { return vpMap; }, get ROUTE() { return ROUTE; }, get POIS() { return POIS; }, setKm, svc: { PROXY, WXP, PLP, WX_DAYS, WX_SRC, geocode, px, pxPing, renderProxy } };
+window.__ub = { get SET() { return SET; }, get vpMap() { return vpMap; }, get ROUTE() { return ROUTE; }, get POIS() { return POIS; }, setKm, svc: { PROXY, WXP, PLP, WX_DAYS, WX_SRC, geocode, resolveStop, stopInfo, px, pxPing, renderProxy } };
 })();

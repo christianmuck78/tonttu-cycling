@@ -111,7 +111,7 @@ function Route(r) {
   const effTot = eff(total);
   const timed = ride != null && ride > 0;
   let acc = 0;
-  const ALL = stops.map(s => { const arr = timed ? start + acc + ride * eff(s.km) / effTot : null; acc += (+s.hours || 0) * H; return { ...s, type: isFood(s) ? 'food' : 'sleep', arr, dep: arr != null ? arr + (+s.hours || 0) * H : null }; });
+  const ALL = stops.map(s => { const arr = timed ? start + acc + ride * eff(s.km) / effTot : null; acc += (+s.hours || 0) * H; return { ...s, name: s.place || s.name, type: isFood(s) ? 'food' : 'sleep', arr, dep: arr != null ? arr + (+s.hours || 0) * H : null }; });
   const S = ALL.filter(s => s.type === 'sleep'), F = ALL.filter(s => s.type === 'food');
   const segs = [];
   { let k0 = 0, t0 = start; ALL.forEach(x => { segs.push({ k0, t0, k1: x.km, t1: x.arr, stop: x }); k0 = x.km; t0 = x.dep; }); segs.push({ k0, t0, k1: total, t1: finish, stop: null }); }
@@ -774,6 +774,15 @@ function nearTown(places, la, lo, max = 5000) {
   (places || []).forEach(([nm, pa, po, w]) => { const d = Math.hypot(pa - la, (po - lo) * cl) * 111195; if (d <= max && d * w < bd) { bd = d * w; best = nm; } });
   return best;
 }
+// Ort für einen Stopp nach Kilometer: aus Overpass-Knoten (place=city/town/village) den passendsten zum Punkt wählen.
+// w = { place: [Gewicht, Höchstabstand m] }; Abstand geteilt durch Gewicht, kleinster gewinnt. -> { name, d } oder null
+function pickPlace(els, la, lo, w) {
+  let best = null; const cl = Math.cos(la * RAD);
+  (els || []).forEach(e => { const t = e.tags || {}, pw = w[t.place], nm = t['name:de'] || t.name; if (!pw || !nm || e.lat == null) return;
+    const d = Math.hypot(e.lat - la, (e.lon - lo) * cl) * 111195; if (d > pw[1]) return;
+    const sc = d / pw[0]; if (!best || sc < best.sc) best = { name: nm, d: Math.round(d), sc }; });
+  return best && { name: best.name, d: best.d };
+}
 // OSM-Element in Overpass-Form ({type, id, lat, lon | center, tags}) -> Ort [id, lat, lon, cat, name, oh, addr] oder null.
 // Dieselbe Umwandlung für Overpass, Geoapify und die eigenen Orte-Kacheln (tools/poi). places: Ortsnamen (osmPlace) für Läden ohne Adresse.
 function osmEl(e, places) {
@@ -821,5 +830,5 @@ function placePOIs(R, els, max = 300) {
 }
 
 const CORE = { MIN, H, STEP, K_HM, haversine, parseGPX, buildTrack, findClimbs, Route, sunTimes, setTZ, fmtT, fmtClock, fmtDate, zonedToMs, msToZoned, dur, hhmm, kmf, kmi, hmf, kc, answer, speakable, parseCommand, windPlan, windAnswer, windAt, windHeads, motivation, windPower, windSpeed, bearing, compass,
-  PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, osmAddr, osmPlace, nearTown, osmEl, TILE, tileKey, rectTiles, inRect, kvmEls, KVM_SRC, placePOIs, norm, get TZ() { return TZ; } };
+  PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, osmAddr, osmPlace, nearTown, pickPlace, osmEl, TILE, tileKey, rectTiles, inRect, kvmEls, KVM_SRC, placePOIs, norm, get TZ() { return TZ; } };
 if (typeof module !== 'undefined') module.exports = CORE; else window.CORE = CORE;
