@@ -1063,6 +1063,18 @@ function stopEditor(box, stops, R0, onChange) {
 const tzList = () => { try { return Intl.supportedValuesOf('timeZone'); } catch (e) { return ['Europe/Berlin', 'Europe/London', 'Europe/Lisbon', 'Europe/Helsinki', 'America/New_York', 'America/Los_Angeles']; } };
 const sizeOf = r => { try { return new Blob([JSON.stringify(r)]).size; } catch (e) { return 0; } };
 const kb = b => b > 1e6 ? `${String((b / 1e6).toFixed(1)).replace('.', ',')} MB` : `${Math.round(b / 1e3)} KB`;
+// ---------- Feature-Drop-Katalog (Daten in js/news.js) ----------
+// „Neu“-Marke, solange der neueste Drop seit dem letzten Aufklappen nicht gesehen wurde.
+function renderNews() {
+  const N = Array.isArray(window.TONTTU_NEWS) ? window.TONTTU_NEWS : [], box = $('newsBox'); if (!box) return;
+  const fmt = d => new Date(d + 'T12:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
+  $('newsList').innerHTML = N.map(x => `<section class="fdrop"><h3>${esc(x.t)}</h3><time datetime="${esc(x.d)}">${esc(fmt(x.d))}</time><ul>${x.items.map(([a, b]) => `<li><b>${esc(a)}:</b> ${esc(b)}</li>`).join('')}</ul></section>`).join('');
+  const key = N.length ? N[0].d + '|' + N[0].t : '';
+  $('newsDot').hidden = !key || SET.newsSeen === key;
+  box.ontoggle = () => { if (box.open && key && SET.newsSeen !== key) { SET.newsSeen = key; saveSet(); $('newsDot').hidden = true; } };
+}
+renderNews();
+
 async function renderSettings() {
   ROUTES = await dbAll();
   $('routeList').innerHTML = ROUTES.sort((a, b) => a.created - b.created).map(r => `<li class="${ROUTE && r.id === ROUTE.id ? 'on' : ''}"><input type="radio" name="ract" value="${r.id}"${ROUTE && r.id === ROUTE.id ? ' checked' : ''} aria-label="${esc(r.name)} aktiv"><span><b>${esc(r.name)}</b><small>${C.kmi(r.track.total)} km · ${C.kmi(r.track.asc[r.track.N - 1])} hm · ${(r.stops || []).filter(s => s.type !== 'food').length} Schlafstopps${(r.stops || []).some(s => s.type === 'food') ? ` · ${(r.stops || []).filter(s => s.type === 'food').length} Essensstopps` : ''} · ${kb(sizeOf(r))}</small></span><span><button type="button" data-rexp="${r.id}" aria-label="Exportieren">⤓</button> <button type="button" data-rdel="${r.id}" aria-label="Löschen">🗑</button></span></li>`).join('');

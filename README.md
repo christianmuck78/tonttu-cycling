@@ -11,6 +11,8 @@ Begleiter für lange Radrennen und Brevets, als installierbare Web-App: https://
 
 Alle Daten bleiben auf dem Gerät (IndexedDB/localStorage), auch der intervals.icu-Schlüssel. Kein Server, kein Konto.
 
+Neue Funktionen: Katalog „Neu in Tonttu Cycling“ ganz unten in ⚙ Einstellungen. Bei jeder Änderung mit Nutzen für Fahrer einen Eintrag oben in `js/news.js` ergänzen (neuester Drop zuerst); der Punkt „Neu“ erscheint, bis man den Katalog aufklappt.
+
 Aufbau: `index.html`, `css/app.css`, `js/core.js` (Rechenlogik, auch in Node testbar), `js/app.js` (Oberfläche), `js/share.js` (Teilen-Bild und -Dialog), `sw.js` (offline; bei Änderungen den Cache-Namen hochzählen), `lib/` Leaflet, `fonts/` Barlow.
 Dienste: OpenStreetMap Nominatim (Ortssuche), Overpass (Verpflegungsorte; mit Dienst-Server stattdessen eigene, wöchentlich gebaute Orte-Kacheln für Europa, siehe `tools/poi/` und `proxy/README.md`), Esri World Street Map (Karte; mit Dienst-Server stattdessen eine eigene Protomaps-Karte aus OpenStreetMap), Open-Meteo (Temperatur, Wind), intervals.icu.
 

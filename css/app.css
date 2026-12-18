@@ -210,3 +210,11 @@ input[type=email]:focus{border-color:var(--red);outline:0}
 #licNote{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:90;display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 10px 10px 14px;font-weight:600;max-width:480px;margin:0 auto}
 #licNote button{min-height:40px;min-width:40px;background:transparent;color:inherit;border:0;font-size:22px}
 #routeMax.warn{color:var(--red);font-weight:600}
+/* Feature-Drop-Katalog (⚙ › Neu in Tonttu Cycling) */
+.newsdot{display:inline-block;margin-left:6px;background:var(--red);color:#fff;font-size:12px;font-weight:700;border-radius:999px;padding:1px 8px;vertical-align:2px}
+.fdrop{margin-top:14px}
+.fdrop h3{font-size:16px;margin:0 0 2px}
+.fdrop time{display:block;font-size:13px;color:var(--soft);margin-bottom:6px}
+.fdrop ul{margin:0;padding-left:18px;display:grid;gap:6px}
+.fdrop li{font-size:15px;line-height:1.35}
+.fdrop li b{font-weight:600}
