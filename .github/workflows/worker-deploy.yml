@@ -66,7 +66,7 @@ jobs:
           code=$(curl -sS -o resp.json -w '%{http_code}' -X PUT \
             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/$WORKER/secrets" \
             -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data "$body")
-          if [ "$code" != "200" ]; then
+          if [ "$code" != "200" ] && [ "$code" != "201" ]; then
             echo "::error::Secret RESEND_KEY nicht gesetzt (HTTP $code)."
             node -e 'try{const r=JSON.parse(require("fs").readFileSync("resp.json","utf8"));console.log(JSON.stringify(r.errors||r,null,2))}catch{}'
             exit 1
