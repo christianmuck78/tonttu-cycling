@@ -8,7 +8,7 @@
   'use strict';
   const LS = 'tonttu-license', REQ = 'tonttu-license-req', RECHECK = 3 * 864e5;
   const proxy = () => { let p = ''; try { p = JSON.parse(localStorage.getItem('ucbuddy-settings-v1') || '{}').proxy || ''; } catch (e) {}
-    return String(p || (typeof TONTTU_PROXY === 'string' ? TONTTU_PROXY : '')).trim().replace(/\/+$/, ''); };
+    return String(p || (typeof TONTTU_PROXY === 'string' && TONTTU_PROXY) || (typeof TONTTU_LICENSE_SERVER === 'string' ? TONTTU_LICENSE_SERVER : '')).trim().replace(/\/+$/, ''); };
   const BUY = typeof TONTTU_BUY_URL === 'string' ? TONTTU_BUY_URL : ''; // Kauf-Link (Stripe), optional in js/config.js
   const CONTACT = typeof TONTTU_CONTACT === 'string' ? TONTTU_CONTACT : ''; // E-Mail oder Link für Gerätewechsel, optional in js/config.js
   // Testphase: Prüfsummen gültiger Codes aus js/test-codes.js. Ist die Liste nicht leer, prüft die App nur dagegen (ohne Server, ohne Gerätebindung).
