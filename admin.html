@@ -49,7 +49,7 @@
 
   <details class="box" id="imp">
    <summary>Vorhandene Codes übernehmen (z. B. die Testcodes)</summary>
-   <label for="impList" style="display:block;margin-top:8px">Codes, einer pro Zeile (Nummern und Text daneben werden ignoriert)</label>
+   <label for="impList" style="display:block;margin-top:8px">Codes im Format XXXX-XXXX-XXXX, Nummern und Text daneben werden ignoriert</label>
    <textarea id="impList" rows="6" spellcheck="false" autocapitalize="characters"></textarea>
    <label for="impNote" style="display:block;margin-top:8px">Notiz</label><input id="impNote" type="text" maxlength="120" value="Testphase">
    <div style="margin-top:8px"><label for="impDays">Art</label><select id="impDays"><option value="14" selected>Testcode, 14 Tage ab Freischaltung</option><option value="0">Vollversion, unbegrenzt</option></select></div>
@@ -109,7 +109,7 @@
     try { await api('/v1/admin/' + b.dataset.a, { code: b.dataset.c }); await load(); } catch (x) { $('mErr').textContent = x.message; } });
   $('q').addEventListener('input', render); $('kind').addEventListener('change', render);
   $('impGo').addEventListener('click', async () => {
-    const codes = [...new Set(($('impList').value.toUpperCase().match(/[A-Z0-9]{4}-?[A-Z0-9]{4}-?[A-Z0-9]{4}/g) || []))];
+    const codes = [...new Set(($('impList').value.toUpperCase().match(/(?<![A-Z0-9-])[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}(?![A-Z0-9-])/g) || []))];
     if (!codes.length) { $('impOut').textContent = 'Keine Codes gefunden.'; return; }
     try { const j = await api('/v1/admin/import', { codes, note: $('impNote').value, days: +$('impDays').value });
       $('impOut').textContent = `${j.added.length} übernommen${j.skipped.length ? `, ${j.skipped.length} übersprungen (schon vorhanden oder ungültig)` : ''}.`; await load(); }
