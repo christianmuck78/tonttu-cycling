@@ -134,7 +134,10 @@ function drawProfile() {
   let p = `M0 ${h - bot}`; for (let i = 0; i < N; i += step) p += `L${x(i * STEP).toFixed(1)} ${y(T.ele[i]).toFixed(1)}`; p += `L${w} ${h - bot}Z`;
   const k = race().km ?? 0, n = now();
   const stops = R.stops.map((s, i) => { const xx = x(s.km), lab = esc(s.name.split(/[ ,]/)[0]);
-    return `<line x1="${xx}" x2="${xx}" y1="${top - 4}" y2="${h - bot}" stroke="#fff" stroke-opacity=".45" stroke-dasharray="2 3"/>` + (w > 420 || i % 2 === 0 ? `<text x="${xx}" y="11" fill="#c9cdd1" font-size="11" text-anchor="middle">${lab}</text>` : ''); }).join('');
+    return `<line x1="${xx}" x2="${xx}" y1="${top - 4}" y2="${h - bot}" stroke="#fff" stroke-opacity=".45" stroke-dasharray="2 3"/>` + (w > 420 || i % 2 === 0 ? `<text x="${xx}" y="11" fill="#c9cdd1" font-size="11" text-anchor="middle">${lab}</text>` : ''); }).join('') +
+    // Essensstopps: nur Symbol, ohne Ortsnamen
+    R.food.map(s => { const xx = x(s.km);
+      return `<line x1="${xx}" x2="${xx}" y1="${top + 12}" y2="${h - bot}" stroke="#f2b84b" stroke-opacity=".6" stroke-dasharray="2 3"/><circle cx="${xx}" cy="${top + 4}" r="9" fill="#1d2125" stroke="#f2b84b" stroke-opacity=".7"/><text x="${xx}" y="${top + 8}" font-size="11" text-anchor="middle">🍴</text>`; }).join('');
   let planM = '';
   if (R.timed && n >= ROUTE.start && n <= ROUTE.finish + 6 * H) {
     const pk = Math.min(tot, R.kmAtPlanTime(n)), px = x(pk), right = race().km == null ? px < w - 90 : (pk >= k ? px < w - 90 : px < 90);
@@ -173,6 +176,7 @@ function setKm(k) {
   rc.km = Math.round(k * 10) / 10; rc.kmT = t0;
   rc.log.push({ t: t0, km: rc.km }); rc.log = rc.log.filter(p => t0 - p.t < 6 * H).slice(-400);
   R.stops.forEach((s, i) => { if (s.arr != null && Math.abs(rc.km - s.km) <= 2 && !rc.arrivals[i] && t0 > s.arr - 6 * H && t0 < s.dep + 6 * H) rc.arrivals[i] = t0; });
+  R.food.forEach((s, i) => { if (s.arr != null && Math.abs(rc.km - s.km) <= 2 && !rc.arrivals['f' + i] && t0 > s.arr - 6 * H && t0 < s.dep + 6 * H) rc.arrivals['f' + i] = t0; });
   saveRoute(); render();
 }
 function run(text) {
@@ -690,7 +694,8 @@ function vpMapUpdate(force) {
     vpMarkers[p.id] = L.marker([p.lat, p.lon], { icon: ico, title: vpName(p) }).bindPopup(`<b>${esc(vpName(p))}</b><br>${c[1]} · km ${C.kmf(p.km)} · ${vpOffTxt(p)}` + (p.km >= k0 ? `<br>noch ${C.kmf(p.km - k0)} km` : '') +
       (st.txt ? `<br><span class="${ohCls(st)}">${esc(st.txt)}</span>` : '') + (p.oh && p.c !== 0 ? `<br><small>${esc(p.oh)}</small>` : '') +
       (vpHoursOk(p) ? `<div class="gh" data-ghout="${p.id}"><button type="button" class="ghb" data-gh="${p.id}">Öffnungszeiten von Google</button></div>` : '') +
-      `<br><a href="${vpPlaceUrl(p)}"${IS_ANDROID ? '' : ' target="_blank" rel="noopener"'}>Ort ansehen (Google Maps)</a>`).addTo(vpLayer); });
+      `<br><a href="${vpPlaceUrl(p)}"${IS_ANDROID ? '' : ' target="_blank" rel="noopener"'}>Ort ansehen (Google Maps)</a>` +
+      (p.c !== 0 && p.c !== 8 ? (vpFoodStopAt(p) ? '<div class="gh"><small>🍴 als Essensstopp eingeplant</small></div>' : `<div class="gh"><button type="button" class="ghb" data-addstop="${p.id}">🍴 Als Essensstopp übernehmen</button></div>`) : '')).addTo(vpLayer); });
   $('vpMapNote').textContent = (POS ? `Du: blauer Punkt (${C.fmtClock(POS.t)}). ` : SET.gps ? 'Warte auf GPS … ' : 'GPS ist aus: „Meine Position“ tippen. ') + note;
 }
 // Öffnungszeiten von Google nur auf der Google-Karte (Google-Bedingungen) und nicht für Wasserstellen und Friedhöfe.
@@ -710,6 +715,22 @@ function ghHtml(p, g) {
 }
 // Leaflet hält Klicks im Popup von document fern, darum in der Capture-Phase lauschen
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-gh]'); if (b && !b.disabled) ghClick(b); }, true);
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-addstop]'); if (b && !b.disabled) vpAddFoodStop(b.dataset.addstop); }, true);
+// Verpflegungsort als Essensstopp in die Strecke übernehmen (nach Rückfrage mit Dauer)
+const vpFoodStopAt = p => (ROUTE.stops || []).some(s => s.type === 'food' && s.km != null && Math.abs(s.km - p.km) < 0.3 && (s.poi === p.id || s.lat == null || Math.hypot(s.lat - p.lat, s.lon - p.lon) < 0.002));
+function vpAddFoodStop(id) {
+  if (!POIS || !ROUTE) return;
+  const p = POIS.find(x => String(x.id) === String(id)); if (!p) return;
+  const nm = vpName(p), a = prompt(`„${nm}“ (km ${C.kmf(p.km)}) als Essensstopp übernehmen?\n\nWie lange willst du dort bleiben? Minuten:`, '30');
+  if (a == null) return;
+  const min = parseFloat(String(a).replace(',', '.'));
+  if (!(min > 0 && min <= 600)) { alert('Bitte die Dauer in Minuten angeben, z. B. 30.'); return; }
+  ROUTE.stops = ROUTE.stops || [];
+  ROUTE.stops.push({ type: 'food', name: nm, hours: Math.round(min / 60 * 100) / 100, km: p.km, off: p.off, lat: p.lat, lon: p.lon, label: nm, poi: p.id });
+  saveRoute(); R = C.Route(ROUTE); render();
+  if (vpMap) { vpMap.closePopup(); vpMapUpdate(); }
+  alert(`Essensstopp „${nm}“ mit ${C.dur(min * MIN)} eingeplant. Ändern oder löschen geht in den Einstellungen.`);
+}
 async function ghClick(b) {
   if (!POIS) return;
   const p = POIS.find(x => String(x.id) === b.dataset.gh); if (!p) return;
@@ -799,21 +820,24 @@ async function resolveStop(st, R0, minKm) {
 }
 const stopInfo = s => s.km == null ? '<small class="warn">Ort noch nicht gesucht</small>' : `<small class="${s.off > 5000 ? 'warn' : ''}">${esc(s.label || '')}: km ${C.kmf(s.km)}${s.off > 300 ? `, ${C.kmf(s.off / 1000)} km abseits` : ', an der Strecke'}</small>`;
 
-// Editor für Schlafstopps (Einführung und Einstellungen)
+// Editor für Schlaf- und Essensstopps (Einführung und Einstellungen)
+const FOOD_H = 0.5, SLEEP_H = 5;
 function stopEditor(box, stops, R0, onChange) {
   const draw = () => {
-    box.innerHTML = stops.map((s, i) => `<div class="stop" data-i="${i}"><div class="sh"><input data-f="name" value="${esc(s.name)}" placeholder="Ort, z. B. Cham oder km 450" aria-label="Ort"><input data-f="hours" type="number" inputmode="decimal" step="0.5" min="0" value="${s.hours ?? ''}" placeholder="Std." aria-label="Standzeit in Stunden"><button type="button" data-x="${i}" aria-label="Stopp entfernen">×</button></div>
+    box.innerHTML = stops.map((s, i) => `<div class="stop${s.type === 'food' ? ' food' : ''}" data-i="${i}"><select data-f="type" aria-label="Art des Stopps"><option value="sleep"${s.type !== 'food' ? ' selected' : ''}>🛏 Schlafstopp</option><option value="food"${s.type === 'food' ? ' selected' : ''}>🍴 Essensstopp</option></select><div class="sh"><input data-f="name" value="${esc(s.name)}" placeholder="Ort, z. B. Cham oder km 450" aria-label="Ort"><input data-f="hours" type="number" inputmode="decimal" step="0.25" min="0" value="${s.hours ?? ''}" placeholder="Std." aria-label="Standzeit in Stunden"><button type="button" data-x="${i}" aria-label="Stopp entfernen">×</button></div>
       ${stopInfo(s)}${s.cands && s.cands.length > 1 ? `<select data-f="cand" aria-label="Anderen Treffer wählen">${s.cands.map((c, j) => `<option value="${j}"${c.lat === s.lat && c.lon === s.lon ? ' selected' : ''}>${esc(c.label)} (km ${C.kmi(c.km)}, ${C.kmf(c.off / 1000)} km abseits)</option>`).join('')}</select>` : ''}
-      ${box.dataset.notes ? `<input data-f="note" value="${esc(s.note || '')}" placeholder="Notiz zur Etappe bis hier (optional)" aria-label="Notiz">` : ''}</div>`).join('') +
-      `<div class="row"><button type="button" data-add="1">Schlafstopp hinzufügen</button>${stops.length ? '<button type="button" data-find="1">Orte suchen</button>' : ''}</div><p class="err" data-err></p>`;
+      ${box.dataset.notes && s.type !== 'food' ? `<input data-f="note" value="${esc(s.note || '')}" placeholder="Notiz zur Etappe bis hier (optional)" aria-label="Notiz">` : ''}</div>`).join('') +
+      `<div class="row"><button type="button" data-add="sleep">+ Schlafstopp</button><button type="button" data-add="food">+ Essensstopp</button>${stops.length ? '<button type="button" data-find="1">Orte suchen</button>' : ''}</div><p class="err" data-err></p>`;
   };
   box.oninput = e => { const d = e.target.closest('.stop'); if (!d) return; const s = stops[+d.dataset.i], f = e.target.dataset.f;
     if (f === 'name') { s.name = e.target.value; s.km = null; s.cands = null; } if (f === 'hours') s.hours = parseFloat(e.target.value.replace(',', '.')) || 0; if (f === 'note') s.note = e.target.value; onChange && onChange(false); };
   box.onchange = e => { const d = e.target.closest('.stop'); if (!d) return; const s = stops[+d.dataset.i];
+    if (e.target.dataset.f === 'type') { const was = s.type === 'food' ? 'food' : 'sleep', t = e.target.value; s.type = t;
+      if (t !== was && (s.hours == null || s.hours === (was === 'food' ? FOOD_H : SLEEP_H))) s.hours = t === 'food' ? FOOD_H : SLEEP_H; draw(); onChange && onChange(true); }
     if (e.target.dataset.f === 'cand') { const c = s.cands[+e.target.value]; Object.assign(s, { km: c.km, off: c.off, lat: c.lat, lon: c.lon, label: c.label }); draw(); onChange && onChange(true); }
     if (e.target.dataset.f === 'name') findAll(); if (e.target.dataset.f === 'hours') onChange && onChange(true); };
   box.onclick = async e => {
-    if (e.target.dataset.add) { stops.push({ name: '', hours: 5, km: null }); draw(); box.querySelectorAll('[data-f=name]')[stops.length - 1].focus(); }
+    if (e.target.dataset.add) { const t = e.target.dataset.add === 'food' ? 'food' : 'sleep'; stops.push({ type: t, name: '', hours: t === 'food' ? FOOD_H : SLEEP_H, km: null }); draw(); box.querySelectorAll('[data-f=name]')[stops.length - 1].focus(); }
     if (e.target.dataset.x != null) { stops.splice(+e.target.dataset.x, 1); draw(); onChange && onChange(true); }
     if (e.target.dataset.find) findAll();
   };
@@ -833,7 +857,7 @@ const sizeOf = r => { try { return new Blob([JSON.stringify(r)]).size; } catch (
 const kb = b => b > 1e6 ? `${String((b / 1e6).toFixed(1)).replace('.', ',')} MB` : `${Math.round(b / 1e3)} KB`;
 async function renderSettings() {
   ROUTES = await dbAll();
-  $('routeList').innerHTML = ROUTES.sort((a, b) => a.created - b.created).map(r => `<li class="${ROUTE && r.id === ROUTE.id ? 'on' : ''}"><input type="radio" name="ract" value="${r.id}"${ROUTE && r.id === ROUTE.id ? ' checked' : ''} aria-label="${esc(r.name)} aktiv"><span><b>${esc(r.name)}</b><small>${C.kmi(r.track.total)} km · ${C.kmi(r.track.asc[r.track.N - 1])} hm · ${(r.stops || []).length} Schlafstopps · ${kb(sizeOf(r))}</small></span><span><button type="button" data-rexp="${r.id}" aria-label="Exportieren">⤓</button> <button type="button" data-rdel="${r.id}" aria-label="Löschen">🗑</button></span></li>`).join('');
+  $('routeList').innerHTML = ROUTES.sort((a, b) => a.created - b.created).map(r => `<li class="${ROUTE && r.id === ROUTE.id ? 'on' : ''}"><input type="radio" name="ract" value="${r.id}"${ROUTE && r.id === ROUTE.id ? ' checked' : ''} aria-label="${esc(r.name)} aktiv"><span><b>${esc(r.name)}</b><small>${C.kmi(r.track.total)} km · ${C.kmi(r.track.asc[r.track.N - 1])} hm · ${(r.stops || []).filter(s => s.type !== 'food').length} Schlafstopps${(r.stops || []).some(s => s.type === 'food') ? ` · ${(r.stops || []).filter(s => s.type === 'food').length} Essensstopps` : ''} · ${kb(sizeOf(r))}</small></span><span><button type="button" data-rexp="${r.id}" aria-label="Exportieren">⤓</button> <button type="button" data-rdel="${r.id}" aria-label="Löschen">🗑</button></span></li>`).join('');
   renderRouteSet(); renderRiderSet(); renderPackEdit();
   $('tts').checked = !!SET.tts; $('wake').checked = !!SET.wake; renderVoice();
   renderQSet(); renderProxy();
@@ -888,9 +912,9 @@ function renderRouteSet() {
     <div class="two"><label class="fld"><span>Zeitzone</span><select id="rsTz">${tzList().map(z => `<option${z === tz ? ' selected' : ''}>${z}</option>`).join('')}</select></label><label class="fld"><span>Zeitlimit (optional)</span><input type="datetime-local" id="rsCut" value="${ROUTE.cutoff ? C.msToZoned(ROUTE.cutoff) : ''}"></label></div>
     <label class="fld" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="rsDraft"${ROUTE.draft ? ' checked' : ''}> Im Windschatten fahren (Verbrauch −8 %)</label>
     <p class="hint" style="margin-top:-4px">Sinnvoll, wenn du als Pair oder im Team fährst und euch vorne abwechselt.</p>
-    <p class="hint">${R.timed ? `Fahrzeit laut Plan: ${C.dur(R.ride)} für ${C.kmi(R.total)} km, Standzeiten ${C.dur(R.stops.reduce((a, s) => a + (+s.hours || 0), 0) * H)}.` : 'Start und Ankunft eintragen, dann rechnet die App die Planzeiten.'}</p>
-    <div class="fld"><span>Schlafstopps (Ort und Standzeit in Stunden)</span></div><div id="rsStops" data-notes="1"></div>
-    ${R.timed && R.stops.length ? `<p class="hint">${R.stops.map(s => `${esc(s.name)}: an ${C.fmtT(s.arr)}, ab ${C.fmtT(s.dep)}`).join(' · ')}</p>` : ''}
+    <p class="hint">${R.timed ? `Fahrzeit laut Plan: ${C.dur(R.ride)} für ${C.kmi(R.total)} km, Standzeiten ${C.dur(R.allStops.reduce((a, s) => a + (+s.hours || 0), 0) * H)}.` : 'Start und Ankunft eintragen, dann rechnet die App die Planzeiten.'}</p>
+    <div class="fld"><span>Schlaf- und Essensstopps (Art, Ort und Standzeit in Stunden, 0,5 = 30 min)</span></div><div id="rsStops" data-notes="1"></div>
+    ${R.timed && R.allStops.length ? `<p class="hint">${R.allStops.map(s => `${s.type === 'food' ? '🍴 ' : ''}${esc(s.name)}: an ${C.fmtT(s.arr)}, ab ${C.fmtT(s.dep)}`).join(' · ')}</p>` : ''}
     <label class="fld"><span>Notiz zur letzten Etappe (optional)</span><input id="rsFinNote" value="${esc(ROUTE.finishNote || '')}"></label>
     <div class="fld"><span>Verpflegungsorte</span></div><div id="poiStatus"></div></div>`;
   const upd = () => { ROUTE.name = $('rsName').value.trim() || ROUTE.name; ROUTE.tz = $('rsTz').value; C.setTZ(ROUTE.tz);
@@ -1002,14 +1026,14 @@ function wizDraw() {
     <label class="fld"><span>Start</span><input type="datetime-local" id="wzS" value="${s0}"></label><label class="fld"><span>Geplante Ankunft</span><input type="datetime-local" id="wzF" value="${f0}"></label>
     <label class="fld"><span>Zeitzone des Rennens</span><select id="wzTz">${tzList().map(z => `<option${z === d.tz ? ' selected' : ''}>${z}</option>`).join('')}</select></label>
     <label class="fld"><span>Zeitlimit des Rennens (optional)</span><input type="datetime-local" id="wzC" value="${d.cutoff ? C.msToZoned(d.cutoff) : ''}"></label>`; }
-  if (st === 'stops') { $('wizT').textContent = 'Schlafstopps';
-    b.innerHTML = `<p>Wo willst du schlafen, und wie lange bleibst du jeweils stehen? Ein Ortsname reicht, die App nimmt die Ortsmitte. Statt eines Orts geht auch „km 450“.</p><div id="wzStops"></div><p class="hint">Keine Schlafstopps? Einfach weiter. Änderungen gehen jederzeit in den Einstellungen.</p>`;
-    if (!d.stops.length) d.stops.push({ name: '', hours: 5, km: null });
+  if (st === 'stops') { $('wizT').textContent = 'Schlaf- und Essensstopps';
+    b.innerHTML = `<p>Wo willst du schlafen, und wie lange bleibst du jeweils stehen? Ein Ortsname reicht, die App nimmt die Ortsmitte. Statt eines Orts geht auch „km 450“. Längere Essenspausen kannst du als Essensstopp mit eigener Dauer eintragen.</p><div id="wzStops"></div><p class="hint">Keine Stopps? Einfach weiter. Änderungen gehen jederzeit in den Einstellungen.</p>`;
+    if (!d.stops.length) d.stops.push({ type: 'sleep', name: '', hours: 5, km: null });
     W.se = stopEditor($('wzStops'), d.stops, d.R, () => {}); }
   if (st === 'done') { $('wizT').textContent = 'Fertig!';
     const RR = C.Route({ track: d.track, start: d.start, finish: d.finish, stops: d.stops.filter(s => s.km != null) });
     b.innerHTML = `<p><b>${esc(d.name)}</b>: ${C.kmi(RR.total)} km, ${C.kmi(RR.ascAt(RR.total))} hm${RR.timed ? `, Fahrzeit laut Plan ${C.dur(RR.ride)}` : ''}.</p>
-    ${RR.stops.map(s => `<p>${esc(s.name)} (km ${C.kmi(s.km)}): ${RR.timed ? `an ${C.fmtT(s.arr)}, ab ${C.fmtT(s.dep)}` : `${String(s.hours).replace('.', ',')} h`}</p>`).join('')}
+    ${RR.allStops.map(s => `<p>${s.type === 'food' ? '🍴 ' : ''}${esc(s.name)} (km ${C.kmi(s.km)}): ${RR.timed ? `an ${C.fmtT(s.arr)}, ab ${C.fmtT(s.dep)}` : `${String(s.hours).replace('.', ',')} h`}</p>`).join('')}
     <p>Gleich lädt die App die Verpflegungsorte entlang der Strecke (Wasser, Bäckereien, Tankstellen …). Das dauert ein paar Minuten und läuft im Hintergrund, solange die App offen ist.</p>`;
     $('wizNext').textContent = 'Zur App'; }
 }
