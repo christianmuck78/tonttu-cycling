@@ -107,10 +107,10 @@
         </section>
         <section id="licCode">
           <h3 class="sec">Freischalten</h3>
-          <p>Gib deine E-Mail-Adresse und deinen Freischaltcode ein. Der Code gilt danach für dieses Gerät.</p>
+          <p>${TEST.length ? 'Gib deinen Freischaltcode ein.' : 'Gib deine E-Mail-Adresse und deinen Freischaltcode ein. Der Code gilt danach für dieses Gerät.'}</p>
           <form id="licF" autocomplete="off">
-            <label for="licMail" class="licLab">Deine E-Mail-Adresse</label>
-            <input id="licMail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="120" placeholder="name@beispiel.de">
+            <label for="licMail" class="licLab"${TEST.length ? ' hidden' : ''}>Deine E-Mail-Adresse</label>
+            <input id="licMail"${TEST.length ? ' hidden' : ''} type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="120" placeholder="name@beispiel.de">
             <label for="licIn" class="licLab">Freischaltcode</label>
             <input id="licIn" type="text" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX" maxlength="20" aria-describedby="licErr">
             <p id="licErr" class="err" role="alert"></p>
@@ -137,14 +137,15 @@
     }
     [...document.body.children].forEach(el => { if (el !== gate && el.tagName !== 'SCRIPT') el.inert = true; });
     gate.hidden = false; document.documentElement.style.overflow = 'hidden'; err(msg || '');
-    if (!gate.querySelector('#licCode').hidden) setTimeout(() => gate.querySelector('#licMail').focus(), 50);
+    if (!gate.querySelector('#licCode').hidden) setTimeout(() => gate.querySelector(TEST.length ? '#licIn' : '#licMail').focus(), 50);
   }
   function hide() { if (gate) gate.hidden = true; document.documentElement.style.overflow = ''; [...document.body.children].forEach(el => { el.inert = false; }); }
   const err = m => { if (gate) gate.querySelector('#licErr').textContent = m; };
 
   async function activate(input, mailIn) {
     const code = norm(input), email = String(mailIn || '').trim().toLowerCase(), btn = gate.querySelector('#licGo');
-    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) { gate.querySelector('#licMail').focus(); return err('Bitte gib deine E-Mail-Adresse ein.'); }
+    // Testphase: ohne Server käme die Adresse nirgends an, darum dort ohne E-Mail
+    if (!TEST.length && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) { gate.querySelector('#licMail').focus(); return err('Bitte gib deine E-Mail-Adresse ein.'); }
     if (code.length !== 12) return err('Der Code hat 12 Zeichen, zum Beispiel ABCD-EFGH-JKLM.');
     btn.disabled = true; btn.textContent = 'Prüfe …'; err('');
     try {

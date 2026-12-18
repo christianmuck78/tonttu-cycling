@@ -48,6 +48,7 @@
   <h2 class="sec">Alle Codes</h2>
   <input id="q" type="text" placeholder="Suchen nach Code oder Notiz">
   <p class="hint" id="sum"></p>
+  <div class="row"><button type="button" id="csv">Liste kopieren (Code, Stand, E-Mail, Notiz)</button></div>
   <div style="overflow-x:auto"><table><thead><tr><th>Code</th><th>Stand</th><th>E-Mail</th><th class="hideS">Notiz</th><th class="hideS">Erstellt</th><th></th></tr></thead><tbody id="list"></tbody></table></div>
   <p class="err" id="mErr" role="alert"></p>
   <p class="hint"><b>Gerätewechsel:</b> „Freigeben“ löst den Code vom alten Gerät. Der Kunde gibt ihn dann auf dem neuen Gerät ein; das alte Gerät fragt beim nächsten Abgleich wieder nach einem Code. <b>Sperren</b> nach einer Erstattung.</p>
@@ -90,6 +91,8 @@
     if (b.dataset.a === 'revoke' && !confirm(`Code ${b.dataset.c} sperren?`)) return;
     try { await api('/v1/admin/' + b.dataset.a, { code: b.dataset.c }); await load(); } catch (x) { $('mErr').textContent = x.message; } });
   $('q').addEventListener('input', render);
+  $('csv').addEventListener('click', () => { const t = ['Code;Stand;E-Mail;Notiz;Erstellt'].concat(all.map(c => [c.code, ST[c.s] || c.s, c.email || '', String(c.note || '').replace(/;/g, ','), fmtD(c.made)].join(';'))).join('\n');
+    navigator.clipboard.writeText(t).then(() => { $('csv').textContent = 'Kopiert'; setTimeout(() => { $('csv').textContent = 'Liste kopieren (Code, Stand, E-Mail, Notiz)'; }, 1500); }); });
   if (S.getItem('tonttu-admin-tok') && base()) load().then(() => { $('login').hidden = true; $('main').hidden = false; }).catch(() => {});
 })();
 </script>
