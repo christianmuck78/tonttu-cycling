@@ -468,15 +468,17 @@ function vpRect(b) {
 }
 const KVM_LINK = 'https://kartevonmorgen.org/';
 const vpBox = b => `(${vpRect(b).join(',')})`;
-async function ovpFetch(blocks) {
+async function ovpFetch(blocks, sig) {
+  const link = ac => { if (sig) { if (sig.aborted) ac.abort(); else sig.addEventListener('abort', () => ac.abort(), { once: true }); } return ac; };
   // Mit Dienst-Server: Geoapify Places, Antwort in derselben Form wie Overpass ({type, id, lat, lon, tags})
-  if (PLP()) { const ac = new AbortController(), to = setTimeout(() => ac.abort(), 120000);
+  if (PLP()) { const ac = link(new AbortController()), to = setTimeout(() => ac.abort(), 120000);
     try { return (await px('/v1/places', { method: 'POST', body: JSON.stringify({ boxes: blocks.map(vpRect) }), headers: { 'Content-Type': 'application/json' }, signal: ac.signal })).elements; } finally { clearTimeout(to); } }
   const st = blocks.map(vpBox).map(b => `nwr${b}[amenity~"^(drinking_water|water_point|fast_food|restaurant|pub|biergarten|food_court|fuel|cafe|grave_yard)$"];nwr${b}[shop~"^(bakery|pastry|butcher|supermarket|convenience|general)$"];node${b}[man_made=water_tap];node${b}[natural=spring][drinking_water=yes];nwr${b}[amenity~"^(fountain|toilets)$"][drinking_water=yes];node${b}[man_made=water_well][drinking_water=yes];nwr${b}["drinking_water:refill"=yes];way${b}[landuse=cemetery];`).concat(blocks.map(b => { const [s, w, n, e] = vpRect(b); return `node(${[s - 0.03, w - 0.045, n + 0.03, e + 0.045].map(x => +x.toFixed(5)).join(',')})[place~"^(city|town|village|hamlet)$"][name];`; }));
   const q = `[out:json][timeout:90];(${st.join('')});out center tags;`;
   let last;
   for (let k = 0; k < OVP.length; k++) {
-    const n = (ovpBest + k) % OVP.length, ac = new AbortController(), to = setTimeout(() => ac.abort(), 120000);
+    if (sig && sig.aborted) break;
+    const n = (ovpBest + k) % OVP.length, ac = link(new AbortController()), to = setTimeout(() => ac.abort(), 120000);
     try { const r = await fetch(OVP[n], { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ac.signal });
       clearTimeout(to); if (!r.ok) throw new Error('HTTP ' + r.status); const j = await r.json(); ovpBest = n; return j.elements; }
     catch (e) { clearTimeout(to); last = e; }
@@ -524,7 +526,7 @@ async function kvmFetch(blocks) {
 // was gerade gebraucht wird: die Abschnitte im Kartenausschnitt und in der Vorausschau.
 const vpOnline = () => SET.vp.mode === 'view';
 const kmBlk = km => Math.floor(km / C.STEP / BLK);
-let vpWantLater = false, vpNeedT = null;
+let vpWantLater = false, vpNeedT = null, dlAgain = false;
 function vpNeedSoon(ms = 700) { if (!vpOnline()) return; clearTimeout(vpNeedT); vpNeedT = setTimeout(vpNeed, ms); }
 function vpNeed() {
   if (!ROUTE || !R || !vpOnline() || !navigator.onLine) return;
@@ -540,15 +542,17 @@ function vpNeed() {
 // Lädt Orte entlang der aktiven Strecke: alle Abschnitte oder nur die in want; fortsetzbar, speichert nach jedem Abschnitt
 async function vpDownload(want) {
   if (!ROUTE) return;
-  if (dl && dl.running) { if (want) vpWantLater = true; return; }
+  // Läuft schon ein Download: Abschnitte für später merken; „Jetzt laden“ bricht ihn ab und startet neu (z. B. nach Proxy-Wechsel)
+  if (dl && dl.running) { if (want) vpWantLater = true; else { dlAgain = true; dlStop(); } return; }
   const rec = ROUTE, NB = Math.ceil((R.N - 1) / BLK);
   rec.pois = rec.pois || { built: null, done: [], e: [], blocks: NB, v: POIS_V };
   if (rec.pois.blocks !== NB) { rec.pois = { built: null, done: [], e: [], blocks: NB, v: POIS_V }; }
   const done = new Set(rec.pois.done), els = new Map(rec.pois.e.map(x => [x[0], x]));
   const list = want || [...Array(NB).keys()];
-  dl = { running: true, part: !!want, stop: false, done: done.size, total: NB, err: '', route: rec.id }; vpStatus();
+  const D = dl = { running: true, part: !!want, stop: false, done: done.size, total: NB, err: '', route: rec.id, ac: new AbortController() }, P = rec.pois; vpStatus();
+  const live = () => ROUTE === rec && rec.pois === P && !D.stop;
   if (pxStart) await pxStart;
-  const commit = async blocks => { blocks.forEach(b => done.add(b)); rec.pois.done = [...done]; rec.pois.e = [...els.values()]; rec.pois.built = Date.now(); dl.done = done.size; await dbPut(rec).catch(() => {});
+  const commit = async blocks => { if (!live()) return; blocks.forEach(b => done.add(b)); rec.pois.done = [...done]; rec.pois.e = [...els.values()]; rec.pois.built = Date.now(); D.done = done.size; await dbPut(rec).catch(() => {});
     if (want || done.size % 25 < GROUP || done.size === NB) { POIS = C.placePOIs(R, rec.pois.e); if (SET.tab === 'vp') vpRender(); } vpStatus(); };
   const kvm = async blocks => { const gs = []; for (let i = 0; i < blocks.length; i += GROUP) gs.push(blocks.slice(i, i + GROUP));
     (await pool(gs, 3, g => kvmFetch(g).catch(() => []))).forEach(r => C.kvmEls(r, [...els.values()]).forEach(x => els.set(x[0], x))); };
@@ -557,38 +561,42 @@ async function vpDownload(want) {
   const todo = list.filter(b => !done.has(b)), viaTiles = b => idx && C.rectTiles(vpRect(b)).every(k => idx._cov.has(k));
   const tb = todo.filter(viaTiles), rest = todo.filter(b => !viaTiles(b));
   for (let g = 0; g < tb.length; g += 40) {
-    if (ROUTE !== rec || dl.stop) break;
+    if (!live()) break;
     const blocks = tb.slice(g, g + 40), rects = blocks.map(vpRect), keys = [...new Set(rects.flatMap(C.rectTiles))];
     try {
       const tiles = new Map((await pool(keys, 6, k => poiTile(k, idx))).map((t, i) => [keys[i], t]));
       rects.forEach(r => C.rectTiles(r).forEach(k => (tiles.get(k) || []).forEach(el => { if (C.inRect(el, r)) els.set(el[0], el); })));
       if (navigator.onLine) await kvm(blocks);
-      dl.err = ''; await commit(blocks);
-    } catch (e) { rest.push(...tb.slice(g)); rest.sort((a, b) => a - b); break; } // Orte-Server nicht erreichbar: wie bisher über OpenStreetMap
+      D.err = ''; await commit(blocks);
+    } catch (e) { if (!live()) break; rest.push(...tb.slice(g)); rest.sort((a, b) => a - b); break; } // Orte-Server nicht erreichbar: wie bisher über OpenStreetMap
   }
   // 2) übrige Abschnitte über Overpass bzw. Geoapify, in Gruppen nacheinander
   let fails = 0;
   for (let g = 0; g < rest.length; g += GROUP) {
-    if (ROUTE !== rec || dl.stop) break;
+    if (!live()) break;
     const blocks = rest.slice(g, g + GROUP).filter(b => !done.has(b));
     if (!blocks.length) continue;
-    if (!navigator.onLine) { dl.err = 'Kein Netz. Das Laden geht weiter, sobald du wieder Empfang hast und die App offen ist.'; break; }
+    if (!navigator.onLine) { D.err = 'Kein Netz. Das Laden geht weiter, sobald du wieder Empfang hast und die App offen ist.'; break; }
     try {
-      const res = await ovpFetch(blocks); fails = 0; dl.err = '';
+      const res = await ovpFetch(blocks, D.ac.signal); fails = 0; D.err = '';
       // Ortsnamen (nur Overpass) für Läden ohne Adresse, damit der Google-Maps-Link den Laden im richtigen Ort sucht
       const places = res.map(e => C.osmPlace(e.tags, e.lat, e.lon)).filter(Boolean);
       res.forEach(e => { const el = C.osmEl(e, places); if (el) els.set(el[0], el); });
       await kvm(blocks);
       await commit(blocks);
     } catch (e) {
-      fails++; dl.err = 'OpenStreetMap ist gerade überlastet, ich versuche es weiter …'; vpStatus();
-      if (fails >= (want ? 3 : 6)) { dl.err = want ? 'OpenStreetMap antwortet nicht. Ich versuche es beim nächsten Verschieben der Karte wieder.' : 'OpenStreetMap antwortet nicht. „Weiter laden“ tippen oder später nochmal.'; break; }
-      await new Promise(r => setTimeout(r, 15000 * fails)); g -= GROUP;
+      if (!live()) break;
+      fails++; D.err = 'OpenStreetMap ist gerade überlastet, ich versuche es weiter …'; vpStatus();
+      if (fails >= (want ? 3 : 6)) { D.err = want ? 'OpenStreetMap antwortet nicht. Ich versuche es beim nächsten Verschieben der Karte wieder.' : 'OpenStreetMap antwortet nicht. „Weiter laden“ tippen oder später nochmal.'; break; }
+      await new Promise(r => { const t = setTimeout(r, 15000 * fails); D.ac.signal.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); }); g -= GROUP;
     }
   }
-  dl.running = false; POIS = C.placePOIs(R, rec.pois.e); vpStatus(); if (SET.tab === 'vp') vpRender(); if (SET.tab === 'set') renderSettings();
+  D.running = false; if (ROUTE === rec && rec.pois) POIS = C.placePOIs(R, rec.pois.e); vpStatus(); if (SET.tab === 'vp') vpRender(); if (SET.tab === 'set') renderSettings();
+  if (dl !== D) return; // inzwischen läuft schon ein neuer Download
+  if (dlAgain) { dlAgain = false; vpWantLater = false; return vpStart(); }
   if (vpWantLater) { vpWantLater = false; vpNeedSoon(100); }
 }
+function dlStop() { if (dl && dl.running) { dl.stop = true; dl.ac.abort(); } }
 function vpStatus() {
   const box = $('vpLoadBox'), set = $('poiStatus'); if (!ROUTE) return;
   const p = ROUTE.pois, NB = Math.ceil((R.N - 1) / BLK), d = dl && dl.route === ROUTE.id ? dl : null;
@@ -611,12 +619,12 @@ function vpStatus() {
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-dl]'); if (!b) return;
   if (b.dataset.dl === 'new') { ROUTE.pois = null; POIS = null; }
-  if (b.dataset.dl === 'del') { if (dl && dl.running) dl.stop = true; ROUTE.pois = null; POIS = null; saveRoute(); vpStatus(); renderSettings(); return; }
+  if (b.dataset.dl === 'del') { dlStop(); dlAgain = false; ROUTE.pois = null; POIS = null; saveRoute(); vpStatus(); renderSettings(); return; }
   vpDownload(); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-vpmode]'); if (!b || !ROUTE) return;
   const m = b.dataset.vpmode; if ((SET.vp.mode || 'all') === m) return;
   SET.vp.mode = m; saveSet();
-  if (m === 'view') { if (dl && dl.running && !dl.part) dl.stop = true; vpNeedSoon(100); } else if (dl && dl.running && dl.part) { dl.stop = true; vpWantLater = false; setTimeout(vpStart, 300); } else vpStart();
+  if (m === 'view') { if (dl && dl.running && !dl.part) dlStop(); vpNeedSoon(100); } else if (dl && dl.running && dl.part) { dlStop(); vpWantLater = false; setTimeout(vpStart, 300); } else vpStart();
   vpStatus(); });
 // ---------- Offline-Pakete (ganze Regionen) ----------
 // SET.vp.packs: { Region-ID: Stand des Index beim Laden }. Die Regionen der aktiven Strecke stehen oben und sind vorgewählt.
@@ -997,7 +1005,8 @@ $('proxySave').addEventListener('click', async () => {
   if (!v) return renderProxy();
   renderProxy('Prüfe …');
   try { const c = await pxPing();
-    renderProxy(`Verbunden. Wetter: ${c.weather ? 'Apple WeatherKit' : 'weiter Open-Meteo (kein WeatherKit-Schlüssel)'}. Orte und Ortssuche: ${c.places ? 'Geoapify' : 'weiter Overpass und Nominatim (kein Geoapify-Schlüssel)'}. Eigene Orte-Kacheln: ${c.poi ? 'ja' : 'nein'}. Karte: ${c.map ? 'Google' : c.basemap ? 'eigene OpenStreetMap-Karte' : 'Esri'}${c.map && c.basemap ? ', offline die eigene OpenStreetMap-Karte' : ''}. Öffnungszeiten von Google: ${c.hours ? 'ja' : 'nein'}.`); vpReset(); }
+    renderProxy(`Verbunden. Wetter: ${c.weather ? 'Apple WeatherKit' : 'weiter Open-Meteo (kein WeatherKit-Schlüssel)'}. Orte und Ortssuche: ${c.places ? 'Geoapify' : 'weiter Overpass und Nominatim (kein Geoapify-Schlüssel)'}. Eigene Orte-Kacheln: ${c.poi ? 'ja' : 'nein'}. Karte: ${c.map ? 'Google' : c.basemap ? 'eigene OpenStreetMap-Karte' : 'Esri'}${c.map && c.basemap ? ', offline die eigene OpenStreetMap-Karte' : ''}. Öffnungszeiten von Google: ${c.hours ? 'ja' : 'nein'}.`); vpReset();
+    PIDX = null; if (dl && dl.running) { if (dl.part) vpWantLater = true; else dlAgain = true; dlStop(); } }
   catch (e) { PXCAP = { weather: false, places: false, map: false, hours: false, mapsKey: '' }; renderProxy(`Nicht erreichbar (${e.message}). Bis das klappt, nutzt die App die freien Dienste.`); }
 });
 $('proxyOff').addEventListener('click', () => { SET.proxy = ''; saveSet(); WIND = null; pxPing().catch(() => {}).then(() => renderProxy()); });
@@ -1006,7 +1015,7 @@ if (SET.pxCap && PROXY()) PXCAP = SET.pxCap;
 // vpDownload wartet darauf, damit schon der erste Abruf weiß, ob es eigene Orte-Kacheln gibt
 const pxStart = PROXY() && navigator.onLine ? pxPing().catch(() => {}) : null;
 $('qAll').addEventListener('click', () => { SET.qHide = []; saveSet(); buildGrid(); renderQSet(); });
-$('routeList').addEventListener('change', async e => { if (e.target.name !== 'ract') return; const r = await dbGet(e.target.value); if (r) { if (dl && dl.running) dl.running = false; useRoute(r); vpReset(); buildTabs(); renderAll(); renderSettings(); maybeDownload(); } });
+$('routeList').addEventListener('change', async e => { if (e.target.name !== 'ract') return; const r = await dbGet(e.target.value); if (r) { if (dl && dl.running) { dlStop(); dl.running = false; } useRoute(r); vpReset(); buildTabs(); renderAll(); renderSettings(); maybeDownload(); } });
 $('routeList').addEventListener('click', async e => {
   const d = e.target.closest('[data-rdel]'), x = e.target.closest('[data-rexp]');
   if (x) { const r = await dbGet(x.dataset.rexp); const { race: _, ...rest } = r; const blob = new Blob([JSON.stringify({ ucbuddy: 1, route: rest })], { type: 'application/json' });
