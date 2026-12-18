@@ -183,3 +183,16 @@ test('Codes nochmal schicken: nur an bekannte Adressen, höchstens alle 10 Minut
     assert.deepEqual((await call(e, '/v1/license/resend', { email: 'keine-adresse' })).j, { ok: false, reason: 'email' });
   } finally { m.done(); }
 });
+
+test('E-Mail: beim Freischalten, später nachgetragen und in der Testphase ohne Bindung', async () => {
+  const e = env(); await call(e, '/v1/admin/import', { codes: ['D9VX-R9NM-7AWW', 'YHPE-TAWU-5GLM'] }, adm);
+  const mail = async c => (await call(e, '/v1/admin/codes', undefined, adm)).j.codes.find(x => x.code === c).email;
+  const a = await device();
+  assert.equal((await a.activate(e, 'D9VX-R9NM-7AWW', Date.now(), '')).j.ok, true); assert.equal(await mail('D9VX-R9NM-7AWW'), '');
+  assert.equal((await a.activate(e, 'D9VX-R9NM-7AWW', Date.now(), 'Anna@Example.org')).j.ok, true, 'gleiches Gerät trägt E-Mail nach');
+  assert.equal(await mail('D9VX-R9NM-7AWW'), 'anna@example.org');
+  assert.deepEqual((await call(e, '/v1/license/mail', { code: 'yhpe tawu 5glm', email: 'Ben@Example.org' })).j, { ok: true });
+  assert.equal(await mail('YHPE-TAWU-5GLM'), 'ben@example.org');
+  assert.deepEqual((await call(e, '/v1/license/mail', { code: 'AAAA-BBBB-CCCC', email: 'x@example.org' })).j, { ok: false });
+  assert.deepEqual((await call(e, '/v1/license/mail', { code: 'YHPE-TAWU-5GLM', email: 'kaputt' })).j, { ok: false });
+});

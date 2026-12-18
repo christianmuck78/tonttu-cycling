@@ -148,20 +148,19 @@
     }
     [...document.body.children].forEach(el => { if (el !== gate && el.tagName !== 'SCRIPT') el.inert = true; });
     applyMode(); const m = gate.querySelector('#licMail'); if (lastMail && !m.value) m.value = lastMail;
-    if (lastCode && testMode()) { gate.querySelector('#licIn').value = fmt(lastCode); kind = 't'; applyMode(); }
+    if (lastCode) { gate.querySelector('#licIn').value = fmt(lastCode); if (testMode()) kind = 't'; applyMode(); }
     gate.hidden = false; document.documentElement.style.overflow = 'hidden'; err(msg || '');
-    if (!gate.querySelector('#licCode').hidden) setTimeout(() => gate.querySelector(testMode() ? '#licIn' : '#licMail').focus(), 50);
+    if (!gate.querySelector('#licCode').hidden) setTimeout(() => gate.querySelector('#licMail').value ? gate.querySelector('#licIn').focus() : gate.querySelector('#licMail').focus(), 50);
   }
-  // Testphase ohne E-Mail (ohne Server käme sie nirgends an), mit Server mit E-Mail
+  // E-Mail immer abfragen: sie landet beim Code in der Verwaltung (admin.html), damit klar ist, wer welchen Code hat
   // Auswahl 14-Tage-Test / Vollversion: ändert nur die Texte, welche Art gilt, steckt im Code selbst
   let kind = BUY ? 'v' : 't';
   function applyMode() {
     if (!gate) return; const t = testMode();
     gate.querySelectorAll('[data-k]').forEach(x => x.setAttribute('aria-pressed', x.dataset.k === kind));
     gate.querySelector('#licIntro').textContent = (kind === 't' ? 'Mit einem Testcode nutzt du Tonttu 14 Tage lang mit allen Funktionen. ' : 'Mit der Vollversion nutzt du Tonttu ohne Ablauf. ')
-      + (t ? `Gib deinen ${kind === 't' ? 'Testcode' : 'Freischaltcode'} ein.` : `Gib deine E-Mail-Adresse und deinen ${kind === 't' ? 'Testcode' : 'Freischaltcode'} ein. Der Code gilt danach für dieses Gerät.`);
+      + `Gib deine E-Mail-Adresse und deinen ${kind === 't' ? 'Testcode' : 'Freischaltcode'} ein.${t ? '' : ' Der Code gilt danach für dieses Gerät.'}`;
     gate.querySelector('#licIn').previousElementSibling.textContent = kind === 't' ? 'Testcode' : 'Freischaltcode';
-    gate.querySelector('#licMail').hidden = gate.querySelector('#licMailLab').hidden = t;
   }
   // Hinweis in den letzten 3 Tagen eines Testcodes, einmal am Tag
   function note() {
@@ -182,15 +181,20 @@
   async function activate(input, mailIn) {
     const code = norm(input), email = String(mailIn || '').trim().toLowerCase(), btn = gate.querySelector('#licGo');
     // Testphase: ohne Server käme die Adresse nirgends an, darum dort ohne E-Mail
-    if (!testMode() && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) { gate.querySelector('#licMail').focus(); return err('Bitte gib deine E-Mail-Adresse ein.'); }
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) { gate.querySelector('#licMail').focus(); return err('Bitte gib deine E-Mail-Adresse ein.'); }
     if (code.length !== 12) return err('Der Code hat 12 Zeichen, zum Beispiel ABCD-EFGH-JKLM.');
     btn.disabled = true; btn.textContent = 'Prüfe …'; err('');
     try {
       if (testMode()) {
         const h = await testHash(code), t = testEntry(h); if (!t) return err(WHY.unknown);
         // Testphase: jede Eingabe gibt wieder die volle Laufzeit, auch mit demselben Code
-        const exp = t.days ? Date.now() + t.days * 864e5 : 0;
-        put({ code: fmt(code), email, test: true, at: Date.now(), exp }); hide(); return note();
+        // Nur E-Mail nachgetragen (gleicher Code, noch nicht abgelaufen): Laufzeit bleibt
+        const old = get(), keep = old && norm(old.code) === code && old.exp > Date.now() ? old.exp : 0;
+        const exp = t.days ? keep || Date.now() + t.days * 864e5 : 0;
+        put({ code: fmt(code), email, test: true, at: Date.now(), exp }); hide(); note();
+        // E-Mail beim Code im Lizenzspeicher ablegen, wenn der Dienst-Server ihn hat (sonst egal)
+        if (proxy()) post('/v1/license/mail', { code, email }).catch(() => {});
+        return;
       }
       const { k, ts, sig } = await sign('activate', code);
       const j = await post('/v1/license/activate', { code, email, pub: k.pub, ts, sig });
@@ -219,11 +223,13 @@
     } catch (e) { /* Server gerade weg: beim nächsten Start nochmal */ }
   }
 
+  const MAILMSG = 'Bitte hinterlege einmal deine E-Mail-Adresse. Dein Code ist schon eingetragen, tippe danach auf „Freischalten“.';
   async function decide() {
     const l = get();
     if (srv()) {
       if (!l) return show();
       if (isOver(l)) { lastMail = l.email || ''; put(null); return show(WHY.expired); }
+      if (!l.email) { lastCode = l.code; return show(MAILMSG); } // bisher ohne E-Mail freigeschaltet: einmal nachtragen
       hide();
       if (l.test) return migrate(l);
       // Testcodes täglich abgleichen, sonst alle 3 Tage
@@ -236,6 +242,7 @@
       const t = l && l.test ? testEntry(await testHash(l.code)) : null;
       // Code ist inzwischen ein 14-Tage-Testcode: einmal neu eingeben, dann läuft die Zeit
       if (t && t.days && !l.exp) { lastCode = l.code; put(null); return show('Neu: Tonttu gibt es jetzt als 14-Tage-Test und als Vollversion. Gib deinen Code bitte noch einmal ein.'); }
+      if (l && (!l.test || t) && !l.email) { lastCode = l.code; return show(MAILMSG); }
       if (l && (!l.test || t)) { hide(); return note(); }
       if (l) put(null);
       return show(l && l.test ? 'Dieser Testcode gilt nicht mehr.' : '');
