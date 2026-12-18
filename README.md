@@ -12,6 +12,6 @@ Begleiter für lange Radrennen und Brevets, als installierbare Web-App: https://
 Alle Daten bleiben auf dem Gerät (IndexedDB/localStorage), auch der intervals.icu-Schlüssel. Kein Server, kein Konto.
 
 Aufbau: `index.html`, `css/app.css`, `js/core.js` (Rechenlogik, auch in Node testbar), `js/app.js` (Oberfläche), `js/share.js` (Teilen-Bild und -Dialog), `sw.js` (offline; bei Änderungen den Cache-Namen hochzählen), `lib/` Leaflet, `fonts/` Barlow.
-Dienste: OpenStreetMap Nominatim (Ortssuche), Overpass (Verpflegungsorte), Esri World Street Map (Karte), Open-Meteo (Temperatur, Wind), intervals.icu.
+Dienste: OpenStreetMap Nominatim (Ortssuche), Overpass (Verpflegungsorte; mit Dienst-Server stattdessen eigene, wöchentlich gebaute Orte-Kacheln für Europa, siehe `tools/poi/` und `proxy/README.md`), Esri World Street Map (Karte), Open-Meteo (Temperatur, Wind), intervals.icu.
 
 Dienst-Server (optional, Ordner `proxy/`): ein Cloudflare Worker, der die API-Schlüssel hält. Mit ihm kommen Verpflegungsorte und Ortssuche von Geoapify, die Karte von Google mit Öffnungszeiten von Google beim Antippen eines Orts und, sobald WeatherKit-Schlüssel hinterlegt sind, Wind und Temperatur von Apple WeatherKit. Die Adresse steht in `js/config.js` oder zum Testen in ⚙ › Dienste. Ohne Adresse nutzt die App die freien Dienste wie oben. Einrichtung: `proxy/README.md`.

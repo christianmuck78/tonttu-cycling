@@ -8,9 +8,13 @@
 //   GOOGLE_MAPS_BROWSER_KEY            Google-Karte in der App (Maps JavaScript API, im Google-Konto auf die App-Adresse beschränkt)
 //   GOOGLE_PLACES_KEY                  Öffnungszeiten von Google beim Antippen eines Orts (Places API New, nur für diesen Worker)
 //   ALLOWED_ORIGINS                    erlaubte Herkunft, durch Komma getrennt (Variable in wrangler.toml)
+//   POI                                R2-Bucket mit den eigenen Orte-Kacheln (Bindung in wrangler.toml, gefüllt von .github/workflows/poi-tiles.yml)
+//   POI_PREFIX                         Ordner im Bucket, Standard „poi“ (zum Testen „poi-test“)
 //
 // Wege:
-//   GET  /v1/ping                       -> { ok, weather, places, map, hours, mapsKey }
+//   GET  /v1/ping                       -> { ok, weather, places, map, hours, poi, mapsKey }
+//   GET  /v1/poi/index.json             -> { v, built, tile, regions: [{ id, name, keys, bytes }], size: { Kachel: Bytes } }
+//   GET  /v1/poi/t/<Kachel>.json?b=..   -> [[id, lat, lon, Kategorie, Name, Öffnungszeiten, Adresse], …]
 //   GET  /v1/wind?lat=a,b&lon=c,d&start=unix&end=unix -> [{ hourly: { time, wind_speed_10m, wind_direction_10m, wind_gusts_10m } }, …]
 //   GET  /v1/temp?latitude=..&longitude=..             -> { current: { temperature_2m } }
 //   POST /v1/places { boxes: [[s,w,n,e], …] }          -> { elements: [{ type, id, lat, lon, tags }, …] }
@@ -43,12 +47,13 @@ export default {
     if (!okOrigin) return json({ error: 'origin not allowed' }, 403);
     const url = new URL(req.url), path = url.pathname.replace(/\/+$/, '');
     try {
-      if (path === '/v1/ping') return json({ ok: true, weather: hasWK(env), places: !!env.GEOAPIFY_KEY, map: !!env.GOOGLE_MAPS_BROWSER_KEY, hours: !!env.GOOGLE_PLACES_KEY, mapsKey: env.GOOGLE_MAPS_BROWSER_KEY || '' });
+      if (path === '/v1/ping') return json({ ok: true, weather: hasWK(env), places: !!env.GEOAPIFY_KEY, map: !!env.GOOGLE_MAPS_BROWSER_KEY, hours: !!env.GOOGLE_PLACES_KEY, poi: !!env.POI, mapsKey: env.GOOGLE_MAPS_BROWSER_KEY || '' });
       if (path === '/v1/hours') return json(await hours(url, env));
       if (path === '/v1/wind') return json(await wind(url, env, ctx), 200, { 'Cache-Control': 'private, max-age=600' });
       if (path === '/v1/temp') return json(await temp(url, env), 200, { 'Cache-Control': 'private, max-age=600' });
       if (path === '/v1/places' && req.method === 'POST') return json(await places(await req.json(), env));
       if (path === '/v1/geocode') return json(await geocode(url, env));
+      if (path.startsWith('/v1/poi/') && req.method === 'GET') return await poi(req, url, path, env, ctx, cors);
       return json({ error: 'not found' }, 404);
     } catch (e) {
       return json({ error: e.message || String(e) }, e.status || 502);
@@ -112,6 +117,25 @@ async function temp(url, env) {
   if (isNaN(lat) || isNaN(lon)) throw bad('latitude/longitude');
   const j = await wk(env, lat, lon, 'dataSets=currentWeather');
   return { current: { temperature_2m: j && j.currentWeather ? j.currentWeather.temperature : null } };
+}
+
+// ---------- Eigene Orte-Kacheln (R2) ----------
+// Kacheln ändern sich nur mit einem neuen Bau; die App hängt dessen Datum als ?b= an, also lange zwischenspeichern.
+export const POI_PATH = /^\/v1\/poi\/(index\.json|t\/-?\d{1,3}_-?\d{1,3}\.json)$/;
+async function poi(req, url, path, env, ctx, cors) {
+  if (!env.POI) throw bad('poi not configured', 501);
+  const m = path.match(POI_PATH); if (!m) throw bad('not found', 404);
+  const isIndex = m[1] === 'index.json', cc = isIndex ? 'public, max-age=900' : url.searchParams.get('b') ? 'public, max-age=2592000, immutable' : 'public, max-age=86400';
+  const cache = typeof caches !== 'undefined' && caches.default, key = new Request(url.toString(), { method: 'GET' });
+  let r = cache ? await cache.match(key) : null;
+  if (!r) {
+    const obj = await env.POI.get(`${env.POI_PREFIX || 'poi'}/${m[1]}`);
+    // Kachel ohne Datei = keine Orte dort (die App weiß aus dem Index, welche Kacheln abgedeckt sind)
+    r = new Response(obj ? obj.body : '[]', { status: obj || !isIndex ? 200 : 404, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cc } });
+    if (cache && r.status === 200) ctx.waitUntil(cache.put(key, r.clone()));
+  }
+  const h = new Headers(r.headers); for (const [k, v] of Object.entries(cors)) h.set(k, v);
+  return new Response(r.body, { status: r.status, headers: h });
 }
 
 // ---------- Geoapify ----------

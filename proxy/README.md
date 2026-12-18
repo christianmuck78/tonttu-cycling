@@ -2,6 +2,7 @@
 
 Ein kleiner Cloudflare Worker. Er hält die API-Schlüssel aus dem Repo und vom Handy fern und liefert der App:
 - Orte entlang der Strecke und die Ortssuche über **Geoapify** (Daten aus OpenStreetMap),
+- die **eigenen Orte-Kacheln** (Verpflegungsorte in Europa, vorab aus OpenStreetMap gebaut) aus einem R2-Bucket,
 - den Schlüssel für die **Google-Karte** und **Öffnungszeiten von Google**, wenn man einen Ort auf der Karte antippt,
 - später das Wetter über **Apple WeatherKit**.
 
@@ -73,3 +74,28 @@ Die App zeigt dann unter der Windantwort den Hinweis „ Weather“ mit Link zu 
 | `GET /v1/hours?q=Name&lat=…&lon=…` | Öffnungszeiten von Google für einen Ort (±200 m), nichts wird gespeichert |
 
 Test: `node --test proxy/worker.test.mjs`
+
+## Eigene Orte-Kacheln (Verpflegungsorte in Sekunden statt Minuten)
+
+Statt Overpass live abzufragen, baut ein GitHub-Job einmal pro Woche aus den OpenStreetMap-Extrakten von Geofabrik
+alle Verpflegungsorte Europas und legt sie als Kacheln (0,25° × 0,25°) in einen Cloudflare-R2-Bucket. Der Worker liefert sie
+unter `/v1/poi/` aus; die App lädt nur die Kacheln entlang der Strecke, parallel. Ganze Regionen lassen sich in der App unter
+⚙ › Aktive Strecke › Verpflegungsorte › Offline-Pakete aufs Handy laden. Außerhalb Europas nimmt die App weiter Geoapify bzw. Overpass.
+
+Kosten: R2 ist bis 10 GB Speicher, 1 Mio. Schreib- und 10 Mio. Lesezugriffe im Monat frei, ausgehender Verkehr kostet nichts.
+Die Kacheln für Europa sind einige hundert MB groß. Lizenz: ODbL, Hinweis „© OpenStreetMap-Mitwirkende“ steht in der App.
+
+1. **R2-Bucket:** Cloudflare-Dashboard › R2 › Bucket erstellen, Name `tonttu-poi`.
+2. **Schlüssel für GitHub:** R2 › API-Token verwalten › API-Token erstellen, Berechtigung „Objekt lesen und schreiben“,
+   nur für den Bucket `tonttu-poi`. Access-Key-ID, Secret-Access-Key und die Konto-ID notieren.
+3. **GitHub:** im Repo unter Settings › Secrets and variables › Actions
+   - Secrets: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`
+   - Variable: `R2_BUCKET` = `tonttu-poi`
+4. **Erster Bau:** Actions › „Orte-Kacheln bauen“ › Run workflow. Mit einer Region im Feld (z. B. `bayern`) landet ein Test unter
+   `poi-test/`; leer baut ganz Europa nach `poi/` (dauert etwa 1 bis 3 Stunden). Danach läuft er jeden Dienstag von selbst.
+5. **Worker:** Einstellungen › Bindungen › Bindung hinzufügen › R2-Bucket, Variablenname `POI`, Bucket `tonttu-poi`.
+   Den neuen `worker.js` einfügen und bereitstellen (oder `npx wrangler deploy`, die Bindung steht in `wrangler.toml`).
+   Zum Testen mit dem Teil-Lauf: Text-Variable `POI_PREFIX` = `poi-test`, später wieder löschen.
+6. In der App ⚙ › Dienste „Übernehmen und prüfen“: dort steht dann „Eigene Orte-Kacheln: ja“.
+
+Bauen lässt es sich auch lokal (Linux oder Mac mit `osmium-tool` und Node 22): `POI_ONLY=bayern tools/poi/build.sh`, Ergebnis in `out/`.

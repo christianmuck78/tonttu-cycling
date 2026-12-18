@@ -7,3 +7,8 @@ compatibility_date = "2026-12-01"
 [vars]
 # Herkunft der App: GitHub Pages, später die Store-Apps (Capacitor) und lokales Testen
 ALLOWED_ORIGINS = "https://christianmuck78.github.io,capacitor://localhost,https://localhost,http://localhost:8080"
+
+# Eigene Orte-Kacheln (siehe README, „Eigene Orte-Kacheln“). Bucket vorher im Cloudflare-Dashboard unter R2 anlegen.
+[[r2_buckets]]
+binding = "POI"
+bucket_name = "tonttu-poi"

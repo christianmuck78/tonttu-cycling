@@ -735,6 +735,26 @@ function osmAddr(t) {
   const town = [t['addr:postcode'] || '', t['addr:city'] || (t['addr:street'] ? t['addr:place'] || '' : '')].join(' ').trim();
   return [st, town].filter(Boolean).join(', ');
 }
+// OSM-Element in Overpass-Form ({type, id, lat, lon | center, tags}) -> Ort [id, lat, lon, cat, name, oh, addr] oder null.
+// Dieselbe Umwandlung für Overpass, Geoapify und die eigenen Orte-Kacheln (tools/poi).
+function osmEl(e) {
+  const t = e.tags || {}, c = osmCat(t); if (c < 0) return null;
+  const la = e.lat ?? (e.center && e.center.lat), lo = e.lon ?? (e.center && e.center.lon); if (la == null || lo == null) return null;
+  const nm = t.name || t.brand || t.operator || '', refill = c === 0 && (t['drinking_water:refill'] === 'yes' || t.refill === 'yes') && !/^(drinking_water|water_point)$/.test(t.amenity || ''),
+    wc = c === 0 && t.amenity === 'toilets';
+  return [String(e.type)[0] + e.id, +(+la).toFixed(5), +(+lo).toFixed(5), c, refill ? `Refill${nm ? ': ' + nm : ''}` : wc ? `Toilette mit Trinkwasser${nm ? ': ' + nm : ''}` : nm,
+    c === 0 && t.seasonal ? 'saisonal: ' + t.seasonal : (t.opening_hours || ''), osmAddr(t)];
+}
+// Orte-Kacheln: Raster von 0,25° (etwa 28 × 18 km in Mitteleuropa), Schlüssel „Zeile_Spalte“ aus floor(Grad × 4)
+const TILE = 0.25;
+const tileKey = (lat, lon) => `${Math.floor(lat / TILE)}_${Math.floor(lon / TILE)}`;
+// alle Kacheln, die ein Rechteck [Süd, West, Nord, Ost] berühren
+function rectTiles([s, w, n, e]) {
+  const out = [];
+  for (let y = Math.floor(s / TILE); y <= Math.floor(n / TILE); y++) for (let x = Math.floor(w / TILE); x <= Math.floor(e / TILE); x++) out.push(`${y}_${x}`);
+  return out;
+}
+const inRect = (el, [s, w, n, e]) => el[1] >= s && el[1] <= n && el[2] >= w && el[2] <= e;
 // Orte (Elemente [id, lat, lon, cat, name, oh, addr]) -> Einträge je Vorbeifahrt mit km und Abstand
 function placePOIs(R, els, max = 300) {
   const T = R.T, N = R.N, out = [];
@@ -762,5 +782,5 @@ function placePOIs(R, els, max = 300) {
 }
 
 const CORE = { MIN, H, STEP, K_HM, haversine, parseGPX, buildTrack, findClimbs, Route, sunTimes, setTZ, fmtT, fmtClock, fmtDate, zonedToMs, msToZoned, dur, hhmm, kmf, kmi, hmf, kc, answer, speakable, parseCommand, windPlan, windAnswer, windAt, windHeads, motivation, windPower, windSpeed, bearing, compass,
-  PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, osmAddr, kvmEls, KVM_SRC, placePOIs, norm, get TZ() { return TZ; } };
+  PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, osmAddr, osmEl, TILE, tileKey, rectTiles, inRect, kvmEls, KVM_SRC, placePOIs, norm, get TZ() { return TZ; } };
 if (typeof module !== 'undefined') module.exports = CORE; else window.CORE = CORE;

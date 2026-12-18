@@ -11,7 +11,7 @@ const ok = j => new Response(JSON.stringify(j), { status: 200 });
 
 test('ping zeigt, was eingerichtet ist', async () => {
   const r = await call('/v1/ping', ENV); assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { ok: true, weather: false, places: true, map: false, hours: false, mapsKey: '' });
+  assert.deepEqual(await r.json(), { ok: true, weather: false, places: true, map: false, hours: false, poi: false, mapsKey: '' });
   assert.equal(r.headers.get('Access-Control-Allow-Origin'), ORIGIN);
 });
 
@@ -103,4 +103,21 @@ test('ping meldet Google-Karte und Schlüssel', async () => {
   const r = await call('/v1/ping', { ...ENV, GOOGLE_MAPS_BROWSER_KEY: 'browser', GOOGLE_PLACES_KEY: 'srv' });
   const j = await r.json(); assert.equal(j.map, true); assert.equal(j.hours, true); assert.equal(j.mapsKey, 'browser');
   assert.ok(!JSON.stringify(j).includes('srv'));
+});
+
+test('Orte-Kacheln aus R2', async () => {
+  const files = { 'poi/index.json': '{"v":1}', 'poi/t/192_46.json': '[["n1",48.1,11.5,0,"","",""]]' }, asked = [];
+  const env = { ...ENV, POI: { get: async k => { asked.push(k); return files[k] ? { body: files[k] } : null; } } };
+  const ctx = { waitUntil() {} }, get = p => worker.fetch(new Request('https://proxy.test' + p, { headers: { Origin: ORIGIN } }), env, ctx);
+  assert.equal((await (await get('/v1/ping')).json()).poi, true);
+  let r = await get('/v1/poi/t/192_46.json?b=2026'); assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), [['n1', 48.1, 11.5, 0, '', '', '']]);
+  assert.match(r.headers.get('Cache-Control'), /immutable/); assert.equal(r.headers.get('Access-Control-Allow-Origin'), ORIGIN);
+  r = await get('/v1/poi/t/-3_-12.json'); assert.equal(r.status, 200); assert.deepEqual(await r.json(), []);
+  r = await get('/v1/poi/index.json'); assert.deepEqual(await r.json(), { v: 1 });
+  assert.equal((await get('/v1/poi/../secret')).status, 404);
+  assert.equal((await get('/v1/poi/t/abc.json')).status, 404);
+  assert.ok(asked.every(k => k.startsWith('poi/')));
+  delete files['poi/index.json']; assert.equal((await get('/v1/poi/index.json')).status, 404);
+  assert.equal((await call('/v1/poi/index.json', ENV)).status, 501);
 });
