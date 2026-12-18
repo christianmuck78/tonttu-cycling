@@ -199,3 +199,12 @@ test('MET: Worker fragt mit User-Agent und gerundeten Koordinaten, ohne Schlüss
     assert.equal(m.ua, 'tonttu-cycling/1.0 info@example.org');
   } finally { m.done(); }
 });
+
+import { originOk } from './worker.js';
+test('eigene Adressen sind immer erlaubt, fremde nicht', () => {
+  const list = ['https://christianmuck78.github.io'];
+  for (const o of ['https://tonttu.cc', 'https://www.tonttu.cc', 'https://tonttu.pages.dev', 'https://beta.tonttu.pages.dev', 'https://tonttu-4x2.pages.dev', 'https://christianmuck78.github.io', ''])
+    assert.equal(originOk(o, list), true, o);
+  for (const o of ['https://evil.com', 'http://tonttu.cc', 'https://tonttu.cc.evil.com', 'https://nottonttu.pages.dev', 'https://tonttu.pages.dev.evil.com'])
+    assert.equal(originOk(o, list), false, o);
+});

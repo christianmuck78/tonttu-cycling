@@ -45,11 +45,16 @@ export const CAT_TAGS = {
 };
 export const GEO_CATS = Object.keys(CAT_TAGS).join(',');
 
+// Eigene Adressen der App sind immer erlaubt, auch wenn ALLOWED_ORIGINS im Dashboard sie (noch) nicht nennt:
+// tonttu.cc (mit www) und Cloudflare Pages (tonttu.pages.dev, Testkanal beta.tonttu.pages.dev, auch mit Namenszusatz).
+export const OWN_ORIGIN = /^https:\/\/((www\.)?tonttu\.cc|([a-z0-9-]+\.)?tonttu(-[a-z0-9]+)?\.pages\.dev)$/;
+export const originOk = (origin, allowed) => !origin || !allowed.length || allowed.includes(origin) || OWN_ORIGIN.test(origin);
+
 export default {
   async fetch(req, env, ctx) {
     const origin = req.headers.get('Origin') || '';
     const allowed = String(env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
-    const okOrigin = !origin || !allowed.length || allowed.includes(origin);
+    const okOrigin = originOk(origin, allowed);
     const cors = { 'Access-Control-Allow-Origin': okOrigin && origin ? origin : allowed[0] || '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Max-Age': '86400', Vary: 'Origin' };
     const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors, ...extra } });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
