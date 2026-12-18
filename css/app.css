@@ -205,3 +205,5 @@ nav.tabs button.gear{flex:0 0 48px;font-size:20px}
 input[type=email]{min-height:48px;border:2px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);font-size:16px;width:100%}
 input[type=email]:focus{border-color:var(--red);outline:0}
 #licInst[hidden]+#licCode h3{display:none}
+#licNote{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:90;display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 10px 10px 14px;font-weight:600;max-width:480px;margin:0 auto}
+#licNote button{min-height:40px;min-width:40px;background:transparent;color:inherit;border:0;font-size:22px}

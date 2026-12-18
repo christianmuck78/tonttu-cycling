@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>Tonttu – Freischaltcodes verwalten</title>
-<link rel="stylesheet" href="css/app.css?v=19">
+<link rel="stylesheet" href="css/app.css?v=20">
 <style>
  body{padding:24px 0 48px}
  h1{font-size:30px;margin-bottom:8px}
@@ -19,6 +19,7 @@
  .st.off{background:color-mix(in srgb,var(--red) 18%,transparent)}
  .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
  .new{font-family:ui-monospace,Menlo,monospace;white-space:pre-wrap;background:var(--bg);border-radius:10px;padding:10px;margin-top:10px}
+ .hint.late{color:var(--red)}
  @media (max-width:560px){.hideS{display:none}}
 </style>
 </head>
@@ -41,12 +42,24 @@
     <div><label for="n">Anzahl</label><input id="n" type="number" min="1" max="100" value="1"></div>
     <div><label for="note">Notiz (z. B. Name oder Bestellung)</label><input id="note" type="text" maxlength="120"></div>
    </div>
+   <div style="margin-top:8px"><label for="days">Art</label><select id="days"><option value="14" selected>Testcode, 14 Tage ab Freischaltung</option><option value="0">Vollversion, unbegrenzt</option></select></div>
    <div class="row"><button type="submit" class="main">Erzeugen</button><button type="button" id="copyNew" hidden>Kopieren</button></div>
    <div class="new" id="newOut" hidden></div>
   </form>
 
+  <details class="box" id="imp">
+   <summary>Vorhandene Codes übernehmen (z. B. die Testcodes)</summary>
+   <label for="impList" style="display:block;margin-top:8px">Codes, einer pro Zeile (Nummern und Text daneben werden ignoriert)</label>
+   <textarea id="impList" rows="6" spellcheck="false" autocapitalize="characters"></textarea>
+   <label for="impNote" style="display:block;margin-top:8px">Notiz</label><input id="impNote" type="text" maxlength="120" value="Testphase">
+   <div style="margin-top:8px"><label for="impDays">Art</label><select id="impDays"><option value="14" selected>Testcode, 14 Tage ab Freischaltung</option><option value="0">Vollversion, unbegrenzt</option></select></div>
+   <div class="row"><button type="button" class="main" id="impGo">Übernehmen</button></div>
+   <p class="hint" id="impOut"></p>
+  </details>
+
   <h2 class="sec">Alle Codes</h2>
-  <input id="q" type="text" placeholder="Suchen nach Code oder Notiz">
+  <div class="two"><div><input id="q" type="text" placeholder="Suchen nach Code oder Notiz" aria-label="Suchen"></div>
+   <div><select id="kind" aria-label="Art"><option value="">Alle Codes</option><option value="t">Nur Testcodes</option><option value="v">Nur Vollversionen</option></select></div></div>
   <p class="hint" id="sum"></p>
   <div class="row"><button type="button" id="csv">Liste kopieren (Code, Stand, E-Mail, Notiz)</button></div>
   <div style="overflow-x:auto"><table><thead><tr><th>Code</th><th>Stand</th><th>E-Mail</th><th class="hideS">Notiz</th><th class="hideS">Erstellt</th><th></th></tr></thead><tbody id="list"></tbody></table></div>
@@ -65,6 +78,9 @@
   const fmtD = t => t ? new Date(t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '–';
   const esc = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const ST = { new: 'frei', bound: 'auf Gerät', off: 'gesperrt' };
+  // Testcodes: Laufzeit ab der ersten Freischaltung
+  const over = c => c.exp && Date.now() > c.exp;
+  const art = c => !c.days ? 'Vollversion' : c.exp ? (over(c) ? 'Test abgelaufen ' + fmtD(c.exp) : 'Test bis ' + fmtD(c.exp)) : `Test, ${c.days} Tage`;
   async function api(path, body) {
     const r = await fetch(base() + path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + S.getItem('tonttu-admin-tok'), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
     const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j;
@@ -72,10 +88,11 @@
   let all = [];
   function render() {
     const q = $('q').value.trim().toUpperCase().replace(/-/g, '');
-    const rows = all.filter(c => !q || c.code.replace(/-/g, '').includes(q) || (String(c.note || '') + ' ' + String(c.email || '')).toUpperCase().includes(q));
+    const k = $('kind').value;
+    const rows = all.filter(c => (!k || (k === 't') === !!c.days)).filter(c => !q || c.code.replace(/-/g, '').includes(q) || (String(c.note || '') + ' ' + String(c.email || '')).toUpperCase().includes(q));
     const n = s => all.filter(c => c.s === s).length;
-    $('sum').textContent = `${all.length} Codes: ${n('bound')} auf einem Gerät, ${n('new')} frei, ${n('off')} gesperrt.`;
-    $('list').innerHTML = rows.map(c => `<tr><td class="code">${c.code}</td><td><span class="st ${c.s}">${ST[c.s] || c.s}</span>${c.moves ? ` <span class="hint">${c.moves}× gewechselt</span>` : ''}</td><td>${esc(c.email)}</td><td class="hideS">${esc(c.note)}</td><td class="hideS">${fmtD(c.made)}</td>
+    $('sum').textContent = `${all.length} Codes: ${n('bound')} auf einem Gerät, ${n('new')} frei, ${n('off')} gesperrt. ${all.filter(c => c.days).length} davon Testcodes, ${all.filter(over).length} abgelaufen.`;
+    $('list').innerHTML = rows.map(c => `<tr><td class="code">${c.code}</td><td><span class="st ${c.s}">${ST[c.s] || c.s}</span>${c.moves ? ` <span class="hint">${c.moves}× gewechselt</span>` : ''}<br><span class="hint${over(c) ? ' late' : ''}">${art(c)}</span></td><td>${esc(c.email)}</td><td class="hideS">${esc(c.note)}</td><td class="hideS">${fmtD(c.made)}</td>
       <td style="white-space:nowrap">${c.s === 'bound' ? `<button type="button" data-a="release" data-c="${c.code}">Freigeben</button> ` : ''}${c.s !== 'off' ? `<button type="button" data-a="revoke" data-c="${c.code}">Sperren</button>` : `<button type="button" data-a="release" data-c="${c.code}">Entsperren</button>`}</td></tr>`).join('');
   }
   async function load() { $('mErr').textContent = ''; all = (await api('/v1/admin/codes')).codes; render(); }
@@ -83,15 +100,21 @@
     if ($('tok').value) S.setItem('tonttu-admin-tok', $('tok').value); S.setItem('tonttu-admin-url', base());
     try { await load(); $('login').hidden = true; $('main').hidden = false; } catch (x) { $('lErr').textContent = 'Anmelden nicht möglich: ' + x.message; } });
   $('mk').addEventListener('submit', async e => { e.preventDefault();
-    try { const j = await api('/v1/admin/codes', { n: +$('n').value || 1, note: $('note').value });
+    try { const j = await api('/v1/admin/codes', { n: +$('n').value || 1, note: $('note').value, days: +$('days').value });
       $('newOut').hidden = false; $('newOut').textContent = j.codes.join('\n'); $('copyNew').hidden = false; await load(); }
     catch (x) { $('mErr').textContent = x.message; } });
   $('copyNew').addEventListener('click', () => navigator.clipboard.writeText($('newOut').textContent).then(() => { $('copyNew').textContent = 'Kopiert'; setTimeout(() => { $('copyNew').textContent = 'Kopieren'; }, 1500); }));
   $('list').addEventListener('click', async e => { const b = e.target.closest('[data-a]'); if (!b) return;
     if (b.dataset.a === 'revoke' && !confirm(`Code ${b.dataset.c} sperren?`)) return;
     try { await api('/v1/admin/' + b.dataset.a, { code: b.dataset.c }); await load(); } catch (x) { $('mErr').textContent = x.message; } });
-  $('q').addEventListener('input', render);
-  $('csv').addEventListener('click', () => { const t = ['Code;Stand;E-Mail;Notiz;Erstellt'].concat(all.map(c => [c.code, ST[c.s] || c.s, c.email || '', String(c.note || '').replace(/;/g, ','), fmtD(c.made)].join(';'))).join('\n');
+  $('q').addEventListener('input', render); $('kind').addEventListener('change', render);
+  $('impGo').addEventListener('click', async () => {
+    const codes = [...new Set(($('impList').value.toUpperCase().match(/[A-Z0-9]{4}-?[A-Z0-9]{4}-?[A-Z0-9]{4}/g) || []))];
+    if (!codes.length) { $('impOut').textContent = 'Keine Codes gefunden.'; return; }
+    try { const j = await api('/v1/admin/import', { codes, note: $('impNote').value, days: +$('impDays').value });
+      $('impOut').textContent = `${j.added.length} übernommen${j.skipped.length ? `, ${j.skipped.length} übersprungen (schon vorhanden oder ungültig)` : ''}.`; await load(); }
+    catch (x) { $('impOut').textContent = x.message; } });
+  $('csv').addEventListener('click', () => { const t = ['Code;Stand;Art;E-Mail;Notiz;Erstellt'].concat(all.map(c => [c.code, ST[c.s] || c.s, art(c), c.email || '', String(c.note || '').replace(/;/g, ','), fmtD(c.made)].join(';'))).join('\n');
     navigator.clipboard.writeText(t).then(() => { $('csv').textContent = 'Kopiert'; setTimeout(() => { $('csv').textContent = 'Liste kopieren (Code, Stand, E-Mail, Notiz)'; }, 1500); }); });
   if (S.getItem('tonttu-admin-tok') && base()) load().then(() => { $('login').hidden = true; $('main').hidden = false; }).catch(() => {});
 })();
