@@ -469,7 +469,7 @@ async function ovpFetch(blocks) {
   // Mit Dienst-Server: Geoapify Places, Antwort in derselben Form wie Overpass ({type, id, lat, lon, tags})
   if (PLP()) { const ac = new AbortController(), to = setTimeout(() => ac.abort(), 120000);
     try { return (await px('/v1/places', { method: 'POST', body: JSON.stringify({ boxes: blocks.map(vpRect) }), headers: { 'Content-Type': 'application/json' }, signal: ac.signal })).elements; } finally { clearTimeout(to); } }
-  const st = blocks.map(vpBox).map(b => `nwr${b}[amenity~"^(drinking_water|water_point|fast_food|restaurant|pub|biergarten|food_court|fuel|cafe|grave_yard)$"];nwr${b}[shop~"^(bakery|pastry|butcher|supermarket|convenience|general)$"];node${b}[man_made=water_tap];node${b}[natural=spring][drinking_water=yes];nwr${b}[amenity~"^(fountain|toilets)$"][drinking_water=yes];node${b}[man_made=water_well][drinking_water=yes];nwr${b}["drinking_water:refill"=yes];way${b}[landuse=cemetery];`);
+  const st = blocks.map(vpBox).map(b => `nwr${b}[amenity~"^(drinking_water|water_point|fast_food|restaurant|pub|biergarten|food_court|fuel|cafe|grave_yard)$"];nwr${b}[shop~"^(bakery|pastry|butcher|supermarket|convenience|general)$"];node${b}[man_made=water_tap];node${b}[natural=spring][drinking_water=yes];nwr${b}[amenity~"^(fountain|toilets)$"][drinking_water=yes];node${b}[man_made=water_well][drinking_water=yes];nwr${b}["drinking_water:refill"=yes];way${b}[landuse=cemetery];`).concat(blocks.map(b => { const [s, w, n, e] = vpRect(b); return `node(${[s - 0.03, w - 0.045, n + 0.03, e + 0.045].map(x => +x.toFixed(5)).join(',')})[place~"^(city|town|village|hamlet)$"][name];`; }));
   const q = `[out:json][timeout:90];(${st.join('')});out center tags;`;
   let last;
   for (let k = 0; k < OVP.length; k++) {
@@ -525,11 +525,13 @@ async function vpDownload(want) {
     if (!navigator.onLine) { dl.err = 'Kein Netz. Das Laden geht weiter, sobald du wieder Empfang hast und die App offen ist.'; break; }
     try {
       const res = await ovpFetch(blocks); fails = 0; dl.err = '';
+      // Ortsnamen (nur Overpass) für Läden ohne Adresse, damit der Google-Maps-Link den Laden im richtigen Ort sucht
+      const places = res.map(e => C.osmPlace(e.tags, e.lat, e.lon)).filter(Boolean);
       res.forEach(e => { const t = e.tags || {}, c = C.osmCat(t); if (c < 0) return; const la = e.lat ?? (e.center && e.center.lat), lo = e.lon ?? (e.center && e.center.lon); if (la == null) return;
         const nm = t.name || t.brand || t.operator || '', refill = c === 0 && (t['drinking_water:refill'] === 'yes' || t.refill === 'yes') && !/^(drinking_water|water_point)$/.test(t.amenity || ''),
           wc = c === 0 && t.amenity === 'toilets';
         els.set(e.type[0] + e.id, [e.type[0] + e.id, +la.toFixed(5), +lo.toFixed(5), c, refill ? `Refill${nm ? ': ' + nm : ''}` : wc ? `Toilette mit Trinkwasser${nm ? ': ' + nm : ''}` : nm,
-          c === 0 && t.seasonal ? 'saisonal: ' + t.seasonal : (t.opening_hours || ''), C.osmAddr(t)]); });
+          c === 0 && t.seasonal ? 'saisonal: ' + t.seasonal : (t.opening_hours || ''), C.osmAddr(t, C.nearTown(places, la, lo))]); });
       try { C.kvmEls(await kvmFetch(blocks), [...els.values()]).forEach(x => els.set(x[0], x)); } catch (e) { /* Karte von morgen nicht erreichbar: nur OSM */ }
       blocks.forEach(b => done.add(b));
       rec.pois.done = [...done]; rec.pois.e = [...els.values()]; rec.pois.built = Date.now();
@@ -582,14 +584,16 @@ const vpK0 = () => race().km ?? 0;
 const vpEta = km => !R.timed ? null : vpRacing() ? now() + Math.max(0, R.planT(km) - R.planT(race().km)) : R.planT(km);
 const vpName = p => p.name || VPC[p.c][1];
 // Google-Maps-Ortskarte (Öffnungszeiten, Bewertungen) so genau wie möglich:
-// - mit Namen: Name plus Adresse aus OSM (Straße, PLZ, Ort), ohne Adresse Name plus Koordinaten
-// - ohne Namen (z. B. Wasserstelle): Stecknadel genau auf der Koordinate statt einer Suche nach der Art
+// - mit Namen: Name plus Adresse aus OSM (Straße, PLZ, Ort; fehlt der Ort, der nächste Ortsname).
+//   Google sucht sonst rund um den eigenen GPS-Standort und zeigt bei Ketten (Netto, Coop) die falschen Märkte;
+//   Koordinaten im Suchtext oder im Kartenausschnitt (@lat,lon) beachtet Google dabei nicht.
+// - ohne Namen oder ohne jeden Ortsbezug: Stecknadel genau auf der Koordinate
 // Android: geo-Link, die Maps-App sucht dann rund um den Ort statt um den eigenen Standort.
 const IS_ANDROID = /Android/i.test(navigator.userAgent);
 function vpPlaceUrl(p) {
-  const ll = `${p.lat},${p.lon}`, nm = (p.name || '').replace(/^(Refill|Toilette mit Trinkwasser)(: |$)/, ''), q = nm ? [nm, p.addr].filter(Boolean).join(', ') : '';
+  const ll = `${p.lat},${p.lon}`, nm = (p.name || '').replace(/^(Refill|Toilette mit Trinkwasser)(: |$)/, ''), q = nm && p.addr ? `${nm}, ${p.addr}` : '';
   if (IS_ANDROID) return q ? `geo:${ll}?z=18&q=${encodeURIComponent(q)}` : `geo:${ll}?q=${encodeURIComponent(`${ll}(${vpName(p)})`)}`;
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(!q ? ll : p.addr ? q : `${q} ${ll}`)}`;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q || ll)}`;
 }
 const vpOffTxt = p => p.off < 25 ? 'direkt an der Strecke' : `${Math.round(p.off / 10) * 10} m neben der Strecke`;
 function vpSt(p) {
@@ -1075,7 +1079,7 @@ document.addEventListener('input', e => { if (e.target.closest && e.target.close
 function vpReset() { if (vpMap) { vpMap.remove(); vpMap = null; vpRouteAhead = null; vpMeM = null; vpAcc = null; vpGoogle = false; } }
 function renderAll() { if (!ROUTE) return; render(); if (SET.tab === 'set') renderSettings(); }
 // v2: Orte mit Adresse (für „Ort ansehen“). Ältere Daten bleiben sichtbar und werden im Hintergrund neu geladen.
-const POIS_V = 2;
+const POIS_V = 3; // 3: Ortsname für Läden ohne Adresse
 function maybeDownload() { if (ROUTE && ROUTE.pois && ROUTE.pois.v !== POIS_V) { ROUTE.pois.done = []; ROUTE.pois.v = POIS_V; } if (vpOnline()) return vpNeedSoon(100); if (ROUTE && navigator.onLine && ROUTE.pois && ROUTE.pois.done.length < ROUTE.pois.blocks && !(dl && dl.running)) vpDownload(); }
 (async () => {
   try { ROUTES = await dbAll(); } catch (e) { ROUTES = []; }

@@ -759,11 +759,20 @@ function kvmEls(list, have = []) {
   });
   return out;
 }
-// Adresse aus OSM-Tags: „Straße 12, 12345 Ort“ (so viel, wie da ist)
-function osmAddr(t) {
+// Adresse aus OSM-Tags: „Straße 12, 12345 Ort“ (so viel, wie da ist).
+// Fehlt der Ort, kommt der nächstgelegene Ortsname dazu (near), damit Google den Laden im richtigen Dorf findet.
+function osmAddr(t, near = '') {
   const st = [t['addr:street'] || t['addr:place'] || '', t['addr:housenumber'] || ''].join(' ').trim();
-  const town = [t['addr:postcode'] || '', t['addr:city'] || (t['addr:street'] ? t['addr:place'] || '' : '')].join(' ').trim();
+  const town = [t['addr:postcode'] || '', t['addr:city'] || (t['addr:street'] ? t['addr:place'] || '' : '') || near].join(' ').trim();
   return [st, town].filter(Boolean).join(', ');
+}
+// Ortsnamen aus OSM (place=city/town/village/hamlet) -> [Name, lat, lon, Gewicht]; Weiler zählen dreifach so weit weg
+const PLACE_W = { city: 1, town: 1, village: 1, hamlet: 3 };
+const osmPlace = (t, la, lo) => t && t.name && PLACE_W[t.place] ? [t.name, la, lo, PLACE_W[t.place]] : null;
+function nearTown(places, la, lo, max = 5000) {
+  let best = '', bd = Infinity; const cl = Math.cos(la * RAD);
+  (places || []).forEach(([nm, pa, po, w]) => { const d = Math.hypot(pa - la, (po - lo) * cl) * 111195; if (d <= max && d * w < bd) { bd = d * w; best = nm; } });
+  return best;
 }
 // Orte (Elemente [id, lat, lon, cat, name, oh, addr]) -> Einträge je Vorbeifahrt mit km und Abstand
 function placePOIs(R, els, max = 300) {
@@ -792,5 +801,5 @@ function placePOIs(R, els, max = 300) {
 }
 
 const CORE = { MIN, H, STEP, K_HM, haversine, parseGPX, buildTrack, findClimbs, Route, sunTimes, setTZ, fmtT, fmtClock, fmtDate, zonedToMs, msToZoned, dur, hhmm, kmf, kmi, hmf, kc, answer, speakable, parseCommand, windPlan, windAnswer, windAt, windHeads, motivation, windPower, windSpeed, bearing, compass,
-  PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, osmAddr, kvmEls, KVM_SRC, placePOIs, norm, get TZ() { return TZ; } };
+  PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, osmAddr, osmPlace, nearTown, kvmEls, KVM_SRC, placePOIs, norm, get TZ() { return TZ; } };
 if (typeof module !== 'undefined') module.exports = CORE; else window.CORE = CORE;
