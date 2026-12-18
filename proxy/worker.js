@@ -400,7 +400,7 @@ async function hours(url, env) {
 //   WELCOME                "off" = keine Willkommens-Mail mit Anleitung nach der ersten Freischaltung
 //   GUIDE_URL              Anleitung als PDF für den Anhang (Standard: APP_URL + anleitung/Tonttu-Cycling-Anleitung-DE-EN.pdf)
 //   REPLY_TO               Antwortadresse für die E-Mails (optional, sonst MAIL_FROM)
-//   NOTIFY_TO              Hinweis-Mail an diese Adresse bei jeder neuen Anmeldung mit einem Code (optional)
+//   NOTIFY_TO              Hinweis-Mail bei jeder neuen Anmeldung mit einem Code an diese Adresse (Standard siehe notifyTo, "off" = keine)
 //
 // Wege:
 //   POST /v1/license/activate { code, email, name, pub, ts, sig } -> { ok, code, dev } | { ok:false, reason } (E-Mail und Name landen beim Code)
@@ -663,14 +663,17 @@ Code:   ${rec.code}
 Art:    ${art}${rec.note ? `\nNotiz:  ${rec.note}` : ''}
 Zeit:   ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
+// Standardadresse steht hier, weil die automatische Bereitstellung nur den Code hochlädt (wrangler.toml wird dort nicht genutzt).
+// Im Dashboard NOTIFY_TO setzen, um sie zu ändern, oder auf "off" zum Abschalten.
+const notifyTo = env => env.NOTIFY_TO === undefined ? 'christianmuck@gmail.com' : String(env.NOTIFY_TO).trim();
 async function notifyNew(env, rec, ctx) {
-  if (!mailOk(env.NOTIFY_TO) || !env.RESEND_KEY || !env.MAIL_FROM) return;
+  const to = notifyTo(env); if (!mailOk(to) || !env.RESEND_KEY || !env.MAIL_FROM) return;
   const k = 'n:' + normCode(rec.code);
   const job = (async () => {
     if (await env.LICENSES.get(k)) return;
     await env.LICENSES.put(k, String(Date.now())); // vor dem Versand markieren: lieber ein Hinweis zu wenig als doppelt
     await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: env.MAIL_FROM, to: [String(env.NOTIFY_TO).trim()], ...(mailOk(rec.email) ? { reply_to: rec.email } : {}), subject: `Neue Anmeldung: ${rec.name || rec.email || rec.code}`, text: notifyText(rec) }) });
+      body: JSON.stringify({ from: env.MAIL_FROM, to: [to], ...(mailOk(rec.email) ? { reply_to: rec.email } : {}), subject: `Neue Anmeldung: ${rec.name || rec.email || rec.code}`, text: notifyText(rec) }) });
   })().catch(() => {});
   if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(job); else await job;
 }

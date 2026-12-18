@@ -130,7 +130,7 @@ const stripeReq = (e, ev, secret = WH, t = Math.floor(Date.now() / 1000)) => {
   return worker.fetch(new Request('https://proxy.test/v1/stripe/webhook', { method: 'POST', headers: { 'Stripe-Signature': `t=${t},v1=${sig}`, 'Content-Type': 'application/json' }, body }), e, {}).then(async r => ({ status: r.status, j: await r.json() }));
 };
 function mailMock() { const orig = globalThis.fetch, sent = []; globalThis.fetch = async (u, i) => { if (String(u).startsWith('https://api.resend.com/')) { sent.push(JSON.parse(i.body)); return new Response('{}', { status: 200 }); } return orig(u, i); }; return { sent, done: () => { globalThis.fetch = orig; } }; }
-const envS = () => ({ ...env(), STRIPE_WEBHOOK_SECRET: WH, RESEND_KEY: 're_x', MAIL_FROM: 'Tonttu <codes@example.org>' });
+const envS = () => ({ ...env(), STRIPE_WEBHOOK_SECRET: WH, RESEND_KEY: 're_x', MAIL_FROM: 'Tonttu <codes@example.org>', NOTIFY_TO: '' });
 
 test('Stripe: falsche Signatur wird abgewiesen', async () => {
   const e = envS();
@@ -275,6 +275,8 @@ test('Hinweis an den Betreiber: einmal pro Code bei der ersten Anmeldung', async
     await call(e, '/v1/license/mail', { code: c2, email: 'anna@example.org', name: 'Anna' });
     assert.equal(m.sent.length, 2); assert.equal(m.sent[1].subject, 'Neue Anmeldung: Anna');
     const [c3] = (await call(e, '/v1/admin/codes', { n: 1 }, adm)).j.codes;
-    await (await device()).activate({ ...e, NOTIFY_TO: '' }, c3); assert.equal(m.sent.length, 2, 'ohne NOTIFY_TO kein Hinweis');
+    await (await device()).activate({ ...e, NOTIFY_TO: 'off' }, c3); assert.equal(m.sent.length, 2, 'NOTIFY_TO=off: kein Hinweis');
+    const e2 = { ...e }; delete e2.NOTIFY_TO; const [c4] = (await call(e2, '/v1/admin/codes', { n: 1 }, adm)).j.codes;
+    await (await device()).activate(e2, c4); assert.deepEqual(m.sent[2].to, ['christianmuck@gmail.com'], 'Standardadresse');
   } finally { m.done(); }
 });

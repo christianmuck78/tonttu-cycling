@@ -206,6 +206,8 @@ eine erneute Freischaltung mit derselben Adresse schicken keine zweite Mail.
 
 ### Hinweis bei neuer Anmeldung
 
-Mit `NOTIFY_TO` (Variable in `wrangler.toml`, steht auf christianmuck@gmail.com) schickt der Worker bei jeder neuen Anmeldung
+Der Worker schickt bei jeder neuen Anmeldung
 mit einem Code eine kurze Mail: Name, E-Mail, Code, Art (Test oder Vollversion) und Notiz. Einmal pro Code; eine erneute
-Freischaltung auf demselben Gerät meldet nichts. „Antworten“ geht direkt an die angemeldete Person. Leer lassen schaltet es ab.
+Freischaltung auf demselben Gerät meldet nichts. „Antworten“ geht direkt an die angemeldete Person.
+Empfänger ist christianmuck@gmail.com (Standard im Code, weil die automatische Bereitstellung nur den Code hochlädt).
+Andere Adresse: Text-Variable `NOTIFY_TO` im Cloudflare-Dashboard setzen; `off` schaltet die Hinweise ab.
