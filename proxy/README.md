@@ -117,3 +117,32 @@ Jede Kachel ist eine Anfrage an den Worker; der Gratis-Tarif hat 100.000 am Tag.
 2. Actions › „Grundkarte laden“ › Run workflow (dauert etwa 30 bis 90 Minuten). Danach läuft er monatlich von selbst.
 3. Worker: zweite Bindung › R2-Bucket, Variablenname `MAP`, Bucket `tonttu-poi`; neuen `worker.js` bereitstellen.
 4. In der App ⚙ › Dienste „Übernehmen und prüfen“: „Karte: eigene OpenStreetMap-Karte“.
+
+## Freischaltcodes (Einstiegsseite)
+
+Wer Tonttu ohne Store verkauft, gibt jedem Käufer einen Freischaltcode. Beim ersten Start erzeugt die App im Browser einen
+eigenen Geräteschlüssel (ECDSA, der private Teil ist nicht auslesbar). Der Worker bindet den Code beim Freischalten an diesen
+Schlüssel; derselbe Code funktioniert danach auf keinem anderen Gerät. Alle drei Tage gleicht die App das ab, wenn sie Netz hat.
+Ohne Netz startet eine freigeschaltete App immer.
+
+Die Einstiegsseite zeigt zuerst die Installationsanleitung (iPhone oder Android), dann die Codeeingabe. Auf dem iPhone erst in
+der installierten App freischalten: Safari und das Symbol auf dem Home-Bildschirm haben getrennte Speicher.
+
+Kosten: Cloudflare KV ist im Gratis-Tarif bis 100.000 Lese- und 1.000 Schreibzugriffe am Tag frei. Jede Freischaltung ist ein Schreibzugriff.
+
+1. **KV-Namespace:** Cloudflare-Dashboard › Storage & Databases › KV › Namespace erstellen, Name `tonttu-licenses`.
+2. **Worker:** Einstellungen › Bindungen › Bindung hinzufügen › KV-Namespace, Variablenname `LICENSES`, Namespace `tonttu-licenses`.
+   (Mit Kommandozeile: die drei Zeilen am Ende von `wrangler.toml` einkommentieren und die ID eintragen.)
+3. **Admin-Schlüssel:** Geheimnis `ADMIN_TOKEN` = ein langes zufälliges Passwort (z. B. aus dem Passwort-Manager). Nur du kennst es.
+4. Den neuen `worker.js` einfügen und bereitstellen. Bis hierhin ändert sich für Nutzer nichts.
+5. **Codes anlegen:** `https://christianmuck78.github.io/tonttu-cycling/admin.html` öffnen, Worker-Adresse und Admin-Schlüssel eingeben.
+   Dort Codes erzeugen, ansehen, für einen Gerätewechsel freigeben oder sperren.
+6. **Einschalten:** Text-Variable `LICENSE_REQUIRED` = `1`. Ab dann zeigt die App allen ohne Freischaltung die Einstiegsseite.
+   Zum Ausschalten die Variable löschen oder auf `0` setzen.
+
+Optional in `js/config.js`: `const TONTTU_BUY_URL = 'https://buy.stripe.com/…';` (Knopf „Code kaufen“) und
+`const TONTTU_CONTACT = 'support@…';` (Kontakt für einen Gerätewechsel).
+
+Gerätewechsel: In `admin.html` beim Code „Freigeben“ tippen, der Käufer gibt denselben Code auf dem neuen Gerät ein.
+Das alte Gerät fragt beim nächsten Abgleich wieder nach einem Code. Dasselbe gilt, wenn Safari die Daten der App gelöscht hat.
+Später kann der Stripe-Kauf die Codes automatisch erzeugen und per E-Mail schicken; dafür kommt ein Webhook dazu.

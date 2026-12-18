@@ -184,3 +184,21 @@ nav.tabs button.gear{flex:0 0 48px;font-size:20px}
 .gh{margin-top:6px}
 .ghb{min-height:36px;padding:0 12px;font-weight:600;border-radius:8px;border:2px solid var(--line);background:var(--card);cursor:pointer}
 .pk{display:flex;gap:10px;align-items:flex-start;padding:6px 0}.pk small{display:block;color:var(--soft)}
+/* Einstiegsseite mit Freischaltcode (js/license.js) */
+#lic{position:fixed;inset:0;z-index:100;background:var(--bg);overflow-y:auto;padding-top:max(24px,env(safe-area-inset-top,0px));padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}
+#lic .wrap{max-width:480px}
+#lic h2{font-size:30px;margin:14px 0 10px}
+.licLogo{display:block;border-radius:16px}
+.licLab{display:block;font-weight:600;margin:16px 0 6px}
+#licIn{font-size:22px;letter-spacing:.08em;text-transform:uppercase;font-variant-numeric:tabular-nums}
+#licF .row .main{flex:1}
+.licBuy{display:inline-flex;align-items:center;min-height:48px;padding:0 16px;border-radius:10px;background:var(--card);color:inherit;font-weight:600;text-decoration:none}
+.licSeg{display:flex;gap:4px;background:var(--card);border-radius:12px;padding:4px;margin:12px 0}
+.licSeg button{flex:1;background:transparent;font-weight:600;min-height:44px}
+.licSeg button[aria-pressed=true]{background:var(--bg);box-shadow:0 1px 3px rgb(0 0 0/.15)}
+.licSteps{padding-left:22px;margin:10px 0}
+.licSteps li{margin:8px 0;padding-left:4px}
+.licNote{background:var(--card);border-radius:12px;padding:12px 14px;margin:12px 0}
+.licDone{font-weight:600;color:var(--ok)}
+#licCode{margin-top:8px;border-top:1px solid var(--line);padding-top:4px}
+#licInst[hidden]+#licCode{border-top:0;margin-top:0}

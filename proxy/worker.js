@@ -12,9 +12,11 @@
 //   POI_PREFIX                         Ordner im Bucket, Standard „poi“ (zum Testen „poi-test“)
 //   MAP                                R2-Bucket mit der Grundkarte (map/current.json + PMTiles-Datei, gefüllt von .github/workflows/basemap.yml);
 //                                      darf derselbe Bucket wie POI sein
+//   LICENSES, ADMIN_TOKEN,
+//   LICENSE_REQUIRED                   Freischaltcodes pro Gerät (Abschnitt ganz unten); ohne bleibt die App frei
 //
 // Wege:
-//   GET  /v1/ping                       -> { ok, weather, places, map, hours, poi, mapsKey }
+//   GET  /v1/ping                       -> { ok, weather, places, map, hours, poi, basemap, license, mapsKey }
 //   GET  /v1/poi/index.json             -> { v, built, tile, regions: [{ id, name, keys, bytes }], size: { Kachel: Bytes } }
 //   GET  /v1/poi/t/<Kachel>.json?b=..   -> [[id, lat, lon, Kategorie, Name, Öffnungszeiten, Adresse], …]
 //   GET  /v1/map/info                   -> { file, built, minzoom, maxzoom, bounds }
@@ -24,6 +26,7 @@
 //   POST /v1/places { boxes: [[s,w,n,e], …] }          -> { elements: [{ type, id, lat, lon, tags }, …] }
 //   GET  /v1/geocode?q=..&bbox=w,s,e,n                 -> [{ label, lat, lon }, …]
 //   GET  /v1/hours?q=Name&lat=..&lon=..                -> { found, name, oh, week, status, url, d }
+//   /v1/license/…, /v1/admin/…                         -> Freischaltcodes, siehe Abschnitt ganz unten
 
 const MAX_POINTS = 30, MAX_BOXES = 10;
 
@@ -45,13 +48,14 @@ export default {
     const origin = req.headers.get('Origin') || '';
     const allowed = String(env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
     const okOrigin = !origin || !allowed.length || allowed.includes(origin);
-    const cors = { 'Access-Control-Allow-Origin': okOrigin && origin ? origin : allowed[0] || '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400', Vary: 'Origin' };
+    const cors = { 'Access-Control-Allow-Origin': okOrigin && origin ? origin : allowed[0] || '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Max-Age': '86400', Vary: 'Origin' };
     const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors, ...extra } });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (!okOrigin) return json({ error: 'origin not allowed' }, 403);
     const url = new URL(req.url), path = url.pathname.replace(/\/+$/, '');
     try {
-      if (path === '/v1/ping') return json({ ok: true, weather: hasWK(env), places: !!env.GEOAPIFY_KEY, map: !!env.GOOGLE_MAPS_BROWSER_KEY, hours: !!env.GOOGLE_PLACES_KEY, poi: !!env.POI, basemap: !!env.MAP, mapsKey: env.GOOGLE_MAPS_BROWSER_KEY || '' });
+      if (path === '/v1/ping') return json({ ok: true, weather: hasWK(env), places: !!env.GEOAPIFY_KEY, map: !!env.GOOGLE_MAPS_BROWSER_KEY, hours: !!env.GOOGLE_PLACES_KEY, poi: !!env.POI, basemap: !!env.MAP, license: licenseOn(env), mapsKey: env.GOOGLE_MAPS_BROWSER_KEY || '' });
+      const lic = await license(req, path, env); if (lic) return json(lic, 200, { 'Cache-Control': 'no-store' });
       if (path === '/v1/hours') return json(await hours(url, env));
       if (path === '/v1/wind') return json(await wind(url, env, ctx), 200, { 'Cache-Control': 'private, max-age=600' });
       if (path === '/v1/temp') return json(await temp(url, env), 200, { 'Cache-Control': 'private, max-age=600' });
@@ -329,4 +333,128 @@ async function hours(url, env) {
   const roh = p.regularOpeningHours || p.currentOpeningHours;
   return { found: true, name: p.displayName && p.displayName.text || '', status: p.businessStatus || '', oh: periodsToOH(roh),
     week: (roh && roh.weekdayDescriptions) || [], openNow: p.currentOpeningHours ? !!p.currentOpeningHours.openNow : null, url: p.googleMapsUri || '', d: m };
+}
+
+// ---------- Freischaltcodes, gebunden an einen Geräteschlüssel ----------
+// Die App erzeugt beim ersten Start ein Schlüsselpaar (ECDSA P-256). Der private Teil verlässt das Gerät nie.
+// Beim Freischalten schickt die App Code und öffentlichen Schlüssel, unterschrieben mit dem privaten.
+// Der Worker bindet den Code an diesen Schlüssel; danach gilt er auf keinem anderen Gerät.
+//
+// Einrichtung (siehe proxy/README.md, „Freischaltcodes“):
+//   LICENSES           KV-Namespace (Bindung in wrangler.toml)
+//   ADMIN_TOKEN        Secret für die Verwaltung (admin.html), nur du kennst es
+//   LICENSE_REQUIRED   "1" = App zeigt die Einstiegsseite mit Codeeingabe; sonst bleibt alles frei
+//
+// Wege:
+//   POST /v1/license/activate { code, pub, ts, sig } -> { ok, code, dev } | { ok:false, reason }
+//   POST /v1/license/check    { code, ts, sig }      -> { ok } | { ok:false, reason }
+//   Verwaltung, mit Kopfzeile Authorization: Bearer <ADMIN_TOKEN>:
+//   GET  /v1/admin/codes                    -> { codes: [{ code, s, note, made, bound, moves }] }
+//   POST /v1/admin/codes { n, note }        -> { codes: ["ABCD-EFGH-JKLM", …] }
+//   POST /v1/admin/release { code }         -> Code wieder frei für ein neues Gerät (Gerätewechsel)
+//   POST /v1/admin/revoke { code }          -> Code gesperrt (z. B. nach Erstattung)
+
+const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // ohne 0/O und 1/I, damit niemand sich vertippt
+const MAX_SKEW = 10 * 60 * 1000;
+const enc = s => new TextEncoder().encode(s);
+const unb64u = s => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+
+export const licenseOn = env => !!env.LICENSES && String(env.LICENSE_REQUIRED || '') === '1';
+export const normCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+export const fmtCode = s => normCode(s).replace(/(.{4})(?=.)/g, '$1-');
+export function newCode() {
+  const r = crypto.getRandomValues(new Uint8Array(12));
+  return fmtCode([...r].map(x => ABC[x & 31]).join(''));
+}
+// Text, den die App unterschreibt; derselbe Aufbau auf beiden Seiten
+export const signText = (kind, code, ts) => `tonttu:${kind}:${normCode(code)}:${ts}`;
+
+// Geräte-ID = Prüfsumme des öffentlichen Schlüssels
+export async function devId(jwk) {
+  const raw = new Uint8Array([...unb64u(jwk.x), ...unb64u(jwk.y)]);
+  return b64u(await crypto.subtle.digest('SHA-256', raw)).slice(0, 22);
+}
+function cleanJwk(j) {
+  if (!j || j.kty !== 'EC' || j.crv !== 'P-256' || typeof j.x !== 'string' || typeof j.y !== 'string' || j.d) throw bad('Geräteschlüssel ungültig');
+  return { kty: 'EC', crv: 'P-256', x: j.x, y: j.y };
+}
+async function verify(jwk, text, sig) {
+  try {
+    const k = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    return await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, k, unb64u(sig), enc(text));
+  } catch (e) { return false; }
+}
+const fresh = ts => Number.isFinite(+ts) && Math.abs(Date.now() - +ts) <= MAX_SKEW;
+
+const kvKey = code => 'c:' + normCode(code);
+async function load(env, code) { const v = await env.LICENSES.get(kvKey(code)); return v ? JSON.parse(v) : null; }
+async function store(env, rec) {
+  // Metadaten fürs Auflisten, ohne jeden Eintrag einzeln zu lesen
+  await env.LICENSES.put(kvKey(rec.code), JSON.stringify(rec), { metadata: { s: rec.s, note: rec.note || '', made: rec.made, bound: rec.bound || 0, moves: rec.moves || 0 } });
+}
+
+async function activate(b, env) {
+  const code = normCode(b.code);
+  if (code.length !== 12) return { ok: false, reason: 'unknown' };
+  const pub = cleanJwk(b.pub);
+  if (!fresh(b.ts)) return { ok: false, reason: 'clock' };
+  if (!(await verify(pub, signText('activate', code, b.ts), b.sig))) return { ok: false, reason: 'signature' };
+  const rec = await load(env, code);
+  if (!rec) return { ok: false, reason: 'unknown' };
+  if (rec.s === 'off') return { ok: false, reason: 'revoked' };
+  const dev = await devId(pub);
+  if (rec.s === 'bound') return rec.dev === dev ? { ok: true, code: fmtCode(code), dev } : { ok: false, reason: 'other-device' };
+  Object.assign(rec, { s: 'bound', dev, pub, bound: Date.now() });
+  await store(env, rec);
+  return { ok: true, code: fmtCode(code), dev };
+}
+
+async function check(b, env) {
+  const code = normCode(b.code), rec = code.length === 12 ? await load(env, code) : null;
+  if (!rec) return { ok: false, reason: 'unknown' };
+  if (rec.s === 'off') return { ok: false, reason: 'revoked' };
+  if (rec.s !== 'bound') return { ok: false, reason: 'released' };
+  if (!fresh(b.ts)) return { ok: false, reason: 'clock' };
+  if (!(await verify(rec.pub, signText('check', code, b.ts), b.sig))) return { ok: false, reason: 'other-device' };
+  return { ok: true };
+}
+
+function same(a, b) { // Vergleich in fester Zeit
+  a = enc(String(a)); b = enc(String(b)); let d = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a[i] || 0) ^ (b[i] || 0);
+  return d === 0;
+}
+
+async function admin(req, path, env) {
+  const auth = req.headers.get('Authorization') || '';
+  if (!env.ADMIN_TOKEN || !same(auth, 'Bearer ' + env.ADMIN_TOKEN)) throw bad('Admin-Schlüssel falsch', 401);
+  if (path === '/v1/admin/codes' && req.method === 'GET') {
+    const codes = []; let cursor;
+    do { const r = await env.LICENSES.list({ prefix: 'c:', cursor }); r.keys.forEach(k => codes.push({ code: fmtCode(k.name.slice(2)), ...(k.metadata || {}) })); cursor = r.list_complete ? null : r.cursor; } while (cursor);
+    codes.sort((a, b) => (b.made || 0) - (a.made || 0));
+    return { codes };
+  }
+  const b = await req.json().catch(() => ({}));
+  if (path === '/v1/admin/codes' && req.method === 'POST') {
+    const n = Math.min(100, Math.max(1, parseInt(b.n, 10) || 1)), note = String(b.note || '').slice(0, 120), codes = [];
+    for (let i = 0; i < n; i++) { let code; do code = newCode(); while (await load(env, code)); await store(env, { code, s: 'new', note, made: Date.now(), moves: 0 }); codes.push(code); }
+    return { codes };
+  }
+  const rec = await load(env, b.code);
+  if (!rec) throw bad('Code unbekannt', 404);
+  if (path === '/v1/admin/release' && req.method === 'POST') { Object.assign(rec, { s: 'new', dev: null, pub: null, bound: 0, moves: (rec.moves || 0) + (rec.dev ? 1 : 0) }); await store(env, rec); return { ok: true, code: rec.code, s: rec.s }; }
+  if (path === '/v1/admin/revoke' && req.method === 'POST') { rec.s = 'off'; await store(env, rec); return { ok: true, code: rec.code, s: rec.s }; }
+  throw bad('not found', 404);
+}
+
+// Antwort für /v1/license/* und /v1/admin/*, sonst null
+export async function license(req, path, env) {
+  if (!path.startsWith('/v1/license/') && !path.startsWith('/v1/admin/')) return null;
+  if (!env.LICENSES) throw bad('Freischaltcodes nicht eingerichtet', 501);
+  if (path.startsWith('/v1/admin/')) return admin(req, path, env);
+  if (req.method !== 'POST') throw bad('not found', 404);
+  const b = await req.json().catch(() => { throw bad('JSON erwartet'); });
+  if (path === '/v1/license/activate') return activate(b, env);
+  if (path === '/v1/license/check') return check(b, env);
+  throw bad('not found', 404);
 }

@@ -17,3 +17,9 @@ bucket_name = "tonttu-poi"
 [[r2_buckets]]
 binding = "MAP"
 bucket_name = "tonttu-poi"
+
+# Freischaltcodes (siehe README, „Freischaltcodes“). Erst den KV-Namespace anlegen (Dashboard › Storage › KV oder
+# „npx wrangler kv namespace create LICENSES“), dann die drei Zeilen einkommentieren und die ID eintragen.
+# [[kv_namespaces]]
+# binding = "LICENSES"
+# id = "<ID des Namespace>"

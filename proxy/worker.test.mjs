@@ -12,7 +12,7 @@ const ok = j => new Response(JSON.stringify(j), { status: 200 });
 
 test('ping zeigt, was eingerichtet ist', async () => {
   const r = await call('/v1/ping', ENV); assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { ok: true, weather: false, places: true, map: false, hours: false, poi: false, basemap: false, mapsKey: '' });
+  assert.deepEqual(await r.json(), { ok: true, weather: false, places: true, map: false, hours: false, poi: false, basemap: false, license: false, mapsKey: '' });
   assert.equal(r.headers.get('Access-Control-Allow-Origin'), ORIGIN);
 });
 

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Tonttu – Freischaltcodes verwalten</title>
+<link rel="stylesheet" href="css/app.css?v=18">
+<style>
+ body{padding:24px 0 48px}
+ h1{font-size:30px;margin-bottom:8px}
+ table{width:100%;border-collapse:collapse;margin-top:12px;font-size:15px}
+ th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+ th{color:var(--soft);font-weight:600;font-size:13px}
+ td.code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600;white-space:nowrap}
+ td button{min-height:36px;padding:0 10px;background:var(--card);font-weight:600;font-size:14px}
+ .st{display:inline-block;padding:2px 8px;border-radius:99px;font-size:13px;font-weight:600;background:var(--card)}
+ .st.bound{background:color-mix(in srgb,var(--ok) 18%,transparent)}
+ .st.off{background:color-mix(in srgb,var(--red) 18%,transparent)}
+ .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+ .new{font-family:ui-monospace,Menlo,monospace;white-space:pre-wrap;background:var(--bg);border-radius:10px;padding:10px;margin-top:10px}
+ @media (max-width:560px){.hideS{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+ <h1>Freischaltcodes</h1>
+ <p class="hint">Diese Seite ist nur mit deinem Admin-Schlüssel nutzbar. Er wird nur in diesem Tab gespeichert und nirgends sonst.</p>
+
+ <form class="box set" id="login">
+  <label for="url" style="display:block">Dienst-Server</label><input id="url" type="text" placeholder="https://tonttu-proxy.name.workers.dev">
+  <label for="tok" style="display:block">Admin-Schlüssel</label><input id="tok" type="password" autocomplete="current-password">
+  <div class="row"><button type="submit" class="main">Anmelden</button></div>
+  <p class="err" id="lErr" role="alert"></p>
+ </form>
+
+ <div id="main" hidden>
+  <form class="box" id="mk">
+   <h2 class="sec" style="margin-top:0">Neue Codes</h2>
+   <div class="two">
+    <div><label for="n">Anzahl</label><input id="n" type="number" min="1" max="100" value="1"></div>
+    <div><label for="note">Notiz (z. B. Name oder Bestellung)</label><input id="note" type="text" maxlength="120"></div>
+   </div>
+   <div class="row"><button type="submit" class="main">Erzeugen</button><button type="button" id="copyNew" hidden>Kopieren</button></div>
+   <div class="new" id="newOut" hidden></div>
+  </form>
+
+  <h2 class="sec">Alle Codes</h2>
+  <input id="q" type="text" placeholder="Suchen nach Code oder Notiz">
+  <p class="hint" id="sum"></p>
+  <div style="overflow-x:auto"><table><thead><tr><th>Code</th><th>Stand</th><th class="hideS">Notiz</th><th class="hideS">Erstellt</th><th></th></tr></thead><tbody id="list"></tbody></table></div>
+  <p class="err" id="mErr" role="alert"></p>
+  <p class="hint"><b>Gerätewechsel:</b> „Freigeben“ löst den Code vom alten Gerät. Der Kunde gibt ihn dann auf dem neuen Gerät ein; das alte Gerät fragt beim nächsten Abgleich wieder nach einem Code. <b>Sperren</b> nach einer Erstattung.</p>
+ </div>
+</div>
+<script src="js/config.js?v=17"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const S = sessionStorage;
+  let settings = {}; try { settings = JSON.parse(localStorage.getItem('ucbuddy-settings-v1') || '{}'); } catch (e) {}
+  $('url').value = S.getItem('tonttu-admin-url') || settings.proxy || (typeof TONTTU_PROXY === 'string' ? TONTTU_PROXY : '');
+  const base = () => $('url').value.trim().replace(/\/+$/, '');
+  const fmtD = t => t ? new Date(t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '–';
+  const esc = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const ST = { new: 'frei', bound: 'auf Gerät', off: 'gesperrt' };
+  async function api(path, body) {
+    const r = await fetch(base() + path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + S.getItem('tonttu-admin-tok'), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j;
+  }
+  let all = [];
+  function render() {
+    const q = $('q').value.trim().toUpperCase().replace(/-/g, '');
+    const rows = all.filter(c => !q || c.code.replace(/-/g, '').includes(q) || String(c.note || '').toUpperCase().includes(q));
+    const n = s => all.filter(c => c.s === s).length;
+    $('sum').textContent = `${all.length} Codes: ${n('bound')} auf einem Gerät, ${n('new')} frei, ${n('off')} gesperrt.`;
+    $('list').innerHTML = rows.map(c => `<tr><td class="code">${c.code}</td><td><span class="st ${c.s}">${ST[c.s] || c.s}</span>${c.moves ? ` <span class="hint">${c.moves}× gewechselt</span>` : ''}</td><td class="hideS">${esc(c.note)}</td><td class="hideS">${fmtD(c.made)}</td>
+      <td style="white-space:nowrap">${c.s === 'bound' ? `<button type="button" data-a="release" data-c="${c.code}">Freigeben</button> ` : ''}${c.s !== 'off' ? `<button type="button" data-a="revoke" data-c="${c.code}">Sperren</button>` : `<button type="button" data-a="release" data-c="${c.code}">Entsperren</button>`}</td></tr>`).join('');
+  }
+  async function load() { $('mErr').textContent = ''; all = (await api('/v1/admin/codes')).codes; render(); }
+  $('login').addEventListener('submit', async e => { e.preventDefault(); $('lErr').textContent = '';
+    if ($('tok').value) S.setItem('tonttu-admin-tok', $('tok').value); S.setItem('tonttu-admin-url', base());
+    try { await load(); $('login').hidden = true; $('main').hidden = false; } catch (x) { $('lErr').textContent = 'Anmelden nicht möglich: ' + x.message; } });
+  $('mk').addEventListener('submit', async e => { e.preventDefault();
+    try { const j = await api('/v1/admin/codes', { n: +$('n').value || 1, note: $('note').value });
+      $('newOut').hidden = false; $('newOut').textContent = j.codes.join('\n'); $('copyNew').hidden = false; await load(); }
+    catch (x) { $('mErr').textContent = x.message; } });
+  $('copyNew').addEventListener('click', () => navigator.clipboard.writeText($('newOut').textContent).then(() => { $('copyNew').textContent = 'Kopiert'; setTimeout(() => { $('copyNew').textContent = 'Kopieren'; }, 1500); }));
+  $('list').addEventListener('click', async e => { const b = e.target.closest('[data-a]'); if (!b) return;
+    if (b.dataset.a === 'revoke' && !confirm(`Code ${b.dataset.c} sperren?`)) return;
+    try { await api('/v1/admin/' + b.dataset.a, { code: b.dataset.c }); await load(); } catch (x) { $('mErr').textContent = x.message; } });
+  $('q').addEventListener('input', render);
+  if (S.getItem('tonttu-admin-tok') && base()) load().then(() => { $('login').hidden = true; $('main').hidden = false; }).catch(() => {});
+})();
+</script>
+</body>
+</html>
