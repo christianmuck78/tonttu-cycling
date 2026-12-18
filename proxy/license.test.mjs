@@ -1,7 +1,7 @@
 // node --test proxy/license.test.mjs   Freischaltcodes mit nachgebildetem KV und echtem WebCrypto
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { newCode, normCode, signText, devId } from './worker.js';
+import worker, { newCode, normCode, signText, devId, codesText } from './worker.js';
 
 const ORIGIN = 'https://christianmuck78.github.io';
 function kv() {
@@ -20,7 +20,7 @@ async function device() {
   const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
   const { kty, crv, x, y } = await crypto.subtle.exportKey('jwk', k.publicKey);
   const sign = async t => b64u(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, k.privateKey, new TextEncoder().encode(t)));
-  return { pub: { kty, crv, x, y }, _key: async () => k.privateKey, async activate(e, code, ts = Date.now(), email = 'Max@Example.org') { return call(e, '/v1/license/activate', { code, email, pub: this.pub, ts, sig: await sign(signText('activate', code, ts)) }); },
+  return { pub: { kty, crv, x, y }, _key: async () => k.privateKey, async activate(e, code, ts = Date.now(), email = 'Max@Example.org', name) { return call(e, '/v1/license/activate', { code, email, name, pub: this.pub, ts, sig: await sign(signText('activate', code, ts)) }); },
     async check(e, code, ts = Date.now()) { return call(e, '/v1/license/check', { code, ts, sig: await sign(signText('check', code, ts)) }); } };
 }
 
@@ -142,10 +142,10 @@ test('Stripe: Zahlung erzeugt Code, schickt E-Mail, Gerät holt ihn ohne Eintipp
   const e = envS(), m = mailMock();
   try {
     const a = await device(), dev = await devId(a.pub);
-    const ev = { type: 'checkout.session.completed', data: { object: { id: 'cs_1', payment_status: 'paid', amount_total: 1499, currency: 'eur', payment_intent: 'pi_1', client_reference_id: dev, customer_details: { email: 'Max@Example.org' } } } };
+    const ev = { type: 'checkout.session.completed', data: { object: { id: 'cs_1', payment_status: 'paid', amount_total: 1499, currency: 'eur', payment_intent: 'pi_1', client_reference_id: dev, customer_details: { email: 'Max@Example.org', name: 'Max Mustermann' } } } };
     const r = await stripeReq(e, ev); assert.equal(r.status, 200); assert.equal(r.j.mailed, true);
     assert.equal((await stripeReq(e, ev)).j.dup, true, 'derselbe Kauf nur einmal');
-    assert.equal(m.sent.length, 1); assert.deepEqual(m.sent[0].to, ['max@example.org']);
+    assert.equal(m.sent.length, 1); assert.deepEqual(m.sent[0].to, ['max@example.org']); assert.match(m.sent[0].text, /^Hallo Max,/, 'Anrede mit Vorname aus Stripe');
     const code = m.sent[0].text.match(/[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}/)[0];
     // App fragt nach: Code ist schon da und wird gebunden
     const ts = Date.now(), sig = b64u(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, (await a._key()), new TextEncoder().encode(signText('claim', '', ts))));
@@ -182,4 +182,30 @@ test('Codes nochmal schicken: nur an bekannte Adressen, höchstens alle 10 Minut
     assert.deepEqual((await call(e, '/v1/license/resend', { email: 'fremd@example.org' })).j, { ok: true }); assert.equal(m.sent.length, 2);
     assert.deepEqual((await call(e, '/v1/license/resend', { email: 'keine-adresse' })).j, { ok: false, reason: 'email' });
   } finally { m.done(); }
+});
+
+test('E-Mail: beim Freischalten, später nachgetragen und in der Testphase ohne Bindung', async () => {
+  const e = env(); await call(e, '/v1/admin/import', { codes: ['D9VX-R9NM-7AWW', 'YHPE-TAWU-5GLM'] }, adm);
+  const mail = async c => (await call(e, '/v1/admin/codes', undefined, adm)).j.codes.find(x => x.code === c).email;
+  const a = await device();
+  assert.equal((await a.activate(e, 'D9VX-R9NM-7AWW', Date.now(), '')).j.ok, true); assert.equal(await mail('D9VX-R9NM-7AWW'), '');
+  assert.equal((await a.activate(e, 'D9VX-R9NM-7AWW', Date.now(), 'Anna@Example.org')).j.ok, true, 'gleiches Gerät trägt E-Mail nach');
+  assert.equal(await mail('D9VX-R9NM-7AWW'), 'anna@example.org');
+  assert.deepEqual((await call(e, '/v1/license/mail', { code: 'yhpe tawu 5glm', email: 'Ben@Example.org' })).j, { ok: true });
+  assert.equal(await mail('YHPE-TAWU-5GLM'), 'ben@example.org');
+  assert.deepEqual((await call(e, '/v1/license/mail', { code: 'AAAA-BBBB-CCCC', email: 'x@example.org' })).j, { ok: false });
+  assert.deepEqual((await call(e, '/v1/license/mail', { code: 'YHPE-TAWU-5GLM', email: 'kaputt' })).j, { ok: false });
+});
+
+test('Name: beim Freischalten, nachgetragen, in der Testphase und als Anrede in der E-Mail', async () => {
+  const e = env(); await call(e, '/v1/admin/import', { codes: ['D9VX-R9NM-7AWW', 'YHPE-TAWU-5GLM'] }, adm);
+  const rec = async c => (await call(e, '/v1/admin/codes', undefined, adm)).j.codes.find(x => x.code === c);
+  const a = await device();
+  assert.equal((await a.activate(e, 'D9VX-R9NM-7AWW', Date.now(), 'anna@example.org')).j.ok, true); assert.equal((await rec('D9VX-R9NM-7AWW')).name, '');
+  assert.equal((await a.activate(e, 'D9VX-R9NM-7AWW', Date.now(), 'anna@example.org', '  Anna <b> ')).j.ok, true, 'gleiches Gerät trägt Namen nach');
+  assert.equal((await rec('D9VX-R9NM-7AWW')).name, 'Anna b');
+  assert.deepEqual((await call(e, '/v1/license/mail', { code: 'YHPE-TAWU-5GLM', email: 'ben@example.org', name: 'Ben' })).j, { ok: true });
+  assert.equal((await rec('YHPE-TAWU-5GLM')).name, 'Ben');
+  assert.match(codesText(['ABCD-EFGH-JKLM'], 'Ben', 'https://x'), /^Hallo Ben,\n/);
+  assert.match(codesText(['ABCD-EFGH-JKLM'], '', 'https://x'), /^Hallo,\n/);
 });

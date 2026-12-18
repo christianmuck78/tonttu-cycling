@@ -1,0 +1,63 @@
+# Stellt den Dienst-Server (proxy/worker.js) bei jeder Änderung auf main selbst in Cloudflare bereit.
+# Ersetzt nur den Code des Workers „tonttu-proxy“. Variablen, Geheimnisse, Bindungen (R2, KV) und
+# Einstellungen aus dem Cloudflare-Dashboard bleiben unverändert (anders als bei „wrangler deploy“,
+# das sie durch wrangler.toml ersetzen würde).
+# Einrichtung: proxy/README.md, „Automatisch bereitstellen“. Secrets CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID.
+name: Worker bereitstellen
+
+on:
+  push:
+    branches: [main]
+    paths: ['proxy/worker.js']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WORKER: tonttu-proxy
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tests
+        run: node --test proxy/*.test.mjs
+      - name: Zugangsdaten vorhanden?
+        run: |
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
+            echo "::error::Secrets CLOUDFLARE_API_TOKEN und CLOUDFLARE_ACCOUNT_ID fehlen (Repo › Settings › Secrets and variables › Actions)."
+            exit 1
+          fi
+      - name: Code zu Cloudflare hochladen (nur der Code, sonst nichts)
+        run: |
+          code=$(curl -sS -o resp.json -w '%{http_code}' -X PUT \
+            "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/$WORKER/content" \
+            -H "Authorization: Bearer $CF_TOKEN" \
+            -F 'metadata={"main_module":"worker.js"};type=application/json' \
+            -F 'worker.js=@proxy/worker.js;filename=worker.js;type=application/javascript+module')
+          ok=$(node -e 'try{process.stdout.write(String(JSON.parse(require("fs").readFileSync("resp.json","utf8")).success))}catch{process.stdout.write("false")}')
+          if [ "$code" != "200" ] || [ "$ok" != "true" ]; then
+            echo "::error::Cloudflare hat abgelehnt (HTTP $code)."
+            node -e 'try{const r=JSON.parse(require("fs").readFileSync("resp.json","utf8"));console.log(JSON.stringify(r.errors||r,null,2))}catch{console.log(require("fs").readFileSync("resp.json","utf8"))}'
+            exit 1
+          fi
+          echo "Worker $WORKER ist bereitgestellt."
+      - name: Kurz prüfen, ob der Worker antwortet
+        run: |
+          sleep 5
+          sub=$(curl -sS "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/subdomain" -H "Authorization: Bearer $CF_TOKEN" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).result.subdomain||"")}catch{}})')
+          [ -n "$sub" ] || { echo "Subdomain nicht lesbar, Prüfung übersprungen."; exit 0; }
+          url="https://$WORKER.$sub.workers.dev/v1/ping"
+          echo "Prüfe $url"
+          curl -sS --fail -H 'Origin: https://christianmuck78.github.io' "$url"; echo

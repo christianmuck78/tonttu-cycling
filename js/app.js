@@ -62,6 +62,21 @@ function rebuildR() { if (!ROUTE) return; R = C.Route(ROUTE); if (ROUTE.pois) PO
 let lastSpeak = '';
 const say = text => { lastSpeak = text; if (!SET.tts || !text) return; VOICE.speak(C.speakable(text), { voice: SET.voice, rate: SET.rate }); };
 const hush = () => { try { speechSynthesis.cancel(); } catch (e) {} };
+// Name aus „Wie darf ich dich nennen?“ (Einstiegsseite, js/license.js): wird zum Fahrernamen und steht in den Ansagen
+const licName = () => { try { const l = window.TonttuLicense && TonttuLicense.state.license; return String((l && l.name) || '').trim(); } catch (e) { return ''; } };
+const myName = () => String((SET.riders[0] && SET.riders[0].name) || '').trim();
+function applyName(n) {
+  n = String(n || '').trim(); if (!n || !SET.riders.length || SET.riders[0].name === n) return;
+  SET.riders[0].name = n; saveSet(); if (ROUTE) buildTabs();
+  if (SET.tab === 'set' && ROUTE) renderSettings();
+  if (W && W.steps[W.i] === 'rider' && $('wzName')) $('wzName').value = n;
+}
+window.addEventListener('tonttu-name', e => applyName(e.detail));
+// Ansagen sprechen dich mit Namen an, aber nicht jedes Mal: höchstens alle 10 Minuten (Motivation hat ihn schon im Schlusssatz)
+let namedAt = 0;
+const withName = (speak, title) => { const n = myName();
+  if (!n || !speak || title === 'Motivation' || Date.now() - namedAt < 10 * MIN) return speak;
+  namedAt = Date.now(); return `${n}, ${speak}`; };
 
 // ---------- Reiter ----------
 const riderById = id => SET.riders.find(r => r.id === id);
@@ -128,35 +143,91 @@ function render() {
   if (SET.tab.startsWith('r:')) renderRider();
   if (SET.tab === 'vp') vpRender();
 }
+// Ausschnitt des Höhenprofils in km (null = ganze Strecke). Zwei Finger zoomen, ein Finger verschiebt, Doppeltippen zoomt rein bzw. zurück.
+let PZ = null;
+const PZ_MIN = 4; // kleinster Ausschnitt in km
 function drawProfile() {
   const svg = $('prof'), w = svg.clientWidth || 360, h = 118, top = 18, bot = 14, T = R.T, N = R.N, tot = R.total;
-  const step = Math.max(1, Math.round(N / (w * 1.5)));
-  let mx = -1e9, mn = 1e9; for (let i = 0; i < N; i += step) { mx = Math.max(mx, T.ele[i]); mn = Math.min(mn, T.ele[i]); }
-  mn = Math.max(0, mn - 50); if (mx - mn < 100) mx = mn + 100;
-  const x = km => km / tot * w, y = e => top + (h - top - bot) * (1 - (e - mn) / (mx - mn));
-  let p = `M0 ${h - bot}`; for (let i = 0; i < N; i += step) p += `L${x(i * STEP).toFixed(1)} ${y(T.ele[i]).toFixed(1)}`; p += `L${w} ${h - bot}Z`;
+  if (PZ && (PZ.b - PZ.a >= tot * 0.98 || PZ.b > tot + 1e-6)) PZ = null;
+  const v0 = PZ ? PZ.a : 0, v1 = PZ ? PZ.b : tot, zoom = tot / (v1 - v0);
+  svg.classList.toggle('zoomed', !!PZ);
+  // nur den sichtbaren Teil zeichnen, Höhe auf den Ausschnitt skalieren
+  const i0 = Math.max(0, Math.floor(v0 / STEP) - 1), i1 = Math.min(N - 1, Math.ceil(v1 / STEP) + 1);
+  const step = Math.max(1, Math.round((i1 - i0) / (w * 1.5)));
+  let mx = -1e9, mn = 1e9; for (let i = i0; i <= i1; i += step) { mx = Math.max(mx, T.ele[i]); mn = Math.min(mn, T.ele[i]); }
+  mn = Math.max(0, mn - (PZ ? 20 : 50)); if (mx - mn < (PZ ? 60 : 100)) mx = mn + (PZ ? 60 : 100);
+  const x = km => (km - v0) / (v1 - v0) * w, y = e => top + (h - top - bot) * (1 - (e - mn) / (mx - mn));
+  const vis = km => km >= v0 - 1 && km <= v1 + 1;
+  let p = `M${x(i0 * STEP).toFixed(1)} ${h - bot}`; for (let i = i0; i <= i1; i += step) p += `L${x(i * STEP).toFixed(1)} ${y(T.ele[i]).toFixed(1)}`; p += `L${x(i1 * STEP).toFixed(1)} ${h - bot}Z`;
   const k = race().km ?? 0, n = now();
-  const stops = R.stops.map((s, i) => { const xx = x(s.km), lab = esc(s.name.split(/[ ,]/)[0]);
-    return `<line x1="${xx}" x2="${xx}" y1="${top - 4}" y2="${h - bot}" stroke="#fff" stroke-opacity=".45" stroke-dasharray="2 3"/>` + (w > 420 || i % 2 === 0 ? `<text x="${xx}" y="11" fill="#c9cdd1" font-size="11" text-anchor="middle">${lab}</text>` : ''); }).join('') +
-    // Essensstopps: nur Symbol, ohne Ortsnamen
-    R.food.map(s => { const xx = x(s.km);
-      return `<line x1="${xx}" x2="${xx}" y1="${top + 12}" y2="${h - bot}" stroke="#f2b84b" stroke-opacity=".6" stroke-dasharray="2 3"/><circle cx="${xx}" cy="${top + 4}" r="9" fill="#1d2125" stroke="#f2b84b" stroke-opacity=".7"/><text x="${xx}" y="${top + 8}" font-size="11" text-anchor="middle">🍴</text>`; }).join('');
+  // Schlafstopps: Ortsname, wenn genug Abstand zum vorigen Namen ist
+  let lastL = -1e9;
+  const stops = R.stops.map(s => { const xx = x(s.km); if (!vis(s.km)) return ''; const lab = esc(s.name.split(/[ ,]/)[0]);
+    const lw = lab.length * 6.5, room = xx - lastL >= Math.max(44, lw + 8); if (room) lastL = xx;
+    return `<line x1="${xx}" x2="${xx}" y1="${top - 4}" y2="${h - bot}" stroke="#fff" stroke-opacity=".45" stroke-dasharray="2 3"/>` + (room ? `<text x="${Math.max(lw / 2, Math.min(w - lw / 2, xx))}" y="11" fill="#c9cdd1" font-size="11" text-anchor="middle">${lab}</text>` : ''); }).join('') +
+    // Essensstopps: Symbol, beim Reinzoomen mit Ortsnamen, wenn Platz ist
+    R.food.map((s, i) => { const xx = x(s.km); if (!vis(s.km)) return '';
+      const nx = i + 1 < R.food.length ? x(R.food[i + 1].km) : 1e9, lab = esc(String(s.name || '').split(/[ ,]/)[0]);
+      const name = zoom >= 2 && lab && !/^km$/i.test(lab) && nx - xx > lab.length * 6.5 + 26 ? `<text x="${xx + 12}" y="${top + 8}" fill="#f2b84b" font-size="11">${lab}</text>` : '';
+      return `<line x1="${xx}" x2="${xx}" y1="${top + 12}" y2="${h - bot}" stroke="#f2b84b" stroke-opacity=".6" stroke-dasharray="2 3"/><circle cx="${xx}" cy="${top + 4}" r="9" fill="#1d2125" stroke="#f2b84b" stroke-opacity=".7"/><text x="${xx}" y="${top + 8}" font-size="11" text-anchor="middle">🍴</text>${name}`; }).join('');
   let planM = '';
   if (R.timed && n >= ROUTE.start && n <= ROUTE.finish + 6 * H) {
     const pk = Math.min(tot, R.kmAtPlanTime(n)), px = x(pk), right = race().km == null ? px < w - 90 : (pk >= k ? px < w - 90 : px < 90);
-    planM = `<line x1="${px}" x2="${px}" y1="${top + 8}" y2="${h - bot}" stroke="#8fd3ff" stroke-width="2" stroke-dasharray="4 3"/><circle cx="${px}" cy="${y(R.eleAt(pk))}" r="4.5" fill="none" stroke="#8fd3ff" stroke-width="2"/><text x="${right ? px + 5 : px - 5}" y="${top + 6}" fill="#8fd3ff" font-size="11" font-weight="600" text-anchor="${right ? 'start' : 'end'}">Plan km ${C.kmi(pk)}</text>`;
+    if (vis(pk)) planM = `<line x1="${px}" x2="${px}" y1="${top + 8}" y2="${h - bot}" stroke="#8fd3ff" stroke-width="2" stroke-dasharray="4 3"/><circle cx="${px}" cy="${y(R.eleAt(pk))}" r="4.5" fill="none" stroke="#8fd3ff" stroke-width="2"/><text x="${right ? px + 5 : px - 5}" y="${top + 6}" fill="#8fd3ff" font-size="11" font-weight="600" text-anchor="${right ? 'start' : 'end'}">Plan km ${C.kmi(pk)}</text>`;
   }
+  const axis = PZ ? `<text x="0" y="${h - 1}" fill="#aab0b6" font-size="11">km ${C.kmi(v0)}</text><text x="${w}" y="${h - 1}" fill="#aab0b6" font-size="11" text-anchor="end">km ${C.kmi(v1)}</text>` +
+      `<g data-reset style="cursor:pointer"><rect x="${w / 2 - 65}" y="${h - 16}" width="130" height="16" fill="transparent"/><text x="${w / 2}" y="${h - 1}" fill="#fff" font-size="11" font-weight="600" text-anchor="middle">✕ ganze Strecke</text></g>`
+    : `<text x="0" y="${h - 1}" fill="#aab0b6" font-size="11">0</text><text x="${w}" y="${h - 1}" fill="#aab0b6" font-size="11" text-anchor="end">${C.kmi(tot)} km · ${C.kmi(R.ascAt(tot))} hm</text>`;
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-  svg.innerHTML = `<defs><clipPath id="done"><rect x="0" y="0" width="${x(k)}" height="${h}"/></clipPath></defs><path d="${p}" fill="#3a4046"/><path d="${p}" fill="#d7193c" clip-path="url(#done)"/>${stops}${planM}` +
-    (race().km != null ? `<line x1="${x(k)}" x2="${x(k)}" y1="${top - 4}" y2="${h - bot}" stroke="#fff" stroke-width="2"/><circle cx="${x(k)}" cy="${y(R.eleAt(k))}" r="5" fill="#fff"/>` : '') +
-    `<text x="0" y="${h - 1}" fill="#aab0b6" font-size="11">0</text><text x="${w}" y="${h - 1}" fill="#aab0b6" font-size="11" text-anchor="end">${C.kmi(tot)} km · ${C.kmi(R.ascAt(tot))} hm</text>`;
+  svg.innerHTML = `<defs><clipPath id="done"><rect x="0" y="0" width="${Math.max(0, x(k))}" height="${h}"/></clipPath></defs><path d="${p}" fill="#3a4046"/><path d="${p}" fill="#d7193c" clip-path="url(#done)"/>${stops}${planM}` +
+    (race().km != null && vis(k) ? `<line x1="${x(k)}" x2="${x(k)}" y1="${top - 4}" y2="${h - bot}" stroke="#fff" stroke-width="2"/><circle cx="${x(k)}" cy="${y(R.eleAt(k))}" r="5" fill="#fff"/>` : '') + axis;
 }
+// Gesten auf dem Höhenprofil
+(() => {
+  const svg = $('prof'), P = new Map(); let g = null, raf = 0, lastTap = null;
+  const redraw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (ROUTE) drawProfile(); }); };
+  const view = () => PZ ? [PZ.a, PZ.b] : [0, R.total];
+  // Ausschnitt mit Breite span so legen, dass km „at“ an der Stelle fx (0..1) des Profils steht
+  const setView = (span, at, fx) => { const tot = R.total; span = Math.max(Math.min(PZ_MIN, tot), Math.min(tot, span));
+    if (span >= tot * 0.98) { PZ = null; return; }
+    const a = Math.max(0, Math.min(tot - span, at - fx * span)); PZ = { a, b: a + span }; };
+  const rel = e => { const r = svg.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / (r.width || 1))); };
+  const start = () => { const [a, b] = view(), pts = [...P.values()];
+    if (pts.length >= 2) { const [p, q] = pts, fx = (rel(p) + rel(q)) / 2; g = { a, b, d: Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY) || 1, at: a + fx * (b - a), pinch: true }; }
+    else if (pts.length === 1) g = { a, b, x: rel(pts[0]), pinch: false }; else g = null; };
+  svg.addEventListener('pointerdown', e => { if (!ROUTE || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (e.target.closest && e.target.closest('[data-reset]')) { PZ = null; g = null; P.clear(); redraw(); return; }
+    P.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY, t: e.timeStamp, x0: e.clientX, y0: e.clientY });
+    try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+    if (P.size > 1) lastTap = null; start(); });
+  svg.addEventListener('pointermove', e => { const pt = P.get(e.pointerId); if (!pt || !g) return;
+    pt.clientX = e.clientX; pt.clientY = e.clientY;
+    if (g.pinch && P.size >= 2) { const [p, q] = [...P.values()], d = Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY) || 1;
+      setView((g.b - g.a) * g.d / d, g.at, (rel(p) + rel(q)) / 2); redraw(); }
+    else if (!g.pinch && PZ) { const span = g.b - g.a; setView(span, g.a + g.x * span, rel(e)); redraw(); } });
+  const up = e => { const pt = P.get(e.pointerId); if (!pt) return; const wasPinch = g && g.pinch; P.delete(e.pointerId);
+    // Doppeltippen: 4× hinein bzw. zurück zur ganzen Strecke
+    if (e.type === 'pointerup' && !P.size && !wasPinch && Math.hypot(e.clientX - pt.x0, e.clientY - pt.y0) < 10 && e.timeStamp - pt.t < 350) {
+      if (lastTap && e.timeStamp - lastTap.t < 400 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
+        const [a, b] = view(), fx = rel(e); if (PZ) PZ = null; else setView((b - a) / 4, a + fx * (b - a), fx); lastTap = null; g = null; redraw(); return; }
+      lastTap = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+    }
+    start(); };
+  svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+  // Beim Zoomen im Profil soll nicht die ganze Seite mitzoomen (iOS)
+  svg.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  svg.addEventListener('dblclick', e => e.preventDefault());
+  ['gesturestart', 'gesturechange'].forEach(t => svg.addEventListener(t, e => e.preventDefault()));
+  // Trackpad-Pinch am Rechner (kommt als Strg + Mausrad)
+  svg.addEventListener('wheel', e => { if (!ROUTE || !e.ctrlKey) return; e.preventDefault();
+    const [a, b] = view(), fx = rel(e); setView((b - a) * Math.exp(e.deltaY * 0.01), a + fx * (b - a), fx); redraw(); }, { passive: false });
+})();
 
 // ---------- Fragen ----------
 // Uhrzeiten in Ansagen mit „Uhr“ (bei Spannen wie „14:30–16:30“ nur am Ende)
 const withUhr = s => (typeof s === 'string' ? s.replace(/(\d{1,2}:\d{2})(?!\d|\s?Uhr|\s?[–-]\s?\d)/g, '$1 Uhr') : s);
 function show(a) {
-  a = { ...a, lines: a.lines.map(withUhr), speak: withUhr(a.speak) };
+  a = { ...a, lines: a.lines.map(withUhr), speak: withName(withUhr(a.speak), a.title) };
   $('ans').hidden = false; $('ansT').textContent = a.title; $('ansBig').textContent = a.big; $('ansBig').classList.toggle('long', String(a.big || '').length > 16);
   const box = $('ansL'); box.textContent = '';
   a.lines.forEach((l, i) => { const p = document.createElement('p'); p.textContent = l; if (a.opts && i > 0) p.className = 'opt' + (a.opts[i - 1] && a.opts[i - 1].plan ? ' plan' : ''); box.appendChild(p); });
@@ -936,17 +1007,39 @@ async function geocode(name, R0) {
   if (!r.ok) throw new Error('Ortssuche nicht erreichbar');
   return (await r.json()).map(x => ({ label: x.display_name.split(',').slice(0, 3).join(','), lat: +x.lat, lon: +x.lon }));
 }
-// Stopp auflösen: "km 450" oder Ortsname -> {km, off, lat, lon, cands}
+// Ort für einen Stopp bei km k: nächster Ort, durch den die Strecke führt, höchstens 3 km davor oder danach
+// (OpenStreetMap über Overpass, Regel in C.pickPlace). Kein Treffer -> null, dann bleibt nur die Kilometerangabe stehen.
+async function placeNear(R0, k) {
+  const [la, lo] = R0.posAt(k);
+  const q = `[out:json][timeout:20];node(around:3700,${la.toFixed(5)},${lo.toFixed(5)})[place~"^(city|town|village|hamlet)$"][name];out body;`;
+  let els = null;
+  for (let j = 0; j < OVP.length && !els; j++) {
+    const n = (ovpBest + j) % OVP.length, ac = new AbortController(), to = setTimeout(() => ac.abort(), 25000);
+    try { const r = await fetch(OVP[n], { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ac.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status); els = (await r.json()).elements || []; ovpBest = n; } catch (e) {} finally { clearTimeout(to); }
+  }
+  if (els) return C.pickPlace(els, R0, k);
+  // Overpass nicht erreichbar: Nominatim, Ortsteil oder Ort, in dem der Punkt selbst liegt
+  const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&accept-language=de&lat=${la.toFixed(5)}&lon=${lo.toFixed(5)}`);
+  if (!r.ok) return null;
+  const a = (await r.json()).address || {}, nm = a.hamlet || a.village || a.town || a.city;
+  return nm ? { name: nm, km: k, off: 0 } : null;
+}
+const KM_RE = /^(?:km\s*)?(\d+(?:[.,]\d+)?)(?:\s*km)?$/i;
+// Stopp auflösen: "km 450", "450" oder Ortsname -> {km, off, lat, lon, cands}
 async function resolveStop(st, R0, minKm) {
-  const m = st.name.trim().match(/^km\s*(\d+(?:[.,]\d+)?)$/i);
-  if (m) { const k = Math.min(R0.total, parseFloat(m[1].replace(',', '.'))); const [la, lo] = R0.posAt(k); Object.assign(st, { km: k, off: 0, lat: la, lon: lo, label: `km ${C.kmi(k)} auf der Strecke`, cands: null }); return st; }
+  const m = st.name.trim().match(KM_RE);
+  if (m) { const k = Math.min(R0.total, parseFloat(m[1].replace(',', '.'))); const [la, lo] = R0.posAt(k);
+    const pl = await placeNear(R0, k).catch(() => null);
+    Object.assign(st, { km: k, off: 0, lat: la, lon: lo, label: pl ? (Math.abs(pl.km - k) >= 0.5 ? `${pl.name} (km ${C.kmf(pl.km)})` : pl.name) : '', place: pl ? pl.name : null, cands: null }); return st; }
+  st.place = null;
   const c = await geocode(st.name, R0);
   if (!c.length) throw new Error(`„${st.name}“ nicht gefunden`);
   const ranked = c.map(x => ({ ...x, ...R0.locate(x.lat, x.lon, minKm) })).sort((a, b) => a.off - b.off);
   const b = ranked[0]; Object.assign(st, { km: b.km, off: b.off, lat: b.lat, lon: b.lon, label: b.label, cands: ranked.slice(0, 5) });
   return st;
 }
-const stopInfo = s => s.km == null ? '<small class="warn">Ort noch nicht gesucht</small>' : `<small class="${s.off > 5000 ? 'warn' : ''}">${esc(s.label || '')}: km ${C.kmf(s.km)}${s.off > 300 ? `, ${C.kmf(s.off / 1000)} km abseits` : ', an der Strecke'}</small>`;
+const stopInfo = s => s.km == null ? '<small class="warn">Ort noch nicht gesucht</small>' : `<small class="${s.off > 5000 ? 'warn' : ''}">${s.label ? esc(s.label) + ': ' : ''}km ${C.kmf(s.km)}${s.off > 300 ? `, ${C.kmf(s.off / 1000)} km abseits` : ', an der Strecke'}</small>`;
 
 // Editor für Schlaf- und Essensstopps (Einführung und Einstellungen)
 const FOOD_H = 0.5, SLEEP_H = 5;
@@ -954,11 +1047,11 @@ function stopEditor(box, stops, R0, onChange) {
   const draw = () => {
     box.innerHTML = stops.map((s, i) => `<div class="stop${s.type === 'food' ? ' food' : ''}" data-i="${i}"><select data-f="type" aria-label="Art des Stopps"><option value="sleep"${s.type !== 'food' ? ' selected' : ''}>🛏 Schlafstopp</option><option value="food"${s.type === 'food' ? ' selected' : ''}>🍴 Essensstopp</option></select><div class="sh"><input data-f="name" value="${esc(s.name)}" placeholder="Ort, z. B. Cham oder km 450" aria-label="Ort"><input data-f="hours" type="number" inputmode="decimal" step="0.25" min="0" value="${s.hours ?? ''}" placeholder="Std." aria-label="Standzeit in Stunden"><button type="button" data-x="${i}" aria-label="Stopp entfernen">×</button></div>
       ${stopInfo(s)}${s.cands && s.cands.length > 1 ? `<select data-f="cand" aria-label="Anderen Treffer wählen">${s.cands.map((c, j) => `<option value="${j}"${c.lat === s.lat && c.lon === s.lon ? ' selected' : ''}>${esc(c.label)} (km ${C.kmi(c.km)}, ${C.kmf(c.off / 1000)} km abseits)</option>`).join('')}</select>` : ''}
-      ${box.dataset.notes && s.type !== 'food' ? `<input data-f="note" value="${esc(s.note || '')}" placeholder="Notiz zur Etappe bis hier (optional)" aria-label="Notiz">` : ''}</div>`).join('') +
+      <button type="button" class="ssave" data-save="${i}">${s.km == null ? 'Speichern und Ort suchen' : 'Gespeichert ✓'}</button></div>`).join('') +
       `<div class="row"><button type="button" data-add="sleep">+ Schlafstopp</button><button type="button" data-add="food">+ Essensstopp</button>${stops.length ? '<button type="button" data-find="1">Orte suchen</button>' : ''}</div><p class="err" data-err></p>`;
   };
   box.oninput = e => { const d = e.target.closest('.stop'); if (!d) return; const s = stops[+d.dataset.i], f = e.target.dataset.f;
-    if (f === 'name') { s.name = e.target.value; s.km = null; s.cands = null; } if (f === 'hours') s.hours = parseFloat(e.target.value.replace(',', '.')) || 0; if (f === 'note') s.note = e.target.value; onChange && onChange(false); };
+    if (f === 'name') { s.name = e.target.value; s.km = null; s.cands = null; s.place = null; const b = d.querySelector('[data-save]'); if (b) b.textContent = 'Speichern und Ort suchen'; } if (f === 'hours') s.hours = parseFloat(e.target.value.replace(',', '.')) || 0; if (f === 'note') s.note = e.target.value; onChange && onChange(false); };
   box.onchange = e => { const d = e.target.closest('.stop'); if (!d) return; const s = stops[+d.dataset.i];
     if (e.target.dataset.f === 'type') { const was = s.type === 'food' ? 'food' : 'sleep', t = e.target.value; s.type = t;
       if (t !== was && (s.hours == null || s.hours === (was === 'food' ? FOOD_H : SLEEP_H))) s.hours = t === 'food' ? FOOD_H : SLEEP_H; draw(); onChange && onChange(true); }
@@ -968,10 +1061,20 @@ function stopEditor(box, stops, R0, onChange) {
     if (e.target.dataset.add) { const t = e.target.dataset.add === 'food' ? 'food' : 'sleep'; stops.push({ type: t, name: '', hours: t === 'food' ? FOOD_H : SLEEP_H, km: null }); draw(); box.querySelectorAll('[data-f=name]')[stops.length - 1].focus(); }
     if (e.target.dataset.x != null) { stops.splice(+e.target.dataset.x, 1); draw(); onChange && onChange(true); }
     if (e.target.dataset.find) findAll();
+    if (e.target.dataset.save != null) saveOne(+e.target.dataset.save);
   };
+  // Speichern: diesen Stopp neu nachschlagen (auch wenn schon einmal gefunden) und übernehmen
+  async function saveOne(i) {
+    const s = stops[i], err = box.querySelector('[data-err]'); if (!s) return;
+    if (!s.name.trim()) { err.textContent = 'Bitte einen Ort oder Kilometer eintragen.'; return; }
+    const prev = stops.slice(0, i).reduce((a, x) => x.km != null ? x.km : a, 0);
+    err.textContent = `suche ${s.name} …`; let msg = '';
+    try { s.km = null; s.cands = null; s.place = null; await resolveStop(s, R0, prev); } catch (x) { msg = x.message; }
+    draw(); box.querySelector('[data-err]').textContent = msg; onChange && onChange(true);
+  }
   async function findAll() {
     const err = box.querySelector('[data-err]'); err.textContent = ''; let prev = 0, bad = [];
-    for (const s of stops) { if (!s.name.trim()) continue; if (s.km == null) { try { err.textContent = `suche ${s.name} …`; await resolveStop(s, R0, prev); await new Promise(r => setTimeout(r, 1100)); } catch (x) { bad.push(x.message); } } if (s.km != null) prev = s.km; }
+    for (const s of stops) { if (!s.name.trim()) continue; if (s.km == null || (s.place === undefined && KM_RE.test(s.name.trim()))) { try { err.textContent = `suche ${s.name} …`; await resolveStop(s, R0, prev); await new Promise(r => setTimeout(r, 1100)); } catch (x) { bad.push(x.message); } } if (s.km != null) prev = s.km; }
     draw(); box.querySelector('[data-err]').textContent = bad.join('. '); onChange && onChange(true);
     return !bad.length;
   }
@@ -983,6 +1086,18 @@ function stopEditor(box, stops, R0, onChange) {
 const tzList = () => { try { return Intl.supportedValuesOf('timeZone'); } catch (e) { return ['Europe/Berlin', 'Europe/London', 'Europe/Lisbon', 'Europe/Helsinki', 'America/New_York', 'America/Los_Angeles']; } };
 const sizeOf = r => { try { return new Blob([JSON.stringify(r)]).size; } catch (e) { return 0; } };
 const kb = b => b > 1e6 ? `${String((b / 1e6).toFixed(1)).replace('.', ',')} MB` : `${Math.round(b / 1e3)} KB`;
+// ---------- Feature-Drop-Katalog (Daten in js/news.js) ----------
+// „Neu“-Marke, solange der neueste Drop seit dem letzten Aufklappen nicht gesehen wurde.
+function renderNews() {
+  const N = Array.isArray(window.TONTTU_NEWS) ? window.TONTTU_NEWS : [], box = $('newsBox'); if (!box) return;
+  const fmt = d => new Date(d + 'T12:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
+  $('newsList').innerHTML = N.map(x => `<section class="fdrop"><h3>${esc(x.t)}</h3><time datetime="${esc(x.d)}">${esc(fmt(x.d))}</time><ul>${x.items.map(([a, b]) => `<li><b>${esc(a)}:</b> ${esc(b)}</li>`).join('')}</ul></section>`).join('');
+  const key = N.length ? N[0].d + '|' + N[0].t : '';
+  $('newsDot').hidden = !key || SET.newsSeen === key;
+  box.ontoggle = () => { if (box.open && key && SET.newsSeen !== key) { SET.newsSeen = key; saveSet(); $('newsDot').hidden = true; } };
+}
+renderNews();
+
 async function renderSettings() {
   ROUTES = await dbAll();
   $('routeList').innerHTML = ROUTES.sort((a, b) => a.created - b.created).map(r => `<li class="${ROUTE && r.id === ROUTE.id ? 'on' : ''}"><input type="radio" name="ract" value="${r.id}"${ROUTE && r.id === ROUTE.id ? ' checked' : ''} aria-label="${esc(r.name)} aktiv"><span><b>${esc(r.name)}</b><small>${C.kmi(r.track.total)} km · ${C.kmi(r.track.asc[r.track.N - 1])} hm · ${(r.stops || []).filter(s => s.type !== 'food').length} Schlafstopps${(r.stops || []).some(s => s.type === 'food') ? ` · ${(r.stops || []).filter(s => s.type === 'food').length} Essensstopps` : ''} · ${kb(sizeOf(r))}</small></span><span><button type="button" data-rexp="${r.id}" aria-label="Exportieren">⤓</button> <button type="button" data-rdel="${r.id}" aria-label="Löschen">🗑</button></span></li>`).join('');
@@ -1049,14 +1164,13 @@ function renderRouteSet() {
     <label class="fld" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="rsDraft"${ROUTE.draft ? ' checked' : ''}> Im Windschatten fahren (Verbrauch −8 %)</label>
     <p class="hint" style="margin-top:-4px">Sinnvoll, wenn du als Pair oder im Team fährst und ihr euch vorne abwechselt.</p>
     <p class="hint">${R.timed ? `Fahrzeit laut Plan: ${C.dur(R.ride)} für ${C.kmi(R.total)} km, Standzeiten ${C.dur(R.allStops.reduce((a, s) => a + (+s.hours || 0), 0) * H)}.` : 'Start und Ankunft eintragen, dann rechnet die App die Planzeiten.'}</p>
-    <div class="fld"><span>Schlaf- und Essensstopps (Art, Ort und Standzeit in Stunden, 0,5 = 30 min)</span></div><div id="rsStops" data-notes="1"></div>
+    <div class="fld"><span>Schlaf- und Essensstopps (Art, Ort und Standzeit in Stunden, 0,5 = 30 min)</span></div><div id="rsStops"></div>
     ${R.timed && R.allStops.length ? `<p class="hint">${R.allStops.map(s => `${s.type === 'food' ? '🍴 ' : ''}${esc(s.name)}: an ${C.fmtT(s.arr)}, ab ${C.fmtT(s.dep)}`).join(' · ')}</p>` : ''}
-    <label class="fld"><span>Notiz zur letzten Etappe (optional)</span><input id="rsFinNote" value="${esc(ROUTE.finishNote || '')}"></label>
     <div class="fld"><span>Verpflegungsorte</span></div><div id="poiStatus"></div><div id="poiPacks"></div></div>`;
   const upd = () => { ROUTE.name = $('rsName').value.trim() || ROUTE.name; ROUTE.tz = $('rsTz').value; C.setTZ(ROUTE.tz);
     ROUTE.start = $('rsStart').value ? C.zonedToMs($('rsStart').value) : null; ROUTE.finish = $('rsFin').value ? C.zonedToMs($('rsFin').value) : null; ROUTE.cutoff = $('rsCut').value ? C.zonedToMs($('rsCut').value) : null;
-    ROUTE.draft = $('rsDraft').checked; ROUTE.finishNote = $('rsFinNote').value; rebuildR(); };
-  ['rsName', 'rsStart', 'rsFin', 'rsTz', 'rsCut', 'rsDraft', 'rsFinNote'].forEach(id => $(id).addEventListener('change', () => { upd(); renderRouteSet(); }));
+    ROUTE.draft = $('rsDraft').checked; rebuildR(); };
+  ['rsName', 'rsStart', 'rsFin', 'rsTz', 'rsCut', 'rsDraft'].forEach(id => $(id).addEventListener('change', () => { upd(); renderRouteSet(); }));
   renderPacks();
   ROUTE.stops = ROUTE.stops || [];
   stopEditor($('rsStops'), ROUTE.stops, R, full => { saveRoute(); if (full) { R = C.Route(ROUTE); render(); } });
@@ -1129,7 +1243,7 @@ $('raceReset').addEventListener('click', e => { const b = e.target; if (!b.datas
 let W = null;
 function startWizard(first) {
   W = { first, i: 0, steps: first ? ['welcome', 'rider', 'intervals', 'gpx', 'times', 'stops', 'done'] : ['gpx', 'times', 'stops', 'done'], d: { stops: [], tz: Intl.DateTimeFormat().resolvedOptions().timeZone } };
-  if (first && !SET.riders.length) SET.riders.push({ id: uid(), name: '', weight: null, khTarget: [60, 90] });
+  if (first && !SET.riders.length) SET.riders.push({ id: uid(), name: licName(), weight: null, khTarget: [60, 90] });
   $('wiz').hidden = false; $('wizClose').hidden = first || !ROUTE; wizDraw();
 }
 const wizRider = () => SET.riders[0];
@@ -1215,6 +1329,7 @@ function renderAll() { if (!ROUTE) return; render(); if (SET.tab === 'set') rend
 const POIS_V = 3; // 3: Ortsname für Läden ohne Adresse
 function maybeDownload() { if (ROUTE && ROUTE.pois && ROUTE.pois.v !== POIS_V) { ROUTE.pois.done = []; ROUTE.pois.v = POIS_V; } if (vpOnline()) return vpNeedSoon(100); if (ROUTE && navigator.onLine && ROUTE.pois && ROUTE.pois.done.length < ROUTE.pois.blocks && !(dl && dl.running)) vpDownload(); }
 (async () => {
+  if (SET.riders.length && !myName()) applyName(licName()); // Fahrer ohne Namen: Name aus der Freischaltung
   try { ROUTES = await dbAll(); } catch (e) { ROUTES = []; }
   const rec = ROUTES.find(r => r.id === SET.activeRoute) || ROUTES[0];
   if (!rec) { startWizard(!SET.riders.length || !SET.riders[0].name); return; }
@@ -1227,5 +1342,5 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('online', maybeDownload);
 window.addEventListener('resize', debounce(() => ROUTE && drawProfile(), 200));
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-window.__ub = { get SET() { return SET; }, get vpMap() { return vpMap; }, get ROUTE() { return ROUTE; }, get POIS() { return POIS; }, setKm, svc: { PROXY, WXP, PLP, WX_DAYS, WX_SRC, geocode, px, pxPing, renderProxy } };
+window.__ub = { get SET() { return SET; }, get vpMap() { return vpMap; }, get ROUTE() { return ROUTE; }, get POIS() { return POIS; }, setKm, svc: { PROXY, WXP, PLP, WX_DAYS, WX_SRC, geocode, resolveStop, stopInfo, stopEditor, px, pxPing, renderProxy } };
 })();

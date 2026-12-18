@@ -49,7 +49,7 @@
 
   <details class="box" id="imp">
    <summary>Vorhandene Codes übernehmen (z. B. die Testcodes)</summary>
-   <label for="impList" style="display:block;margin-top:8px">Codes, einer pro Zeile (Nummern und Text daneben werden ignoriert)</label>
+   <label for="impList" style="display:block;margin-top:8px">Codes im Format XXXX-XXXX-XXXX, Nummern und Text daneben werden ignoriert</label>
    <textarea id="impList" rows="6" spellcheck="false" autocapitalize="characters"></textarea>
    <label for="impNote" style="display:block;margin-top:8px">Notiz</label><input id="impNote" type="text" maxlength="120" value="Testphase">
    <div style="margin-top:8px"><label for="impDays">Art</label><select id="impDays"><option value="14" selected>Testcode, 14 Tage ab Freischaltung</option><option value="0">Vollversion, unbegrenzt</option></select></div>
@@ -58,16 +58,16 @@
   </details>
 
   <h2 class="sec">Alle Codes</h2>
-  <div class="two"><div><input id="q" type="text" placeholder="Suchen nach Code oder Notiz" aria-label="Suchen"></div>
+  <div class="two"><div><input id="q" type="text" placeholder="Suchen nach Code, Name, E-Mail oder Notiz" aria-label="Suchen"></div>
    <div><select id="kind" aria-label="Art"><option value="">Alle Codes</option><option value="t">Nur Testcodes</option><option value="v">Nur Vollversionen</option></select></div></div>
   <p class="hint" id="sum"></p>
-  <div class="row"><button type="button" id="csv">Liste kopieren (Code, Stand, E-Mail, Notiz)</button></div>
-  <div style="overflow-x:auto"><table><thead><tr><th>Code</th><th>Stand</th><th>E-Mail</th><th class="hideS">Notiz</th><th class="hideS">Erstellt</th><th></th></tr></thead><tbody id="list"></tbody></table></div>
+  <div class="row"><button type="button" id="csv">Liste kopieren (Code, Stand, Name, E-Mail, Notiz)</button></div>
+  <div style="overflow-x:auto"><table><thead><tr><th>Code</th><th>Stand</th><th>Name · E-Mail</th><th class="hideS">Notiz</th><th class="hideS">Erstellt</th><th></th></tr></thead><tbody id="list"></tbody></table></div>
   <p class="err" id="mErr" role="alert"></p>
   <p class="hint"><b>Gerätewechsel:</b> „Freigeben“ löst den Code vom alten Gerät. Der Kunde gibt ihn dann auf dem neuen Gerät ein; das alte Gerät fragt beim nächsten Abgleich wieder nach einem Code. <b>Sperren</b> nach einer Erstattung.</p>
  </div>
 </div>
-<script src="js/config.js?v=17"></script>
+<script src="js/config.js?v=18"></script>
 <script>
 (() => {
   const $ = id => document.getElementById(id);
@@ -89,10 +89,10 @@
   function render() {
     const q = $('q').value.trim().toUpperCase().replace(/-/g, '');
     const k = $('kind').value;
-    const rows = all.filter(c => (!k || (k === 't') === !!c.days)).filter(c => !q || c.code.replace(/-/g, '').includes(q) || (String(c.note || '') + ' ' + String(c.email || '')).toUpperCase().includes(q));
+    const rows = all.filter(c => (!k || (k === 't') === !!c.days)).filter(c => !q || c.code.replace(/-/g, '').includes(q) || (String(c.note || '') + ' ' + String(c.email || '') + ' ' + String(c.name || '')).toUpperCase().includes(q));
     const n = s => all.filter(c => c.s === s).length;
     $('sum').textContent = `${all.length} Codes: ${n('bound')} auf einem Gerät, ${n('new')} frei, ${n('off')} gesperrt. ${all.filter(c => c.days).length} davon Testcodes, ${all.filter(over).length} abgelaufen.`;
-    $('list').innerHTML = rows.map(c => `<tr><td class="code">${c.code}</td><td><span class="st ${c.s}">${ST[c.s] || c.s}</span>${c.moves ? ` <span class="hint">${c.moves}× gewechselt</span>` : ''}<br><span class="hint${over(c) ? ' late' : ''}">${art(c)}</span></td><td>${esc(c.email)}</td><td class="hideS">${esc(c.note)}</td><td class="hideS">${fmtD(c.made)}</td>
+    $('list').innerHTML = rows.map(c => `<tr><td class="code">${c.code}</td><td><span class="st ${c.s}">${ST[c.s] || c.s}</span>${c.moves ? ` <span class="hint">${c.moves}× gewechselt</span>` : ''}<br><span class="hint${over(c) ? ' late' : ''}">${art(c)}</span></td><td>${c.name ? `<b>${esc(c.name)}</b><br>` : ''}${esc(c.email)}</td><td class="hideS">${esc(c.note)}</td><td class="hideS">${fmtD(c.made)}</td>
       <td style="white-space:nowrap">${c.s === 'bound' ? `<button type="button" data-a="release" data-c="${c.code}">Freigeben</button> ` : ''}${c.s !== 'off' ? `<button type="button" data-a="revoke" data-c="${c.code}">Sperren</button>` : `<button type="button" data-a="release" data-c="${c.code}">Entsperren</button>`}</td></tr>`).join('');
   }
   async function load() { $('mErr').textContent = ''; all = (await api('/v1/admin/codes')).codes; render(); }
@@ -109,13 +109,13 @@
     try { await api('/v1/admin/' + b.dataset.a, { code: b.dataset.c }); await load(); } catch (x) { $('mErr').textContent = x.message; } });
   $('q').addEventListener('input', render); $('kind').addEventListener('change', render);
   $('impGo').addEventListener('click', async () => {
-    const codes = [...new Set(($('impList').value.toUpperCase().match(/[A-Z0-9]{4}-?[A-Z0-9]{4}-?[A-Z0-9]{4}/g) || []))];
+    const codes = [...new Set(($('impList').value.toUpperCase().match(/(?<![A-Z0-9-])[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}(?![A-Z0-9-])/g) || []))];
     if (!codes.length) { $('impOut').textContent = 'Keine Codes gefunden.'; return; }
     try { const j = await api('/v1/admin/import', { codes, note: $('impNote').value, days: +$('impDays').value });
       $('impOut').textContent = `${j.added.length} übernommen${j.skipped.length ? `, ${j.skipped.length} übersprungen (schon vorhanden oder ungültig)` : ''}.`; await load(); }
     catch (x) { $('impOut').textContent = x.message; } });
-  $('csv').addEventListener('click', () => { const t = ['Code;Stand;Art;E-Mail;Notiz;Erstellt'].concat(all.map(c => [c.code, ST[c.s] || c.s, art(c), c.email || '', String(c.note || '').replace(/;/g, ','), fmtD(c.made)].join(';'))).join('\n');
-    navigator.clipboard.writeText(t).then(() => { $('csv').textContent = 'Kopiert'; setTimeout(() => { $('csv').textContent = 'Liste kopieren (Code, Stand, E-Mail, Notiz)'; }, 1500); }); });
+  $('csv').addEventListener('click', () => { const t = ['Code;Stand;Art;Name;E-Mail;Notiz;Erstellt'].concat(all.map(c => [c.code, ST[c.s] || c.s, art(c), String(c.name || '').replace(/;/g, ','), c.email || '', String(c.note || '').replace(/;/g, ','), fmtD(c.made)].join(';'))).join('\n');
+    navigator.clipboard.writeText(t).then(() => { $('csv').textContent = 'Kopiert'; setTimeout(() => { $('csv').textContent = 'Liste kopieren (Code, Stand, Name, E-Mail, Notiz)'; }, 1500); }); });
   if (S.getItem('tonttu-admin-tok') && base()) load().then(() => { $('login').hidden = true; $('main').hidden = false; }).catch(() => {});
 })();
 </script>

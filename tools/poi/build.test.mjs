@@ -38,3 +38,11 @@ test('Laden ohne Adresse bekommt den nächsten Ortsnamen', async () => {
   assert.equal(el[6], 'Oberdorf');
   assert.deepEqual(near(49.5, 12.5).map(p => p[0]), ['Fernstadt']);
 });
+
+test('Aufteilen auf parallele Läufe: jede Region genau einmal', async () => {
+  const { shard } = await import('./build.mjs');
+  const l = [...'abcdefghij'];
+  const parts = [0, 1, 2].map(i => shard(l, `${i}/3`));
+  assert.deepEqual(parts[0], ['a', 'd', 'g', 'j']); assert.deepEqual(parts.flat().sort(), l);
+  assert.deepEqual(shard(l, ''), l);
+});

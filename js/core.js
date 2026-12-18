@@ -111,7 +111,7 @@ function Route(r) {
   const effTot = eff(total);
   const timed = ride != null && ride > 0;
   let acc = 0;
-  const ALL = stops.map(s => { const arr = timed ? start + acc + ride * eff(s.km) / effTot : null; acc += (+s.hours || 0) * H; return { ...s, type: isFood(s) ? 'food' : 'sleep', arr, dep: arr != null ? arr + (+s.hours || 0) * H : null }; });
+  const ALL = stops.map(s => { const arr = timed ? start + acc + ride * eff(s.km) / effTot : null; acc += (+s.hours || 0) * H; return { ...s, name: s.place || s.name, type: isFood(s) ? 'food' : 'sleep', arr, dep: arr != null ? arr + (+s.hours || 0) * H : null }; });
   const S = ALL.filter(s => s.type === 'sleep'), F = ALL.filter(s => s.type === 'food');
   const segs = [];
   { let k0 = 0, t0 = start; ALL.forEach(x => { segs.push({ k0, t0, k1: x.km, t1: x.arr, stop: x }); k0 = x.km; t0 = x.dep; }); segs.push({ k0, t0, k1: total, t1: finish, stop: null }); }
@@ -347,7 +347,7 @@ function answer(R, q, st) {
     const s = R.legOf(km), i = R.legs.indexOf(s);
     const l1 = `Etappe ${i + 1}: km ${kmi(s.k0)}–${kmi(s.k1)}${s.stop ? `, bis ${s.stop.name}` : ', bis ins Ziel'}, ${hmf(R.ascAt(s.k1) - R.ascAt(s.k0))} hm.`;
     const note = s.stop ? s.stop.note : R.r.finishNote;
-    return { title: 'Hinweise zur Etappe', big: `Etappe ${i + 1}`, lines: [l1, note || 'Keine Notiz hinterlegt (Einstellungen › Schlafstopps).'], speak: note || l1 };
+    return { title: 'Hinweise zur Etappe', big: `Etappe ${i + 1}`, lines: note ? [l1, note] : [l1], speak: note || l1 };
   }
   return null;
 }
@@ -774,6 +774,21 @@ function nearTown(places, la, lo, max = 5000) {
   (places || []).forEach(([nm, pa, po, w]) => { const d = Math.hypot(pa - la, (po - lo) * cl) * 111195; if (d <= max && d * w < bd) { bd = d * w; best = nm; } });
   return best;
 }
+// Ort für einen Stopp nach Kilometer: nur Orte direkt an der Strecke (Ortspunkt höchstens 500 m daneben), und davon
+// der, dessen Stelle an der Strecke am nächsten am Stopp liegt, höchstens span km davor oder danach. Keine Bevorzugung
+// nach Größe. R = Route (T, N), k = km des Stopps. -> { name, km, off } oder null
+const ON_ROUTE = 500, PLACES = /^(city|town|village|hamlet)$/;
+function pickPlace(els, R, k, span = 3) {
+  const T = R.T, i0 = Math.max(0, Math.floor((k - span - 1) / STEP)), i1 = Math.min(R.N - 1, Math.ceil((k + span + 1) / STEP));
+  let best = null;
+  (els || []).forEach(e => { const t = e.tags || {}, nm = t['name:de'] || t.name; if (!PLACES.test(t.place || '') || !nm || e.lat == null) return;
+    const cl = Math.cos(e.lat * RAD); let bi = -1, bd = Infinity;
+    for (let i = i0; i <= i1; i++) { const d = Math.hypot(T.lat[i] - e.lat, (T.lon[i] - e.lon) * cl) * 111195; if (d < bd) { bd = d; bi = i; } }
+    const km = bi * STEP, dk = Math.abs(km - k);
+    if (bi < 0 || bd > ON_ROUTE || dk > span) return;
+    if (!best || dk < best.dk || (dk === best.dk && bd < best.off)) best = { name: nm, km: Math.round(km * 10) / 10, off: Math.round(bd), dk }; });
+  return best && { name: best.name, km: best.km, off: best.off };
+}
 // OSM-Element in Overpass-Form ({type, id, lat, lon | center, tags}) -> Ort [id, lat, lon, cat, name, oh, addr] oder null.
 // Dieselbe Umwandlung für Overpass, Geoapify und die eigenen Orte-Kacheln (tools/poi). places: Ortsnamen (osmPlace) für Läden ohne Adresse.
 function osmEl(e, places) {
@@ -821,5 +836,5 @@ function placePOIs(R, els, max = 300) {
 }
 
 const CORE = { MIN, H, STEP, K_HM, haversine, parseGPX, buildTrack, findClimbs, Route, sunTimes, setTZ, fmtT, fmtClock, fmtDate, zonedToMs, msToZoned, dur, hhmm, kmf, kmi, hmf, kc, answer, speakable, parseCommand, windPlan, windAnswer, windAt, windHeads, motivation, windPower, windSpeed, bearing, compass,
-  PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, osmAddr, osmPlace, nearTown, osmEl, TILE, tileKey, rectTiles, inRect, kvmEls, KVM_SRC, placePOIs, norm, get TZ() { return TZ; } };
+  PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, osmAddr, osmPlace, nearTown, pickPlace, osmEl, TILE, tileKey, rectTiles, inRect, kvmEls, KVM_SRC, placePOIs, norm, get TZ() { return TZ; } };
 if (typeof module !== 'undefined') module.exports = CORE; else window.CORE = CORE;

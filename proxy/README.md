@@ -35,6 +35,19 @@ Im Repo stehen keine Schlüssel. Sie liegen nur als Secrets im Worker.
 
 Mit der Kommandozeile geht es auch: `npx wrangler deploy` und `npx wrangler secret put GEOAPIFY_KEY` in diesem Ordner.
 
+## Automatisch bereitstellen (statt Code einfügen)
+
+`.github/workflows/worker-deploy.yml` lädt `worker.js` bei jeder Änderung auf `main` selbst in den Worker `tonttu-proxy`
+(auch von Hand: Actions › „Worker bereitstellen“ › Run workflow). Vorher laufen die Tests; schlagen sie fehl, wird nichts hochgeladen.
+Ersetzt wird nur der Code. Variablen, Geheimnisse und Bindungen (R2, KV) aus dem Dashboard bleiben, wie sie sind.
+
+Einmalig einrichten:
+1. Cloudflare: Profil › API-Tokens › Token erstellen › Vorlage „Edit Cloudflare Workers“, bei Kontoressourcen das eigene Konto,
+   bei Zonenressourcen „Alle Zonen“, Token erstellen und kopieren (wird nur einmal angezeigt).
+2. Account-ID: Workers & Pages › rechts „Account ID“ (oder Kontostartseite › ⋯ neben dem Kontonamen › Konto-ID kopieren).
+3. GitHub: Repo › Settings › Secrets and variables › Actions › New repository secret:
+   `CLOUDFLARE_API_TOKEN` = Token, `CLOUDFLARE_ACCOUNT_ID` = Account-ID.
+
 ## Wetter: MET Norway (Standard)
 
 Ohne weitere Einrichtung holt der Worker das Wetter vom norwegischen Wetterdienst (api.met.no, Locationforecast 2.0):
@@ -106,7 +119,7 @@ Die Kacheln für Europa sind einige hundert MB groß. Lizenz: ODbL, Hinweis „�
    - Secrets: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`
    - Variable: `R2_BUCKET` = `tonttu-poi`
 4. **Erster Bau:** Actions › „Orte-Kacheln bauen“ › Run workflow. Mit einer Region im Feld (z. B. `bayern`) landet ein Test unter
-   `poi-test/`; leer baut ganz Europa nach `poi/` (dauert etwa 1 bis 3 Stunden). Danach läuft er jeden Dienstag von selbst.
+   `poi-test/`; leer baut ganz Europa nach `poi/` (6 Teile parallel, dann Zusammenführen; zusammen etwa 2 bis 3 Stunden). Danach läuft er jeden Dienstag von selbst.
 5. **Worker:** Einstellungen › Bindungen › Bindung hinzufügen › R2-Bucket, Variablenname `POI`, Bucket `tonttu-poi`.
    Den neuen `worker.js` einfügen und bereitstellen (oder `npx wrangler deploy`, die Bindung steht in `wrangler.toml`).
    Zum Testen mit dem Teil-Lauf: Text-Variable `POI_PREFIX` = `poi-test`, später wieder löschen.
