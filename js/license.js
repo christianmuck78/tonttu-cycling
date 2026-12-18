@@ -24,7 +24,12 @@
   const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
   const isOver = l => !!(l && l.exp) && Date.now() > l.exp;
-  let lastMail = '', lastCode = ''; // E-Mail aus einer abgelaufenen Freischaltung vorbelegen
+  let lastMail = '', lastCode = '', lastName = ''; // E-Mail und Name aus einer früheren Freischaltung vorbelegen
+  const cleanName = s => String(s || '').replace(/[<>"]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  // Name, mit dem die App dich anspricht: aus der Freischaltung, sonst aus den Fahrer-Einstellungen
+  const riderName = () => { try { const r = (JSON.parse(localStorage.getItem('ucbuddy-settings-v1') || '{}').riders || [])[0]; return cleanName(r && r.name); } catch (e) { return ''; } };
+  // App (js/app.js) übernimmt den Namen für Fahrer und Sprachansagen
+  const tellName = n => { if (n) try { window.dispatchEvent(new CustomEvent('tonttu-name', { detail: n })); } catch (e) {} };
   const get = () => { try { return JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) { return null; } };
   const put = v => { try { v ? localStorage.setItem(LS, JSON.stringify(v)) : localStorage.removeItem(LS); } catch (e) {} };
   const isAndroid = /Android/i.test(navigator.userAgent);
@@ -119,6 +124,8 @@
           <div class="licSeg" id="licKind" role="group" aria-label="Version"><button type="button" data-k="t">14-Tage-Test</button><button type="button" data-k="v">Vollversion</button></div>
           <p id="licIntro"></p>
           <form id="licF" autocomplete="off">
+            <label for="licName" class="licLab">Wie sollen wir dich nennen?</label>
+            <input id="licName" type="text" autocomplete="given-name" autocapitalize="words" maxlength="40" placeholder="z. B. Christian">
             <label for="licMail" class="licLab" id="licMailLab">Deine E-Mail-Adresse</label>
             <input id="licMail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="120" placeholder="name@beispiel.de">
             <label for="licIn" class="licLab">Freischaltcode</label>
@@ -137,20 +144,23 @@
         const later = !inApp && os === 'ios'; code.hidden = later; gate.querySelector('#licSkipRow').hidden = !later; };
       gate.querySelector('#licKind').addEventListener('click', e => { const x = e.target.closest('[data-k]'); if (x) { kind = x.dataset.k; applyMode(); } });
       gate.querySelector('.licSeg').addEventListener('click', e => { const x = e.target.closest('[data-os]'); if (x) setOs(x.dataset.os); });
-      gate.querySelector('#licSkip').onclick = () => { code.hidden = false; gate.querySelector('#licSkipRow').hidden = true; inp.focus(); };
+      gate.querySelector('#licSkip').onclick = () => { code.hidden = false; gate.querySelector('#licSkipRow').hidden = true; const nm = gate.querySelector('#licName'); (nm.value ? inp : nm).focus(); };
       gate.querySelector('#licInstBtn').onclick = async () => { if (!installEv) return; installEv.prompt(); const r = await installEv.userChoice.catch(() => ({})); if (r.outcome === 'accepted') gate.querySelector('.licDone').hidden = false; installEv = null; gate.querySelector('#licInstRow').hidden = true; };
       showInstall = () => { if (gate && installEv) gate.querySelector('#licInstRow').hidden = false; };
       showInstall();
       setOs(isAndroid ? 'android' : 'ios');
       f.addEventListener('input', () => err(''));
       inp.addEventListener('input', () => { const p = inp.selectionStart === inp.value.length; const v = fmt(inp.value).slice(0, 14); if (v !== inp.value) { inp.value = v; if (p) inp.setSelectionRange(v.length, v.length); } });
-      f.addEventListener('submit', e => { e.preventDefault(); activate(inp.value, gate.querySelector('#licMail').value); });
+      f.addEventListener('submit', e => { e.preventDefault(); activate(inp.value, gate.querySelector('#licMail').value, gate.querySelector('#licName').value); });
     }
     [...document.body.children].forEach(el => { if (el !== gate && el.tagName !== 'SCRIPT') el.inert = true; });
-    applyMode(); const m = gate.querySelector('#licMail'); if (lastMail && !m.value) m.value = lastMail;
-    if (lastCode) { gate.querySelector('#licIn').value = fmt(lastCode); if (testMode()) kind = 't'; applyMode(); }
+    applyMode(); const m = gate.querySelector('#licMail'), nmIn = gate.querySelector('#licName'); if (lastMail && !m.value) m.value = lastMail;
+    if (!nmIn.value) nmIn.value = lastName || riderName();
+    if (lastCode) { gate.querySelector('#licIn').value = fmt(lastCode); if (testMode()) kind = 't'; applyMode();
+      // Schon freigeschaltet, nur etwas nachtragen: gleich zur Eingabe, ohne Installationsschritte
+      gate.querySelector('#licInst').hidden = true; gate.querySelector('#licCode').hidden = false; }
     gate.hidden = false; document.documentElement.style.overflow = 'hidden'; err(msg || '');
-    if (!gate.querySelector('#licCode').hidden) setTimeout(() => gate.querySelector('#licMail').value ? gate.querySelector('#licIn').focus() : gate.querySelector('#licMail').focus(), 50);
+    if (!gate.querySelector('#licCode').hidden) setTimeout(() => (!nmIn.value ? nmIn : !m.value ? m : gate.querySelector('#licIn')).focus(), 50);
   }
   // E-Mail immer abfragen: sie landet beim Code in der Verwaltung (admin.html), damit klar ist, wer welchen Code hat
   // Auswahl 14-Tage-Test / Vollversion: ändert nur die Texte, welche Art gilt, steckt im Code selbst
@@ -159,7 +169,7 @@
     if (!gate) return; const t = testMode();
     gate.querySelectorAll('[data-k]').forEach(x => x.setAttribute('aria-pressed', x.dataset.k === kind));
     gate.querySelector('#licIntro').textContent = (kind === 't' ? 'Mit einem Testcode nutzt du Tonttu 14 Tage lang mit allen Funktionen. ' : 'Mit der Vollversion nutzt du Tonttu ohne Ablauf. ')
-      + `Gib deine E-Mail-Adresse und deinen ${kind === 't' ? 'Testcode' : 'Freischaltcode'} ein.${t ? '' : ' Der Code gilt danach für dieses Gerät.'}`;
+      + `Gib deinen Namen, deine E-Mail-Adresse und deinen ${kind === 't' ? 'Testcode' : 'Freischaltcode'} ein.${t ? '' : ' Der Code gilt danach für dieses Gerät.'}`;
     gate.querySelector('#licIn').previousElementSibling.textContent = kind === 't' ? 'Testcode' : 'Freischaltcode';
   }
   // Hinweis in den letzten 3 Tagen eines Testcodes, einmal am Tag
@@ -178,8 +188,9 @@
   function hide() { if (gate) gate.hidden = true; document.documentElement.style.overflow = ''; [...document.body.children].forEach(el => { el.inert = false; }); }
   const err = m => { if (gate) gate.querySelector('#licErr').textContent = m; };
 
-  async function activate(input, mailIn) {
-    const code = norm(input), email = String(mailIn || '').trim().toLowerCase(), btn = gate.querySelector('#licGo');
+  async function activate(input, mailIn, nameIn) {
+    const code = norm(input), email = String(mailIn || '').trim().toLowerCase(), name = cleanName(nameIn), btn = gate.querySelector('#licGo');
+    if (!name) { gate.querySelector('#licName').focus(); return err('Bitte sag uns, wie wir dich nennen sollen.'); }
     // Testphase: ohne Server käme die Adresse nirgends an, darum dort ohne E-Mail
     if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) { gate.querySelector('#licMail').focus(); return err('Bitte gib deine E-Mail-Adresse ein.'); }
     if (code.length !== 12) return err('Der Code hat 12 Zeichen, zum Beispiel ABCD-EFGH-JKLM.');
@@ -191,15 +202,15 @@
         // Nur E-Mail nachgetragen (gleicher Code, noch nicht abgelaufen): Laufzeit bleibt
         const old = get(), keep = old && norm(old.code) === code && old.exp > Date.now() ? old.exp : 0;
         const exp = t.days ? keep || Date.now() + t.days * 864e5 : 0;
-        put({ code: fmt(code), email, test: true, at: Date.now(), exp }); hide(); note();
+        put({ code: fmt(code), email, name, test: true, at: Date.now(), exp }); hide(); tellName(name); note();
         // E-Mail beim Code im Lizenzspeicher ablegen, wenn der Dienst-Server ihn hat (sonst egal)
-        if (proxy()) post('/v1/license/mail', { code, email }).catch(() => {});
+        if (proxy()) post('/v1/license/mail', { code, email, name }).catch(() => {});
         return;
       }
       const { k, ts, sig } = await sign('activate', code);
-      const j = await post('/v1/license/activate', { code, email, pub: k.pub, ts, sig });
+      const j = await post('/v1/license/activate', { code, email, name, pub: k.pub, ts, sig });
       if (!j.ok) return err(WHY[j.reason] || 'Die Freischaltung hat nicht geklappt.');
-      put({ code: fmt(code), email, dev: k.dev, at: Date.now(), checked: Date.now(), exp: j.exp || 0 }); hide(); note();
+      put({ code: fmt(code), email, name, dev: k.dev, at: Date.now(), checked: Date.now(), exp: j.exp || 0 }); hide(); tellName(name); note();
     } catch (e) { err(navigator.onLine ? 'Der Server antwortet gerade nicht. Bitte versuch es gleich nochmal.' : 'Keine Internetverbindung. Zum Freischalten brauchst du einmal Internet.'); }
     finally { btn.disabled = false; btn.textContent = 'Freischalten'; }
   }
@@ -209,7 +220,7 @@
       if (k.dev !== l.dev) { put(null); return show(WHY['other-device']); } // Speicher kopiert oder Schlüssel verloren
       const j = await post('/v1/license/check', { code: l.code, ts, sig });
       if (j.ok) put({ ...l, checked: Date.now(), exp: j.exp || 0 });
-      else if (j.reason !== 'clock') { lastMail = l.email || ''; put(null); show(WHY[j.reason] || WHY.unknown); }
+      else if (j.reason !== 'clock') { lastMail = l.email || ''; lastName = l.name || ''; put(null); show(WHY[j.reason] || WHY.unknown); }
     } catch (e) { /* offline oder Server weg: Freischaltung bleibt */ }
   }
 
@@ -217,19 +228,23 @@
   async function migrate(l) {
     if (!navigator.onLine) return;
     try { const { k, ts, sig } = await sign('activate', l.code);
-      const j = await post('/v1/license/activate', { code: norm(l.code), email: l.email || '', pub: k.pub, ts, sig });
-      if (j.ok) { put({ code: l.code, email: l.email || '', dev: k.dev, at: l.at, checked: Date.now(), exp: j.exp || 0 }); note(); }
-      else if (j.reason !== 'clock') { lastMail = l.email || ''; put(null); show(WHY[j.reason] || WHY.unknown); }
+      const j = await post('/v1/license/activate', { code: norm(l.code), email: l.email || '', name: l.name || '', pub: k.pub, ts, sig });
+      if (j.ok) { put({ code: l.code, email: l.email || '', name: l.name || '', dev: k.dev, at: l.at, checked: Date.now(), exp: j.exp || 0 }); note(); }
+      else if (j.reason !== 'clock') { lastMail = l.email || ''; lastName = l.name || ''; put(null); show(WHY[j.reason] || WHY.unknown); }
     } catch (e) { /* Server gerade weg: beim nächsten Start nochmal */ }
   }
 
   const MAILMSG = 'Bitte hinterlege einmal deine E-Mail-Adresse. Dein Code ist schon eingetragen, tippe danach auf „Freischalten“.';
+  const NAMEMSG = 'Neu: Sag uns, wie wir dich nennen sollen. Dann spricht dich Tonttu in den Ansagen mit deinem Namen an. Dein Code ist schon eingetragen, tippe danach auf „Freischalten“.';
+  // Bisher ohne E-Mail oder Namen freigeschaltet: Einstiegsseite einmal zeigen, Code und E-Mail sind vorbelegt
+  const missing = l => !l.email ? MAILMSG : !l.name ? NAMEMSG : '';
+  const askAgain = (l, msg) => { lastCode = l.code; lastMail = l.email || ''; return show(msg); };
   async function decide() {
     const l = get();
     if (srv()) {
       if (!l) return show();
-      if (isOver(l)) { lastMail = l.email || ''; put(null); return show(WHY.expired); }
-      if (!l.email) { lastCode = l.code; return show(MAILMSG); } // bisher ohne E-Mail freigeschaltet: einmal nachtragen
+      if (isOver(l)) { lastMail = l.email || ''; lastName = l.name || ''; put(null); return show(WHY.expired); }
+      if (missing(l)) return askAgain(l, missing(l)); // bisher ohne E-Mail oder Namen freigeschaltet: einmal nachtragen
       hide();
       if (l.test) return migrate(l);
       // Testcodes täglich abgleichen, sonst alle 3 Tage
@@ -238,11 +253,11 @@
       return;
     }
     if (TEST.length) { // Testphase: gültig, solange der Code in der Liste steht (eine Server-Freischaltung bleibt gültig)
-      if (l && isOver(l)) { lastCode = l.code; put(null); return show('Dein Testzeitraum ist abgelaufen. Gib deinen Testcode noch einmal ein, dann geht es 14 Tage weiter.'); }
+      if (l && isOver(l)) { lastCode = l.code; lastMail = l.email || ''; lastName = l.name || ''; put(null); return show('Dein Testzeitraum ist abgelaufen. Gib deinen Testcode noch einmal ein, dann geht es 14 Tage weiter.'); }
       const t = l && l.test ? testEntry(await testHash(l.code)) : null;
       // Code ist inzwischen ein 14-Tage-Testcode: einmal neu eingeben, dann läuft die Zeit
-      if (t && t.days && !l.exp) { lastCode = l.code; put(null); return show('Neu: Tonttu gibt es jetzt als 14-Tage-Test und als Vollversion. Gib deinen Code bitte noch einmal ein.'); }
-      if (l && (!l.test || t) && !l.email) { lastCode = l.code; return show(MAILMSG); }
+      if (t && t.days && !l.exp) { lastCode = l.code; lastMail = l.email || ''; lastName = l.name || ''; put(null); return show('Neu: Tonttu gibt es jetzt als 14-Tage-Test und als Vollversion. Gib deinen Code bitte noch einmal ein.'); }
+      if (l && (!l.test || t) && missing(l)) return askAgain(l, missing(l));
       if (l && (!l.test || t)) { hide(); return note(); }
       if (l) put(null);
       return show(l && l.test ? 'Dieser Testcode gilt nicht mehr.' : '');

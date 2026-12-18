@@ -399,15 +399,15 @@ async function hours(url, env) {
 //   APP_URL                Adresse der App für den Link in der E-Mail (optional)
 //
 // Wege:
-//   POST /v1/license/activate { code, email, pub, ts, sig } -> { ok, code, dev } | { ok:false, reason } (E-Mail landet beim Code)
+//   POST /v1/license/activate { code, email, name, pub, ts, sig } -> { ok, code, dev } | { ok:false, reason } (E-Mail und Name landen beim Code)
 //   POST /v1/license/check    { code, ts, sig }      -> { ok } | { ok:false, reason }
 //   POST /v1/license/claim    { pub, ts, sig }       -> { ok, code } wenn für dieses Gerät bezahlt wurde (Stripe client_reference_id)
-//   POST /v1/license/mail     { code, email }        -> { ok } E-Mail zum Code ablegen (Testphase, ohne Bindung)
+//   POST /v1/license/mail     { code, email, name }  -> { ok } E-Mail und Name zum Code ablegen (Testphase, ohne Bindung)
 //   POST /v1/license/resend   { email }              -> { ok } schickt die Codes zu dieser Adresse nochmal (höchstens alle 10 Minuten)
 //   POST /v1/stripe/webhook                          -> Stripe-Ereignisse: Zahlung -> Code + E-Mail, Erstattung/Rückbuchung -> Code sperren
 //   Verwaltung, mit Kopfzeile Authorization: Bearer <ADMIN_TOKEN>:
-//   GET  /v1/admin/codes                    -> { codes: [{ code, s, note, email, made, bound, moves }] }
-//   POST /v1/admin/codes { n, note, email, days } -> { codes: ["ABCD-EFGH-JKLM", …], mailed } (mit email: Codes gehen per E-Mail raus)
+//   GET  /v1/admin/codes                    -> { codes: [{ code, s, note, email, name, made, bound, moves }] }
+//   POST /v1/admin/codes { n, note, email, name, days } -> { codes: ["ABCD-EFGH-JKLM", …], mailed } (mit email: Codes gehen per E-Mail raus, mit name: „Hallo Name,“)
 //   POST /v1/admin/import { codes, note, days }   -> { added, skipped } vorhandene Codes übernehmen (z. B. die Testcodes)
 //   days > 0 = Testcode: läuft so viele Tage ab der ersten Freischaltung (exp), danach reason 'expired'.
 //   Freigeben setzt die Laufzeit nicht zurück.
@@ -452,7 +452,7 @@ const kvKey = code => 'c:' + normCode(code);
 async function load(env, code) { const v = await env.LICENSES.get(kvKey(code)); return v ? JSON.parse(v) : null; }
 async function store(env, rec) {
   // Metadaten fürs Auflisten, ohne jeden Eintrag einzeln zu lesen
-  await env.LICENSES.put(kvKey(rec.code), JSON.stringify(rec), { metadata: { s: rec.s, note: rec.note || '', email: rec.email || '', made: rec.made, bound: rec.bound || 0, moves: rec.moves || 0, src: rec.src || '', days: rec.days || 0, exp: rec.exp || 0 } });
+  await env.LICENSES.put(kvKey(rec.code), JSON.stringify(rec), { metadata: { s: rec.s, note: rec.note || '', email: rec.email || '', name: rec.name || '', made: rec.made, bound: rec.bound || 0, moves: rec.moves || 0, src: rec.src || '', days: rec.days || 0, exp: rec.exp || 0 } });
 }
 
 async function activate(b, env) {
@@ -467,10 +467,10 @@ async function activate(b, env) {
   if (expired(rec)) return { ok: false, reason: 'expired' };
   const dev = await devId(pub);
   if (rec.s === 'bound' && rec.dev !== dev) return { ok: false, reason: 'other-device' };
-  if (rec.s === 'bound') { await setMail(env, rec, b.email, true); return { ok: true, code: fmtCode(code), dev, exp: rec.exp || 0 }; } // E-Mail nachtragen
+  if (rec.s === 'bound') { await setMail(env, rec, b.email, true, b.name); return { ok: true, code: fmtCode(code), dev, exp: rec.exp || 0 }; } // E-Mail nachtragen
   Object.assign(rec, { s: 'bound', dev, pub, bound: Date.now() });
   if (rec.days > 0 && !rec.exp) rec.exp = rec.bound + rec.days * DAY; // Testzeit läuft ab der ersten Freischaltung
-  await setMail(env, rec, b.email, false);
+  await setMail(env, rec, b.email, false, b.name);
   await store(env, rec);
   return { ok: true, code: fmtCode(code), dev, exp: rec.exp || 0 };
 }
@@ -503,9 +503,9 @@ async function admin(req, path, env) {
   }
   const b = await req.json().catch(() => ({}));
   if (path === '/v1/admin/codes' && req.method === 'POST') {
-    const n = Math.min(100, Math.max(1, parseInt(b.n, 10) || 1)), note = String(b.note || '').slice(0, 120), email = mailOk(b.email) ? normMail(b.email) : '', days = cleanDays(b.days), codes = [];
-    for (let i = 0; i < n; i++) codes.push((await mkCode(env, { note, email, src: 'admin', ...(days ? { days } : {}) })).code);
-    const mailed = email ? await sendCodes(env, email, codes) : false;
+    const n = Math.min(100, Math.max(1, parseInt(b.n, 10) || 1)), note = String(b.note || '').slice(0, 120), email = mailOk(b.email) ? normMail(b.email) : '', name = cleanName(b.name), days = cleanDays(b.days), codes = [];
+    for (let i = 0; i < n; i++) codes.push((await mkCode(env, { note, email, ...(name ? { name } : {}), src: 'admin', ...(days ? { days } : {}) })).code);
+    const mailed = email ? await sendCodes(env, email, codes, name) : false;
     return { codes, mailed };
   }
   if (path === '/v1/admin/import' && req.method === 'POST') {
@@ -538,7 +538,7 @@ export async function license(req, path, env) {
   if (path === '/v1/license/mail') { // Testphase ohne Gerätebindung: E-Mail zum Code ablegen
     const rec = normCode(b.code).length === 12 ? await load(env, b.code) : null;
     if (!rec || rec.s === 'off' || !mailOk(b.email)) return { ok: false };
-    await setMail(env, rec, b.email, true); return { ok: true };
+    await setMail(env, rec, b.email, true, b.name); return { ok: true };
   }
   throw bad('not found', 404);
 }
@@ -554,17 +554,21 @@ async function mkCode(env, extra) {
   if (rec.devWant) await env.LICENSES.put('d:' + rec.devWant, code, { expirationTtl: 30 * 86400 });
   return rec;
 }
-// Letzte angegebene E-Mail gilt (wer den Code gerade hat); alle Adressen bleiben für „Codes nochmal schicken“ verknüpft
-async function setMail(env, rec, email, save) {
-  if (!mailOk(email)) return; const m = normMail(email); if (m === rec.email) return;
-  rec.email = m; await addMail(env, m, rec.code); if (save) await store(env, rec);
+// Name, mit dem wir die Person ansprechen („Wie sollen wir dich nennen?“ in der App, sonst aus Stripe)
+export const cleanName = s => String(s || '').replace(/[<>"\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+// Letzte angegebene E-Mail und letzter Name gelten (wer den Code gerade hat); alle Adressen bleiben für „Codes nochmal schicken“ verknüpft
+async function setMail(env, rec, email, save, name) {
+  const n = cleanName(name), m = mailOk(email) ? normMail(email) : '';
+  const newMail = m && m !== rec.email, newName = n && n !== rec.name;
+  if (!newMail && !newName) return;
+  if (newName) rec.name = n;
+  if (newMail) { rec.email = m; await addMail(env, m, rec.code); }
+  if (save) await store(env, rec);
 }
 async function addMail(env, email, code) { const k = 'e:' + email, l = JSON.parse((await env.LICENSES.get(k)) || '[]'); if (!l.includes(code)) { l.push(code); await env.LICENSES.put(k, JSON.stringify(l.slice(-20))); } }
-async function sendCodes(env, to, codes) {
-  if (!env.RESEND_KEY || !env.MAIL_FROM || !codes.length) return false;
-  const one = codes.length === 1, app = env.APP_URL || 'https://christianmuck78.github.io/tonttu-cycling/';
-  const list = codes.map(c => `    ${c}`).join('\n');
-  const text = `Hallo,
+export function codesText(codes, name, app) {
+  const one = codes.length === 1, n = cleanName(name), list = codes.map(c => `    ${c}`).join('\n');
+  return `Hallo${n ? ' ' + n : ''},
 
 danke für deinen Kauf von Tonttu Cycling. ${one ? 'Dein Freischaltcode' : 'Deine Freischaltcodes'}:
 
@@ -579,6 +583,11 @@ Ein Code gilt für ein Gerät. Bekommst du ein neues Handy, antworte einfach auf
 
 Gute Fahrt!
 Tonttu Cycling`;
+}
+async function sendCodes(env, to, codes, name) {
+  if (!env.RESEND_KEY || !env.MAIL_FROM || !codes.length) return false;
+  const one = codes.length === 1, app = env.APP_URL || 'https://christianmuck78.github.io/tonttu-cycling/';
+  const text = codesText(codes, name, app);
   const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const html = `<div style="font:16px/1.5 system-ui,sans-serif;max-width:520px">${esc(text).replace(/^ {4}(.+)$/gm, '<div style="font:700 22px ui-monospace,Menlo,monospace;letter-spacing:.06em;margin:6px 0">$1</div>').replace(/\n/g, '<br>')}</div>`;
   const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json' },
@@ -607,9 +616,9 @@ async function resend(b, env) {
   if (await env.LICENSES.get(lock)) return { ok: true }; // gerade erst geschickt; gleiche Antwort, damit niemand Adressen abfragen kann
   const codes = JSON.parse((await env.LICENSES.get('e:' + email)) || '[]');
   await env.LICENSES.put(lock, '1', { expirationTtl: 600 });
-  const live = [];
-  for (const c of codes) { const r = await load(env, c); if (r && r.s !== 'off') live.push(fmtCode(c)); }
-  if (live.length) await sendCodes(env, email, live);
+  const live = []; let name = '';
+  for (const c of codes) { const r = await load(env, c); if (r && r.s !== 'off') { live.push(fmtCode(c)); if (r.name) name = r.name; } }
+  if (live.length) await sendCodes(env, email, live, name);
   return { ok: true };
 }
 
@@ -631,11 +640,13 @@ async function stripeHook(req, env) {
   if ((ev.type === 'checkout.session.completed' && o.payment_status === 'paid') || ev.type === 'checkout.session.async_payment_succeeded') {
     const sk = 's:' + o.id; if (await env.LICENSES.get(sk)) return { ok: true, dup: true };
     const email = normMail((o.customer_details && o.customer_details.email) || o.customer_email || '');
+    // Anrede: Vorname aus dem Stripe-Bezahlformular, bis die App den gewünschten Namen meldet
+    const name = cleanName(String((o.customer_details && o.customer_details.name) || '').split(' ')[0]);
     const devWant = /^[A-Za-z0-9_-]{22}$/.test(o.client_reference_id || '') ? o.client_reference_id : '';
-    const rec = await mkCode(env, { email, devWant, note: 'Stripe ' + ((o.amount_total || 0) / 100).toFixed(2) + ' ' + String(o.currency || '').toUpperCase(), src: 'stripe', session: o.id, pi: o.payment_intent || '' });
+    const rec = await mkCode(env, { email, ...(name ? { name } : {}), devWant, note: 'Stripe ' + ((o.amount_total || 0) / 100).toFixed(2) + ' ' + String(o.currency || '').toUpperCase(), src: 'stripe', session: o.id, pi: o.payment_intent || '' });
     await env.LICENSES.put(sk, rec.code);
     if (o.payment_intent) await env.LICENSES.put('p:' + o.payment_intent, rec.code);
-    const mailed = email ? await sendCodes(env, email, [fmtCode(rec.code)]) : false;
+    const mailed = email ? await sendCodes(env, email, [fmtCode(rec.code)], name) : false;
     return { ok: true, mailed };
   }
   // Erstattung oder Rückbuchung: Code sperren
