@@ -93,6 +93,7 @@ function findClimbs(tr) {
 }
 
 // ---------- Strecke als Objekt mit Hilfsfunktionen ----------
+const isFood = s => s && s.type === 'food';
 function Route(r) {
   const N = r.track.N, T = r.track, total = T.total;
   const clampI = x => Math.max(0, Math.min(N - 1, x));
@@ -100,6 +101,8 @@ function Route(r) {
   const ascAt = km => interp(T.asc, km), eleAt = km => interp(T.ele, km);
   const posAt = km => [interp(T.lat, km), interp(T.lon, km)];
   const eff = km => km + K_HM * ascAt(km);
+  // Stopps: Schlaf (type fehlt oder 'sleep') und Essen ('food'). Beide zählen als Standzeit im Plan,
+  // alles Schlaf-Spezifische (Extra-Schlaf, Etappen, Fragen zum Schlafstopp) nutzt nur die Schlafstopps.
   const stops = (r.stops || []).filter(s => s.km != null).slice().sort((a, b) => a.km - b.km);
   const start = r.start, finish = r.finish;
   // Planzeiten: Fahrzeit = Ziel − Start − Standzeiten, verteilt nach km + 0,023 × hm
@@ -108,10 +111,15 @@ function Route(r) {
   const effTot = eff(total);
   const timed = ride != null && ride > 0;
   let acc = 0;
-  const S = stops.map(s => { const arr = timed ? start + acc + ride * eff(s.km) / effTot : null; acc += (+s.hours || 0) * H; return { ...s, arr, dep: arr != null ? arr + (+s.hours || 0) * H : null }; });
+  const ALL = stops.map(s => { const arr = timed ? start + acc + ride * eff(s.km) / effTot : null; acc += (+s.hours || 0) * H; return { ...s, type: isFood(s) ? 'food' : 'sleep', arr, dep: arr != null ? arr + (+s.hours || 0) * H : null }; });
+  const S = ALL.filter(s => s.type === 'sleep'), F = ALL.filter(s => s.type === 'food');
   const segs = [];
-  { let k0 = 0, t0 = start; S.forEach(x => { segs.push({ k0, t0, k1: x.km, t1: x.arr, stop: x }); k0 = x.km; t0 = x.dep; }); segs.push({ k0, t0, k1: total, t1: finish, stop: null }); }
+  { let k0 = 0, t0 = start; ALL.forEach(x => { segs.push({ k0, t0, k1: x.km, t1: x.arr, stop: x }); k0 = x.km; t0 = x.dep; }); segs.push({ k0, t0, k1: total, t1: finish, stop: null }); }
   const segOf = km => segs.find(s => km <= s.k1) || segs[segs.length - 1];
+  // Etappen von Schlafstopp zu Schlafstopp (für Notizen)
+  const legs = [];
+  { let k0 = 0; S.forEach(x => { legs.push({ k0, k1: x.km, stop: x }); k0 = x.km; }); legs.push({ k0, k1: total, stop: null }); }
+  const legOf = km => legs.find(s => km <= s.k1) || legs[legs.length - 1];
   function planT(km) {
     if (!timed) return null;
     const s = segOf(km), f = (eff(km) - eff(s.k0)) / ((eff(s.k1) - eff(s.k0)) || 1);
@@ -125,6 +133,12 @@ function Route(r) {
       if (now < depNew) return { atStop: i, delta: Math.max(0, now - s.dep), depNew, arrLate: lateArr, stop: s };
       return { atStop: i, delta: now - s.dep, depNew, arrLate: lateArr, stop: s, overdue: true };
     }
+    // Essensstopp: während der geplanten Pause zählt die Lage bei der Ankunft, erst wer länger bleibt, verliert Zeit
+    const fi = F.findIndex(s => Math.abs(km - s.km) <= 2);
+    if (fi >= 0 && F[fi].arr != null) {
+      const s = F[fi], a = arrivals['f' + fi];
+      if (a != null && now >= a && now - a <= 6 * H) return { atStop: -1, atFood: fi, food: s, delta: Math.max(a - s.arr, now - s.dep) };
+    }
     return { atStop: -1, delta: (kmT ?? now) - planT(km) };
   }
   // Vorsprung wird am Schlafstopp zu Extra-Schlaf, Rückstand bleibt
@@ -137,7 +151,7 @@ function Route(r) {
   }
   const nextStopIndex = km => S.findIndex(s => s.km > km + 2);
   function trend(log, now) {
-    const pts = log.filter(p => now - p.t <= 3 * H && now - p.t >= 0 && S.every(s => Math.abs(p.km - s.km) > 2));
+    const pts = log.filter(p => now - p.t <= 3 * H && now - p.t >= 0 && ALL.every(s => Math.abs(p.km - s.km) > 2));
     if (pts.length < 2) return null;
     const a = pts[0], b = pts[pts.length - 1];
     if (b.t - a.t < 45 * MIN) return null;
@@ -164,7 +178,7 @@ function Route(r) {
     if (bestAfter >= 0 && bdA < bd + 3000) { best = bestAfter; bd = bdA; }
     return { km: Math.round(best * STEP * 10) / 10, off: Math.round(bd) };
   }
-  return { r, N, T, total, interp, ascAt, eleAt, posAt, eff, stops: S, segs, segOf, planT, kmAtPlanTime, situation, eta, nextStopIndex, trend, snap, locate, timed, ride, climbs: findClimbs(r.track) };
+  return { r, N, T, total, interp, ascAt, eleAt, posAt, eff, stops: S, food: F, allStops: ALL, segs, segOf, legs, legOf, planT, kmAtPlanTime, situation, eta, nextStopIndex, trend, snap, locate, timed, ride, climbs: findClimbs(r.track) };
 }
 
 // ---------- Sonne (nach SunCalc, V. Agafonkin, BSD) ----------
@@ -229,7 +243,9 @@ function answer(R, q, st) {
   if (q === 'plan') {
     if (sit.atStop >= 0 && !sit.overdue) return { title: 'Lage zum Plan', big: sit.arrLate > 5 * MIN ? `+${dur(sit.arrLate)}` : 'Im Plan', lines: [atStopTxt], speak: atStopTxt };
     const big = Math.abs(d) < 5 * MIN ? 'Im Plan' : (d > 0 ? '+' : '−') + dur(d);
-    const l1 = `${wir.Ihr} ${wir.seid} ${lateness(d)}.`, l2 = `Plan für km ${kmi(km)}: ${fmtT(R.planT(km))}. Erreicht: ${fmtT(kmT ?? now)}.`;
+    const l1 = `${wir.Ihr} ${wir.seid} ${lateness(d)}.`;
+    if (sit.food) { const l2 = `Essensstopp bei km ${kmi(sit.food.km)}: geplante Pause bis ${fmtClock(sit.food.dep)}.`; return { title: 'Lage zum Plan', big, lines: [l1, l2], speak: [l1, l2].join(' ') }; }
+    const l2 = `Plan für km ${kmi(km)}: ${fmtT(R.planT(km))}. Erreicht: ${fmtT(kmT ?? now)}.`;
     return { title: 'Lage zum Plan', big, lines: [l1, l2, trTxt].filter(Boolean), speak: [l1, trTxt].join(' ') };
   }
   if (q === 'puffer') {
@@ -258,6 +274,19 @@ function answer(R, q, st) {
     const l2 = `Noch ${kmi(rem)} km und ${hmf(hm)} hm. Ankunft etwa ${fmtT(e)}, also in ${dur(e - now)}.`;
     const l3 = `Plan: Ankunft ${fmtClock(ns.arr)}, ${String(ns.hours).replace('.', ',')} h Stopp, Abfahrt ${fmtT(ns.dep)}.`;
     return { title: 'Bis zum Schlafstopp', big: dur(e - now), lines: [l1, l2, l3], speak: `${ns.name}: noch ${kmi(rem)} Kilometer und ${hmf(hm)} Höhenmeter. Ankunft etwa ${fmtClock(e)}, in ${dur(e - now)}.` };
+  }
+  // Nächster geplanter Essensstopp: Zeit, km und Höhenmeter bis dorthin
+  if (q === 'essen') {
+    const T = 'Bis zum Essensstopp';
+    if (sit.food) { const l = `${wir.Ihr} ${wir.seid} am Essensstopp bei km ${kmi(sit.food.km)}. Geplante Pause bis ${fmtClock(sit.food.dep)}.`; return { title: T, big: fmtClock(sit.food.dep), lines: [l], speak: l }; }
+    const f = (R.food || []).find(x => x.km > km + 0.5);
+    if (!f) { const l = (R.food || []).length ? 'Kein Essensstopp mehr geplant.' : 'Keine Essensstopps geplant. Eintragen in den Einstellungen oder auf der Refill-Karte „Als Essensstopp übernehmen“.'; return { title: T, big: '–', lines: [l], speak: l }; }
+    const rem = f.km - km, hm = R.ascAt(f.km) - R.ascAt(km), h = String(f.hours).replace('.', ',');
+    const l1 = `Nächster Essensstopp bei km ${kmi(f.km)}: noch ${kmf(rem)} km und ${hmf(hm)} hm.`;
+    if (!R.timed) return { title: T, big: `${kmi(rem)} km`, lines: [l1, `Geplante Pause: ${h} h.`], speak: l1 };
+    const e = R.eta(km, d, f.km, 0, now);
+    const l2 = `Ankunft etwa ${fmtT(e)}, also in ${dur(e - now)}.`, l3 = `Plan: Ankunft ${fmtClock(f.arr)}, ${dur((+f.hours || 0) * H)} Pause.`;
+    return { title: T, big: dur(e - now), lines: [l1, l2, l3], speak: `Essensstopp: noch ${kmi(rem)} Kilometer und ${hmf(hm)} Höhenmeter. Ankunft etwa ${fmtClock(e)}, in ${dur(e - now)}.` };
   }
   if (q === 'verlegen') {
     if (ni < 0) { const l = 'Es kommt kein Schlafstopp mehr, nur noch das Ziel.'; return { title: 'Schlafstopp verlegen?', big: '–', lines: [l], speak: l }; }
@@ -315,7 +344,7 @@ function answer(R, q, st) {
     return { title: 'Hell und dunkel', big, lines: [l1], speak: l1 };
   }
   if (q === 'etappe') {
-    const s = R.segOf(km), i = R.segs.indexOf(s);
+    const s = R.legOf(km), i = R.legs.indexOf(s);
     const l1 = `Etappe ${i + 1}: km ${kmi(s.k0)}–${kmi(s.k1)}${s.stop ? `, bis ${s.stop.name}` : ', bis ins Ziel'}, ${hmf(R.ascAt(s.k1) - R.ascAt(s.k0))} hm.`;
     const note = s.stop ? s.stop.note : R.r.finishNote;
     return { title: 'Hinweise zur Etappe', big: `Etappe ${i + 1}`, lines: [l1, note || 'Keine Notiz hinterlegt (Einstellungen › Schlafstopps).'], speak: note || l1 };
@@ -385,7 +414,7 @@ function windAnswer(R, st, plan, wx, note = '') {
     // Tempo im Abschnitt aus dem Plan (ohne Schlafstopp dazwischen), sonst 25 km/h
     // Tempo in der Ebene: Plan rechnet mit km + 0,023 × hm, also Höhenmeter herausrechnen
     let spd = (R.eff(sec.k1) - R.eff(sec.k0)) / Math.max(1e-6, (t1 - t0) / H);
-    if (!(spd >= 12 && spd <= 40) || R.stops.some(x => x.km > sec.k0 + 0.5 && x.km < sec.k1 - 0.5)) spd = 25;
+    if (!(spd >= 12 && spd <= 40) || R.allStops.some(x => x.km > sec.k0 + 0.5 && x.km < sec.k1 - 0.5)) spd = 25;
     const pw = Math.round(windPower(head, spd, st.mass || 97) * 100);
     const vs = Math.round(windSpeed(head, spd, st.mass || 97));
     const pTxt = pw >= 3 ? ` Für ${Math.round(spd)} km/h in der Ebene etwa ${pw} % mehr Leistung; mit gleicher Leistung etwa ${vs} km/h.` : pw <= -3 ? ` Für ${Math.round(spd)} km/h in der Ebene etwa ${-pw} % weniger Leistung; mit gleicher Leistung etwa ${vs} km/h.` : ' Kaum Einfluss auf die Leistung.';
@@ -510,7 +539,7 @@ function parseCommand(text) {
   if (/\b(fragen|menü|menu|optionen|auswahl|hilfe)\b/.test(s)) return { type: 'menu' };
   const map = [
     ['motiv', /(motiv|aufmunter|ermutig|durchhalten|schaff ich|kann nicht mehr|keine lust)/],
-    ['verlegen', /(früher|später|verleg|verschieb|ausweich|woanders)/], ['schlaf', /(schlaf|hotel|unterkunft|übernacht|pension)/],
+    ['verlegen', /(früher|später|verleg|verschieb|ausweich|woanders)/], ['schlaf', /(schlaf|hotel|unterkunft|übernacht|pension)/], ['essen', /(essensstop|essenspause|mittagspause|mittagessen|abendessen|essensstopp)/],
     ['wind', /(wind|böe|boe|sturm)/], ['cutoff', /(cut ?off|zeitlimit|kontrollschluss|karenz)/], ['puffer', /(puffer|zielzeit|zeitziel|reserve|luft)/], ['plan', /(plan|vorsprung|rückstand|hinterher|liegen wir|wie stehen)/],
     ['hm10', /(nächsten? (10|zehn)|höhenmeter|\bhm\b|wie steil|steigung|wie hügelig|profil)/], ['anstieg', /(anstieg|berg|klettern|steig|pass\b)/],
     ['licht', /(dunkel|hell|sonne|licht|nacht)/], ['ziel', /(ziel|rest|wie weit|noch weit|insgesamt)/], ['etappe', /(etappe|hinweis|notiz)/],
@@ -605,6 +634,7 @@ function burned(R, km, rider, now, arrivals = {}, temps = [], draft = false) {
     if (km > s.km + 2) kcal += rider.weight * (s.dep - s.arr) / H;
     else if (Math.abs(km - s.km) <= 2 && arrivals[i] && now > arrivals[i]) kcal += rider.weight * Math.min(now - arrivals[i], 10 * H) / H;
   });
+  (R.food || []).forEach(s => { if (s.arr != null && km > s.km + 2) kcal += rider.weight * (s.dep - s.arr) / H; });
   return kcal;
 }
 function rideHours(R, km) { // Fahrzeit laut Plan bis km
@@ -729,21 +759,30 @@ function kvmEls(list, have = []) {
   });
   return out;
 }
-// Adresse aus OSM-Tags: „Straße 12, 12345 Ort“ (so viel, wie da ist)
-function osmAddr(t) {
+// Adresse aus OSM-Tags: „Straße 12, 12345 Ort“ (so viel, wie da ist).
+// Fehlt der Ort, kommt der nächstgelegene Ortsname dazu (near), damit Google den Laden im richtigen Dorf findet.
+function osmAddr(t, near = '') {
   const st = [t['addr:street'] || t['addr:place'] || '', t['addr:housenumber'] || ''].join(' ').trim();
-  const town = [t['addr:postcode'] || '', t['addr:city'] || (t['addr:street'] ? t['addr:place'] || '' : '')].join(' ').trim();
+  const town = [t['addr:postcode'] || '', t['addr:city'] || (t['addr:street'] ? t['addr:place'] || '' : '') || near].join(' ').trim();
   return [st, town].filter(Boolean).join(', ');
 }
+// Ortsnamen aus OSM (place=city/town/village/hamlet) -> [Name, lat, lon, Gewicht]; Weiler zählen dreifach so weit weg
+const PLACE_W = { city: 1, town: 1, village: 1, hamlet: 3 };
+const osmPlace = (t, la, lo) => t && t.name && PLACE_W[t.place] ? [t.name, la, lo, PLACE_W[t.place]] : null;
+function nearTown(places, la, lo, max = 5000) {
+  let best = '', bd = Infinity; const cl = Math.cos(la * RAD);
+  (places || []).forEach(([nm, pa, po, w]) => { const d = Math.hypot(pa - la, (po - lo) * cl) * 111195; if (d <= max && d * w < bd) { bd = d * w; best = nm; } });
+  return best;
+}
 // OSM-Element in Overpass-Form ({type, id, lat, lon | center, tags}) -> Ort [id, lat, lon, cat, name, oh, addr] oder null.
-// Dieselbe Umwandlung für Overpass, Geoapify und die eigenen Orte-Kacheln (tools/poi).
-function osmEl(e) {
+// Dieselbe Umwandlung für Overpass, Geoapify und die eigenen Orte-Kacheln (tools/poi). places: Ortsnamen (osmPlace) für Läden ohne Adresse.
+function osmEl(e, places) {
   const t = e.tags || {}, c = osmCat(t); if (c < 0) return null;
   const la = e.lat ?? (e.center && e.center.lat), lo = e.lon ?? (e.center && e.center.lon); if (la == null || lo == null) return null;
   const nm = t.name || t.brand || t.operator || '', refill = c === 0 && (t['drinking_water:refill'] === 'yes' || t.refill === 'yes') && !/^(drinking_water|water_point)$/.test(t.amenity || ''),
     wc = c === 0 && t.amenity === 'toilets';
   return [String(e.type)[0] + e.id, +(+la).toFixed(5), +(+lo).toFixed(5), c, refill ? `Refill${nm ? ': ' + nm : ''}` : wc ? `Toilette mit Trinkwasser${nm ? ': ' + nm : ''}` : nm,
-    c === 0 && t.seasonal ? 'saisonal: ' + t.seasonal : (t.opening_hours || ''), osmAddr(t)];
+    c === 0 && t.seasonal ? 'saisonal: ' + t.seasonal : (t.opening_hours || ''), osmAddr(t, places ? nearTown(places, +la, +lo) : '')];
 }
 // Orte-Kacheln: Raster von 0,25° (etwa 28 × 18 km in Mitteleuropa), Schlüssel „Zeile_Spalte“ aus floor(Grad × 4)
 const TILE = 0.25;
@@ -782,5 +821,5 @@ function placePOIs(R, els, max = 300) {
 }
 
 const CORE = { MIN, H, STEP, K_HM, haversine, parseGPX, buildTrack, findClimbs, Route, sunTimes, setTZ, fmtT, fmtClock, fmtDate, zonedToMs, msToZoned, dur, hhmm, kmf, kmi, hmf, kc, answer, speakable, parseCommand, windPlan, windAnswer, windAt, windHeads, motivation, windPower, windSpeed, bearing, compass,
-  PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, osmAddr, osmEl, TILE, tileKey, rectTiles, inRect, kvmEls, KVM_SRC, placePOIs, norm, get TZ() { return TZ; } };
+  PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, osmAddr, osmPlace, nearTown, osmEl, TILE, tileKey, rectTiles, inRect, kvmEls, KVM_SRC, placePOIs, norm, get TZ() { return TZ; } };
 if (typeof module !== 'undefined') module.exports = CORE; else window.CORE = CORE;

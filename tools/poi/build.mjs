@@ -48,23 +48,40 @@ function center(g) {
   walk(g.coordinates);
   return [(w + e) / 2, (s + n) / 2];
 }
-export function featureEl(f) {
+// osmium-Feature -> Element in Overpass-Form ({type, id, lat, lon, tags}) oder null
+export function featureObj(f) {
   const p = f.properties || {}, tags = {};
   for (const [k, v] of Object.entries(p)) if (k[0] !== '@') tags[k] = String(v);
   const type = String(p['@type'] || 'node'), id = p['@id'];
   if (id == null || !f.geometry) return null;
   const [lon, lat] = center(f.geometry);
-  // Flächen aus Relationen bekommen von osmium eine eigene Flächen-ID; @id ist die ID des Objekts selbst
-  return C.osmEl({ type, id, lat, lon, tags });
+  return { type, id, lat, lon, tags };
+}
+export function featureEl(f, places) { const o = featureObj(f); return o ? C.osmEl(o, places) : null; }
+
+// Ortsnamen in einem Raster von 0,1°, damit jeder Laden nur die Orte in seiner Nähe prüft (nearTown sucht bis 5 km)
+export function placeGrid(list) {
+  const g = new Map(), k = (la, lo) => `${Math.floor(la * 10)}_${Math.floor(lo * 10)}`;
+  list.forEach(p => { const key = k(p[1], p[2]); if (!g.has(key)) g.set(key, []); g.get(key).push(p); });
+  return (la, lo) => { const y = Math.floor(la * 10), x = Math.floor(lo * 10), out = [];
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const c = g.get(`${y + dy}_${x + dx}`); if (c) out.push(...c); }
+    return out; };
 }
 
 async function ingest(region, file, work) {
   const dir = path.join(work, 'tiles'); fs.mkdirSync(dir, { recursive: true });
-  const by = new Map(); let n = 0;
+  const by = new Map(), objs = [], places = []; let n = 0;
   const rl = readline.createInterface({ input: fs.createReadStream(file), crlfDelay: Infinity });
   for await (let line of rl) {
     line = line.replace(/^\x1e/, '').trim(); if (!line) continue;
-    const el = featureEl(JSON.parse(line)); if (!el) continue;
+    const o = featureObj(JSON.parse(line)); if (!o) continue;
+    const pl = o.type === 'node' && C.osmPlace(o.tags, o.lat, o.lon); if (pl) places.push(pl);
+    if (C.osmCat(o.tags) >= 0) objs.push(o);
+  }
+  // Läden ohne Adresse bekommen den nächsten Ortsnamen (wie bei Overpass), damit der Google-Maps-Link im richtigen Ort sucht
+  const near = placeGrid(places);
+  for (const o of objs) {
+    const el = C.osmEl(o, near(o.lat, o.lon)); if (!el) continue;
     const k = C.tileKey(el[1], el[2]); if (!by.has(k)) by.set(k, []); by.get(k).push(JSON.stringify(el)); n++;
   }
   for (const [k, list] of by) fs.appendFileSync(path.join(dir, k + '.ndjson'), list.join('\n') + '\n');

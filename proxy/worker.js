@@ -252,6 +252,12 @@ export function featToEl(f) {
   const id = raw.osm_id != null ? Math.abs(+raw.osm_id) : p.place_id;
   const [lon, lat] = f.geometry && f.geometry.type === 'Point' ? f.geometry.coordinates : [p.lon, p.lat];
   if (!tags.name && p.name) tags.name = p.name;
+  // Adresse von Geoapify, wo die OSM-Tags keine haben (für den Google-Maps-Link der App)
+  if (!tags['addr:city'] && !tags['addr:place'] && (p.city || p.village || p.town)) {
+    tags['addr:city'] = String(p.city || p.town || p.village);
+    if (!tags['addr:postcode'] && p.postcode) tags['addr:postcode'] = String(p.postcode);
+    if (!tags['addr:street'] && p.street) { tags['addr:street'] = String(p.street); if (p.housenumber) tags['addr:housenumber'] = String(p.housenumber); }
+  }
   return { type: t === 'w' ? 'way' : t === 'r' ? 'relation' : 'node', id, lat: p.lat ?? lat, lon: p.lon ?? lon, tags };
 }
 async function places(body, env) {

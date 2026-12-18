@@ -120,6 +120,7 @@ nav.tabs button.gear{flex:0 0 48px;font-size:20px}
 .stop .sh button{background:var(--card);min-height:44px}
 .stop small{color:var(--soft);font-size:14px}
 .stop small.warn{color:var(--red)}
+.stop.food{border-left:4px solid #f2b84b}
 .head3{display:grid;grid-template-columns:minmax(0,1fr) 64px 72px 44px;gap:6px;font-size:13px;color:var(--soft);margin-top:6px}
 #packEdit .pe{display:grid;grid-template-columns:minmax(0,1fr) 64px 72px 44px;gap:6px;margin-bottom:6px}
 #packEdit .pe input{padding:0 8px}

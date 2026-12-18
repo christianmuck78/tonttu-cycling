@@ -13,6 +13,7 @@ FILTER=(
   nwr/shop=bakery,pastry,butcher,supermarket,convenience,general
   n/man_made=water_tap,water_well
   n/natural=spring
+  n/place=city,town,village,hamlet
   nwr/drinking_water:refill=yes nwr/refill=yes
   wr/landuse=cemetery
 )

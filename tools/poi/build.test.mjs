@@ -30,3 +30,11 @@ test('Kacheln: Schlüssel, Rechteck und Abdeckung einer Region', () => {
   const cov = coverTiles({ type: 'Polygon', coordinates: [[[10, 47.5], [10.5, 47.5], [10.5, 48], [10, 48], [10, 47.5]]] });
   assert.ok(cov.has('190_40') && cov.has('191_41') && !cov.has('189_40'));
 });
+
+test('Laden ohne Adresse bekommt den nächsten Ortsnamen', async () => {
+  const { placeGrid } = await import('./build.mjs');
+  const near = placeGrid([['Oberdorf', 48.11, 11.51, 1], ['Fernstadt', 49.5, 12.5, 1]]);
+  const el = featureEl({ type: 'Feature', geometry: { type: 'Point', coordinates: [11.52, 48.115] }, properties: { '@type': 'node', '@id': 9, shop: 'bakery', name: 'Beck' } }, near(48.115, 11.52));
+  assert.equal(el[6], 'Oberdorf');
+  assert.deepEqual(near(49.5, 12.5).map(p => p[0]), ['Fernstadt']);
+});
