@@ -275,6 +275,19 @@ function answer(R, q, st) {
     const l3 = `Plan: Ankunft ${fmtClock(ns.arr)}, ${String(ns.hours).replace('.', ',')} h Stopp, Abfahrt ${fmtT(ns.dep)}.`;
     return { title: 'Bis zum Schlafstopp', big: dur(e - now), lines: [l1, l2, l3], speak: `${ns.name}: noch ${kmi(rem)} Kilometer und ${hmf(hm)} Höhenmeter. Ankunft etwa ${fmtClock(e)}, in ${dur(e - now)}.` };
   }
+  // Nächster geplanter Essensstopp: Zeit, km und Höhenmeter bis dorthin
+  if (q === 'essen') {
+    const T = 'Bis zum Essensstopp';
+    if (sit.food) { const l = `${wir.Ihr} ${wir.seid} am Essensstopp bei km ${kmi(sit.food.km)}. Geplante Pause bis ${fmtClock(sit.food.dep)}.`; return { title: T, big: fmtClock(sit.food.dep), lines: [l], speak: l }; }
+    const f = (R.food || []).find(x => x.km > km + 0.5);
+    if (!f) { const l = (R.food || []).length ? 'Kein Essensstopp mehr geplant.' : 'Keine Essensstopps geplant. Eintragen in den Einstellungen oder auf der Refill-Karte „Als Essensstopp übernehmen“.'; return { title: T, big: '–', lines: [l], speak: l }; }
+    const rem = f.km - km, hm = R.ascAt(f.km) - R.ascAt(km), h = String(f.hours).replace('.', ',');
+    const l1 = `Nächster Essensstopp bei km ${kmi(f.km)}: noch ${kmf(rem)} km und ${hmf(hm)} hm.`;
+    if (!R.timed) return { title: T, big: `${kmi(rem)} km`, lines: [l1, `Geplante Pause: ${h} h.`], speak: l1 };
+    const e = R.eta(km, d, f.km, 0, now);
+    const l2 = `Ankunft etwa ${fmtT(e)}, also in ${dur(e - now)}.`, l3 = `Plan: Ankunft ${fmtClock(f.arr)}, ${dur((+f.hours || 0) * H)} Pause.`;
+    return { title: T, big: dur(e - now), lines: [l1, l2, l3], speak: `Essensstopp: noch ${kmi(rem)} Kilometer und ${hmf(hm)} Höhenmeter. Ankunft etwa ${fmtClock(e)}, in ${dur(e - now)}.` };
+  }
   if (q === 'verlegen') {
     if (ni < 0) { const l = 'Es kommt kein Schlafstopp mehr, nur noch das Ziel.'; return { title: 'Schlafstopp verlegen?', big: '–', lines: [l], speak: l }; }
     if (sit.atStop >= 0 && !sit.overdue) return { title: 'Schlafstopp verlegen?', big: '–', lines: [atStopTxt], speak: atStopTxt };
@@ -526,7 +539,7 @@ function parseCommand(text) {
   if (/\b(fragen|menü|menu|optionen|auswahl|hilfe)\b/.test(s)) return { type: 'menu' };
   const map = [
     ['motiv', /(motiv|aufmunter|ermutig|durchhalten|schaff ich|kann nicht mehr|keine lust)/],
-    ['verlegen', /(früher|später|verleg|verschieb|ausweich|woanders)/], ['schlaf', /(schlaf|hotel|unterkunft|übernacht|pension)/],
+    ['verlegen', /(früher|später|verleg|verschieb|ausweich|woanders)/], ['schlaf', /(schlaf|hotel|unterkunft|übernacht|pension)/], ['essen', /(essensstop|essenspause|mittagspause|mittagessen|abendessen|essensstopp)/],
     ['wind', /(wind|böe|boe|sturm)/], ['cutoff', /(cut ?off|zeitlimit|kontrollschluss|karenz)/], ['puffer', /(puffer|zielzeit|zeitziel|reserve|luft)/], ['plan', /(plan|vorsprung|rückstand|hinterher|liegen wir|wie stehen)/],
     ['hm10', /(nächsten? (10|zehn)|höhenmeter|\bhm\b|wie steil|steigung|wie hügelig|profil)/], ['anstieg', /(anstieg|berg|klettern|steig|pass\b)/],
     ['licht', /(dunkel|hell|sonne|licht|nacht)/], ['ziel', /(ziel|rest|wie weit|noch weit|insgesamt)/], ['etappe', /(etappe|hinweis|notiz)/],
