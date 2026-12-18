@@ -395,11 +395,12 @@ async function hours(url, env) {
 //   ADMIN_TOKEN        Secret für die Verwaltung (admin.html), nur du kennst es
 //   LICENSE_REQUIRED   "1" = App zeigt die Einstiegsseite mit Codeeingabe; sonst bleibt alles frei
 //   STRIPE_WEBHOOK_SECRET  Secret des Stripe-Webhooks (whsec_…): nach jeder Zahlung entsteht ein Code
-//   RESEND_KEY, MAIL_FROM  Versand der Codes per E-Mail über Resend (MAIL_FROM z. B. "Tonttu Cycling <codes@deine-domain>")
+//   RESEND_KEY, MAIL_FROM  Versand der E-Mails über Resend (RESEND_KEY kommt als GitHub-Secret über die Bereitstellung;
+//                          MAIL_FROM Standard "Tonttu Cycling <hallo@tonttu.cc>", Domain muss bei Resend bestätigt sein)
 //   APP_URL                Adresse der App für den Link in der E-Mail (optional)
 //   WELCOME                "off" = keine Willkommens-Mail mit Anleitung nach der ersten Freischaltung
 //   GUIDE_URL              Anleitung als PDF für den Anhang (Standard: APP_URL + anleitung/Tonttu-Cycling-Anleitung-DE-EN.pdf)
-//   REPLY_TO               Antwortadresse für die E-Mails (optional, sonst MAIL_FROM)
+//   REPLY_TO               Antwortadresse für die E-Mails (Standard siehe replyTo, "off" = keine)
 //   NOTIFY_TO              Hinweis-Mail bei jeder neuen Anmeldung mit einem Code an diese Adresse (Standard siehe notifyTo, "off" = keine)
 //
 // Wege:
@@ -525,7 +526,7 @@ async function admin(req, path, env) {
   }
   if (path === '/v1/admin/welcome' && req.method === 'POST') { // Testversand der Willkommens-Mail, ohne die Adresse als „bekommen“ zu markieren
     if (!mailOk(b.email)) throw bad('E-Mail fehlt');
-    if (!env.RESEND_KEY || !env.MAIL_FROM) throw bad('RESEND_KEY und MAIL_FROM fehlen', 501);
+    if (!env.RESEND_KEY) throw bad('RESEND_KEY fehlt (GitHub-Secret RESEND_KEY anlegen, dann „Worker bereitstellen“ laufen lassen)', 501);
     return { ok: await sendWelcome(env, normMail(b.email), cleanName(b.name)) };
   }
   const rec = await load(env, b.code);
@@ -597,16 +598,18 @@ Gute Fahrt!
 Tonttu Cycling`;
 }
 async function sendCodes(env, to, codes, name) {
-  if (!env.RESEND_KEY || !env.MAIL_FROM || !codes.length) return false;
+  if (!env.RESEND_KEY || !codes.length) return false;
   const one = codes.length === 1, app = env.APP_URL || 'https://christianmuck78.github.io/tonttu-cycling/';
   const text = codesText(codes, name, app);
   const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const html = `<div style="font:16px/1.5 system-ui,sans-serif;max-width:520px">${esc(text).replace(/^ {4}(.+)$/gm, '<div style="font:700 22px ui-monospace,Menlo,monospace;letter-spacing:.06em;margin:6px 0">$1</div>').replace(/\n/g, '<br>')}</div>`;
   const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: env.MAIL_FROM, to: [to], ...replyTo(env), subject: one ? 'Dein Freischaltcode für Tonttu Cycling' : 'Deine Freischaltcodes für Tonttu Cycling', text, html }) });
+    body: JSON.stringify({ from: mailFrom(env), to: [to], ...replyTo(env), subject: one ? 'Dein Freischaltcode für Tonttu Cycling' : 'Deine Freischaltcodes für Tonttu Cycling', text, html }) });
   return r.ok;
 }
-const replyTo = env => mailOk(env.REPLY_TO) ? { reply_to: String(env.REPLY_TO).trim() } : {};
+// Standardwerte hier im Code, weil die automatische Bereitstellung nur den Code hochlädt; im Dashboard überschreibbar
+const mailFrom = env => env.MAIL_FROM || 'Tonttu Cycling <hallo@tonttu.cc>';
+const replyTo = env => { const r = env.REPLY_TO === undefined ? 'christianmuck@gmail.com' : String(env.REPLY_TO).trim(); return mailOk(r) ? { reply_to: r } : {}; };
 
 // ---------- Willkommens-Mail mit Anleitung ----------
 // Geht einmal pro E-Mail-Adresse raus, sobald ein Code zum ersten Mal mit dieser Adresse freigeschaltet
@@ -649,7 +652,7 @@ async function sendWelcome(env, to, name) {
   const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const html = `<div style="font:16px/1.5 system-ui,sans-serif;max-width:560px">${esc(text).replace(/^---$/m, '<hr style="border:0;border-top:1px solid #ccc;margin:24px 0">').replace(/(https:\/\/\S+)/g, '<a href="$1">$1</a>').replace(/\n/g, '<br>')}</div>`;
   const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: env.MAIL_FROM, to: [to], ...replyTo(env), subject, text, html, attachments: [{ filename: GUIDE_FILE, path: guide }] }) });
+    body: JSON.stringify({ from: mailFrom(env), to: [to], ...replyTo(env), subject, text, html, attachments: [{ filename: GUIDE_FILE, path: guide }] }) });
   return r.ok;
 }
 // Hinweis an den Betreiber: einmal pro Code, sobald er zum ersten Mal genutzt wird (Freischaltung oder Testphase)
@@ -667,19 +670,19 @@ Zeit:   ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 // Im Dashboard NOTIFY_TO setzen, um sie zu ändern, oder auf "off" zum Abschalten.
 const notifyTo = env => env.NOTIFY_TO === undefined ? 'christianmuck@gmail.com' : String(env.NOTIFY_TO).trim();
 async function notifyNew(env, rec, ctx) {
-  const to = notifyTo(env); if (!mailOk(to) || !env.RESEND_KEY || !env.MAIL_FROM) return;
+  const to = notifyTo(env); if (!mailOk(to) || !env.RESEND_KEY) return;
   const k = 'n:' + normCode(rec.code);
   const job = (async () => {
     if (await env.LICENSES.get(k)) return;
     await env.LICENSES.put(k, String(Date.now())); // vor dem Versand markieren: lieber ein Hinweis zu wenig als doppelt
     await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: env.MAIL_FROM, to: [to], ...(mailOk(rec.email) ? { reply_to: rec.email } : {}), subject: `Neue Anmeldung: ${rec.name || rec.email || rec.code}`, text: notifyText(rec) }) });
+      body: JSON.stringify({ from: mailFrom(env), to: [to], ...(mailOk(rec.email) ? { reply_to: rec.email } : {}), subject: `Neue Anmeldung: ${rec.name || rec.email || rec.code}`, text: notifyText(rec) }) });
   })().catch(() => {});
   if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(job); else await job;
 }
 // Nach der Antwort an die App verschicken (ctx.waitUntil), damit die Freischaltung nicht wartet; Fehler stören die Freischaltung nie
 async function welcome(env, rec, ctx) {
-  if (!rec.email || String(env.WELCOME || '') === 'off' || !env.RESEND_KEY || !env.MAIL_FROM) return;
+  if (!rec.email || String(env.WELCOME || '') === 'off' || !env.RESEND_KEY) return;
   const k = 'w:' + rec.email;
   const job = (async () => {
     if (await env.LICENSES.get(k)) return; // schon bekommen (auch mit einem anderen Code oder nach Gerätewechsel)
