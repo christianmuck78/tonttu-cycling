@@ -344,13 +344,19 @@ async function hours(url, env) {
 //   LICENSES           KV-Namespace (Bindung in wrangler.toml)
 //   ADMIN_TOKEN        Secret für die Verwaltung (admin.html), nur du kennst es
 //   LICENSE_REQUIRED   "1" = App zeigt die Einstiegsseite mit Codeeingabe; sonst bleibt alles frei
+//   STRIPE_WEBHOOK_SECRET  Secret des Stripe-Webhooks (whsec_…): nach jeder Zahlung entsteht ein Code
+//   RESEND_KEY, MAIL_FROM  Versand der Codes per E-Mail über Resend (MAIL_FROM z. B. "Tonttu Cycling <codes@deine-domain>")
+//   APP_URL                Adresse der App für den Link in der E-Mail (optional)
 //
 // Wege:
 //   POST /v1/license/activate { code, pub, ts, sig } -> { ok, code, dev } | { ok:false, reason }
 //   POST /v1/license/check    { code, ts, sig }      -> { ok } | { ok:false, reason }
+//   POST /v1/license/claim    { pub, ts, sig }       -> { ok, code } wenn für dieses Gerät bezahlt wurde (Stripe client_reference_id)
+//   POST /v1/license/resend   { email }              -> { ok } schickt die Codes zu dieser Adresse nochmal (höchstens alle 10 Minuten)
+//   POST /v1/stripe/webhook                          -> Stripe-Ereignisse: Zahlung -> Code + E-Mail, Erstattung/Rückbuchung -> Code sperren
 //   Verwaltung, mit Kopfzeile Authorization: Bearer <ADMIN_TOKEN>:
 //   GET  /v1/admin/codes                    -> { codes: [{ code, s, note, made, bound, moves }] }
-//   POST /v1/admin/codes { n, note }        -> { codes: ["ABCD-EFGH-JKLM", …] }
+//   POST /v1/admin/codes { n, note, email } -> { codes: ["ABCD-EFGH-JKLM", …], mailed } (mit email: Codes gehen per E-Mail raus)
 //   POST /v1/admin/release { code }         -> Code wieder frei für ein neues Gerät (Gerätewechsel)
 //   POST /v1/admin/revoke { code }          -> Code gesperrt (z. B. nach Erstattung)
 
@@ -390,7 +396,7 @@ const kvKey = code => 'c:' + normCode(code);
 async function load(env, code) { const v = await env.LICENSES.get(kvKey(code)); return v ? JSON.parse(v) : null; }
 async function store(env, rec) {
   // Metadaten fürs Auflisten, ohne jeden Eintrag einzeln zu lesen
-  await env.LICENSES.put(kvKey(rec.code), JSON.stringify(rec), { metadata: { s: rec.s, note: rec.note || '', made: rec.made, bound: rec.bound || 0, moves: rec.moves || 0 } });
+  await env.LICENSES.put(kvKey(rec.code), JSON.stringify(rec), { metadata: { s: rec.s, note: rec.note || '', email: rec.email || '', made: rec.made, bound: rec.bound || 0, moves: rec.moves || 0, src: rec.src || '' } });
 }
 
 async function activate(b, env) {
@@ -436,9 +442,10 @@ async function admin(req, path, env) {
   }
   const b = await req.json().catch(() => ({}));
   if (path === '/v1/admin/codes' && req.method === 'POST') {
-    const n = Math.min(100, Math.max(1, parseInt(b.n, 10) || 1)), note = String(b.note || '').slice(0, 120), codes = [];
-    for (let i = 0; i < n; i++) { let code; do code = newCode(); while (await load(env, code)); await store(env, { code, s: 'new', note, made: Date.now(), moves: 0 }); codes.push(code); }
-    return { codes };
+    const n = Math.min(100, Math.max(1, parseInt(b.n, 10) || 1)), note = String(b.note || '').slice(0, 120), email = mailOk(b.email) ? normMail(b.email) : '', codes = [];
+    for (let i = 0; i < n; i++) codes.push((await mkCode(env, { note, email, src: 'admin' })).code);
+    const mailed = email ? await sendCodes(env, email, codes) : false;
+    return { codes, mailed };
   }
   const rec = await load(env, b.code);
   if (!rec) throw bad('Code unbekannt', 404);
@@ -449,12 +456,114 @@ async function admin(req, path, env) {
 
 // Antwort für /v1/license/* und /v1/admin/*, sonst null
 export async function license(req, path, env) {
-  if (!path.startsWith('/v1/license/') && !path.startsWith('/v1/admin/')) return null;
+  if (!path.startsWith('/v1/license/') && !path.startsWith('/v1/admin/') && path !== '/v1/stripe/webhook') return null;
   if (!env.LICENSES) throw bad('Freischaltcodes nicht eingerichtet', 501);
+  if (path === '/v1/stripe/webhook' && req.method === 'POST') return stripeHook(req, env);
   if (path.startsWith('/v1/admin/')) return admin(req, path, env);
   if (req.method !== 'POST') throw bad('not found', 404);
   const b = await req.json().catch(() => { throw bad('JSON erwartet'); });
   if (path === '/v1/license/activate') return activate(b, env);
   if (path === '/v1/license/check') return check(b, env);
+  if (path === '/v1/license/claim') return claim(b, env);
+  if (path === '/v1/license/resend') return resend(b, env);
   throw bad('not found', 404);
+}
+
+// ---------- Kauf über Stripe, E-Mail ----------
+const normMail = e => String(e || '').trim().toLowerCase();
+const mailOk = e => /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i.test(String(e || '').trim());
+async function mkCode(env, extra) {
+  let code; do code = newCode(); while (await load(env, code));
+  const rec = { code, s: 'new', made: Date.now(), moves: 0, ...extra };
+  await store(env, rec);
+  if (rec.email) { const k = 'e:' + rec.email, l = JSON.parse((await env.LICENSES.get(k)) || '[]'); l.push(code); await env.LICENSES.put(k, JSON.stringify(l.slice(-20))); }
+  if (rec.devWant) await env.LICENSES.put('d:' + rec.devWant, code, { expirationTtl: 30 * 86400 });
+  return rec;
+}
+async function sendCodes(env, to, codes) {
+  if (!env.RESEND_KEY || !env.MAIL_FROM || !codes.length) return false;
+  const one = codes.length === 1, app = env.APP_URL || 'https://christianmuck78.github.io/tonttu-cycling/';
+  const list = codes.map(c => `    ${c}`).join('\n');
+  const text = `Hallo,
+
+danke für deinen Kauf von Tonttu Cycling. ${one ? 'Dein Freischaltcode' : 'Deine Freischaltcodes'}:
+
+${list}
+
+So geht es weiter:
+1. Öffne ${app} auf deinem Handy und installiere Tonttu, wie auf der Seite beschrieben
+   (iPhone: Safari › Teilen › Zum Home-Bildschirm, Android: Chrome › ⋮ › App installieren).
+2. Öffne Tonttu über das neue Symbol und gib den Code ein.
+
+Ein Code gilt für ein Gerät. Bekommst du ein neues Handy, antworte einfach auf diese E-Mail.
+
+Gute Fahrt!
+Tonttu Cycling`;
+  const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const html = `<div style="font:16px/1.5 system-ui,sans-serif;max-width:520px">${esc(text).replace(/^ {4}(.+)$/gm, '<div style="font:700 22px ui-monospace,Menlo,monospace;letter-spacing:.06em;margin:6px 0">$1</div>').replace(/\n/g, '<br>')}</div>`;
+  const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject: one ? 'Dein Freischaltcode für Tonttu Cycling' : 'Deine Freischaltcodes für Tonttu Cycling', text, html }) });
+  return r.ok;
+}
+
+// App fragt nach dem Bezahlen: gibt es einen Code für dieses Gerät? Dann gleich binden.
+async function claim(b, env) {
+  const pub = cleanJwk(b.pub);
+  if (!fresh(b.ts)) return { ok: false, reason: 'clock' };
+  if (!(await verify(pub, signText('claim', '', b.ts), b.sig))) return { ok: false, reason: 'signature' };
+  const dev = await devId(pub), code = await env.LICENSES.get('d:' + dev);
+  if (!code) return { ok: false, reason: 'none' };
+  const rec = await load(env, code);
+  if (!rec || rec.s === 'off') return { ok: false, reason: 'none' };
+  if (rec.s === 'bound') return rec.dev === dev ? { ok: true, code: fmtCode(code), dev } : { ok: false, reason: 'none' };
+  Object.assign(rec, { s: 'bound', dev, pub, bound: Date.now() });
+  await store(env, rec);
+  return { ok: true, code: fmtCode(code), dev };
+}
+
+async function resend(b, env) {
+  if (!mailOk(b.email)) return { ok: false, reason: 'email' };
+  const email = normMail(b.email), lock = 'r:' + email;
+  if (await env.LICENSES.get(lock)) return { ok: true }; // gerade erst geschickt; gleiche Antwort, damit niemand Adressen abfragen kann
+  const codes = JSON.parse((await env.LICENSES.get('e:' + email)) || '[]');
+  await env.LICENSES.put(lock, '1', { expirationTtl: 600 });
+  const live = [];
+  for (const c of codes) { const r = await load(env, c); if (r && r.s !== 'off') live.push(fmtCode(c)); }
+  if (live.length) await sendCodes(env, email, live);
+  return { ok: true };
+}
+
+// Stripe-Signatur: HMAC-SHA256 über "t.payload", Kopfzeile Stripe-Signature: t=…,v1=…
+export async function stripeSigOk(payload, header, secret, now = Date.now()) {
+  const parts = Object.fromEntries(String(header || '').split(',').map(x => x.split('=')).filter(x => x.length === 2 && x[0] !== 'v1'));
+  const v1 = String(header || '').split(',').filter(x => x.startsWith('v1=')).map(x => x.slice(3));
+  const t = +parts.t; if (!t || Math.abs(now / 1000 - t) > 300 || !v1.length) return false;
+  const k = await crypto.subtle.importKey('raw', enc(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = [...new Uint8Array(await crypto.subtle.sign('HMAC', k, enc(`${t}.${payload}`)))].map(x => x.toString(16).padStart(2, '0')).join('');
+  return v1.some(v => same(v, mac));
+}
+async function stripeHook(req, env) {
+  if (!env.STRIPE_WEBHOOK_SECRET) throw bad('Stripe nicht eingerichtet', 501);
+  const payload = await req.text();
+  if (!(await stripeSigOk(payload, req.headers.get('Stripe-Signature'), env.STRIPE_WEBHOOK_SECRET))) throw bad('Signatur ungültig', 400);
+  const ev = JSON.parse(payload), o = (ev.data && ev.data.object) || {};
+  // Karte und PayPal: sofort bezahlt; SEPA-Lastschrift: erst mit async_payment_succeeded
+  if ((ev.type === 'checkout.session.completed' && o.payment_status === 'paid') || ev.type === 'checkout.session.async_payment_succeeded') {
+    const sk = 's:' + o.id; if (await env.LICENSES.get(sk)) return { ok: true, dup: true };
+    const email = normMail((o.customer_details && o.customer_details.email) || o.customer_email || '');
+    const devWant = /^[A-Za-z0-9_-]{22}$/.test(o.client_reference_id || '') ? o.client_reference_id : '';
+    const rec = await mkCode(env, { email, devWant, note: 'Stripe ' + ((o.amount_total || 0) / 100).toFixed(2) + ' ' + String(o.currency || '').toUpperCase(), src: 'stripe', session: o.id, pi: o.payment_intent || '' });
+    await env.LICENSES.put(sk, rec.code);
+    if (o.payment_intent) await env.LICENSES.put('p:' + o.payment_intent, rec.code);
+    const mailed = email ? await sendCodes(env, email, [fmtCode(rec.code)]) : false;
+    return { ok: true, mailed };
+  }
+  // Erstattung oder Rückbuchung: Code sperren
+  if (ev.type === 'charge.refunded' || ev.type === 'charge.dispute.created') {
+    const code = o.payment_intent && await env.LICENSES.get('p:' + o.payment_intent);
+    const rec = code && await load(env, code);
+    if (rec && (ev.type === 'charge.dispute.created' || o.refunded)) { rec.s = 'off'; await store(env, rec); }
+    return { ok: true };
+  }
+  return { ok: true, ignored: ev.type };
 }
