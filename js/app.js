@@ -62,7 +62,7 @@ function rebuildR() { if (!ROUTE) return; R = C.Route(ROUTE); if (ROUTE.pois) PO
 let lastSpeak = '';
 const say = text => { lastSpeak = text; if (!SET.tts || !text) return; VOICE.speak(C.speakable(text), { voice: SET.voice, rate: SET.rate }); };
 const hush = () => { try { speechSynthesis.cancel(); } catch (e) {} };
-// Name aus „Wie sollen wir dich nennen?“ (Einstiegsseite, js/license.js): wird zum Fahrernamen und steht in den Ansagen
+// Name aus „Wie darf ich dich nennen?“ (Einstiegsseite, js/license.js): wird zum Fahrernamen und steht in den Ansagen
 const licName = () => { try { const l = window.TonttuLicense && TonttuLicense.state.license; return String((l && l.name) || '').trim(); } catch (e) { return ''; } };
 const myName = () => String((SET.riders[0] && SET.riders[0].name) || '').trim();
 function applyName(n) {
