@@ -3,7 +3,7 @@
 # beta  -> Testkanal unter https://beta.<projekt>.pages.dev, ohne die Tester auf main zu stören
 # Ohne die Secrets CLOUDFLARE_API_TOKEN und CLOUDFLARE_ACCOUNT_ID passiert nichts (Warnung, kein Fehler),
 # GitHub Pages läuft bis zum Umzug unverändert weiter. Der Token braucht dafür zusätzlich
-# „Konto › Cloudflare Pages › Bearbeiten“. Einrichtung: docs/umzug-privat.md
+# „Konto › Cloudflare Pages › Bearbeiten“. Einrichtung: docs/umzug-tonttu-cc.md
 name: App bereitstellen (Cloudflare Pages)
 
 on:
