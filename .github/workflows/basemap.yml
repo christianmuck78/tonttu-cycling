@@ -1,0 +1,82 @@
+# Lädt einmal im Monat die Grundkarte für Europa (Protomaps-Basemap aus OpenStreetMap) nach Cloudflare R2.
+# Läuft von selbst; der Worker (proxy/) liefert die Kacheln unter /v1/map/ aus. Einrichtung: proxy/README.md, „Eigene Grundkarte“.
+# Zugangsdaten wie beim Orte-Job: Secrets R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, Variable R2_BUCKET.
+name: Grundkarte laden
+
+on:
+  schedule:
+    - cron: '23 3 3 * *'   # am 3. jedes Monats, 03:23 UTC
+  workflow_dispatch:
+    inputs:
+      maxzoom:
+        description: 'Höchste Zoomstufe (14 reicht: die App vergrößert die Vektorkacheln selbst weiter)'
+        required: false
+        default: '14'
+      bbox:
+        description: 'Gebiet West,Süd,Ost,Nord'
+        required: false
+        default: '-25,27,45,72'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: basemap
+  cancel-in-progress: false
+
+jobs:
+  load:
+    if: ${{ vars.R2_BUCKET != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      MAXZOOM: ${{ github.event.inputs.maxzoom || '14' }}
+      BBOX: ${{ github.event.inputs.bbox || '-25,27,45,72' }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+      ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      BUCKET: ${{ vars.R2_BUCKET }}
+    steps:
+      - name: Platz schaffen (die Europa-Datei hat einige zehn GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          df -h /
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: pmtiles-Werkzeug holen
+        run: |
+          go install github.com/protomaps/go-pmtiles@latest
+          sudo mv "$(go env GOPATH)/bin/go-pmtiles" /usr/local/bin/pmtiles
+      - name: Neuesten Protomaps-Stand finden
+        run: |
+          for i in $(seq 0 14); do
+            d=$(date -u -d "-$i day" +%Y%m%d)
+            for host in https://build.protomaps.com https://maps.protomaps.com/builds; do
+              if curl -sfI "$host/$d.pmtiles" >/dev/null; then echo "SRC=$host/$d.pmtiles" >> "$GITHUB_ENV"; echo "DAY=$d" >> "$GITHUB_ENV"; echo "Stand $d von $host"; exit 0; fi
+            done
+          done
+          echo "::error::Kein Protomaps-Stand der letzten 14 Tage gefunden"; exit 1
+      - name: Europa ausschneiden
+        run: |
+          pmtiles extract "$SRC" europe.pmtiles --bbox="$BBOX" --maxzoom="$MAXZOOM" --download-threads=8
+          ls -lh europe.pmtiles
+      - name: Nach Cloudflare R2 hochladen
+        run: |
+          aws configure set default.s3.multipart_chunksize 64MB
+          aws configure set default.s3.max_concurrent_requests 16
+          FILE="europe-$DAY.pmtiles"
+          aws s3 cp europe.pmtiles "s3://$BUCKET/map/$FILE" --endpoint-url "$ENDPOINT" --only-show-errors
+          # Info für den Worker; erst nach dem Hochladen, damit nie eine halbe Datei aktuell ist
+          node -e 'const [f,b,z,bb]=process.argv.slice(1);console.log(JSON.stringify({file:f,built:b,minzoom:0,maxzoom:+z,bounds:bb.split(",").map(Number),src:"Protomaps Basemap, © OpenStreetMap-Mitwirkende (ODbL)"}))' "$FILE" "$DAY" "$MAXZOOM" "$BBOX" > current.json
+          aws s3 cp current.json "s3://$BUCKET/map/current.json" --endpoint-url "$ENDPOINT" --content-type application/json --only-show-errors
+          # ältere Karten löschen (kosten sonst Speicher); vorher warten, bis alle Worker die neue Datei kennen (sie fragen alle 5 Minuten nach)
+          sleep 600
+          aws s3 ls "s3://$BUCKET/map/" --endpoint-url "$ENDPOINT" | awk '{print $4}' | grep -E '^europe-[0-9]+\.pmtiles$' | grep -vx "$FILE" | while read -r old; do
+            aws s3 rm "s3://$BUCKET/map/$old" --endpoint-url "$ENDPOINT" --only-show-errors
+          done
+          echo "Grundkarte $FILE: $(du -h europe.pmtiles | cut -f1)" >> "$GITHUB_STEP_SUMMARY"

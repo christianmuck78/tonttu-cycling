@@ -21,6 +21,20 @@ const SHARE = (() => {
     });
   }
 
+  // Eigene Grundkarte (o.map, Vektorkacheln vom Dienst-Server) mit protomaps-leaflet zeichnen; false, wenn es nicht klappt
+  let pmP = null;
+  const loadPm = () => window.protomapsL ? Promise.resolve() : (pmP = pmP || new Promise((ok, bad) => { const js = document.createElement('script'); js.src = 'lib/protomaps-leaflet.js?v=1'; js.onload = ok; js.onerror = e => { pmP = null; bad(e); }; document.head.appendChild(js); }));
+  async function drawVector(g, map, cx, cy, z, sc) {
+    try {
+      await loadPm();
+      const ws = 256 * 2 ** z, lon = cx / ws * 360 - 180, lat = Math.atan(Math.sinh(Math.PI - 2 * Math.PI * cy / ws)) * 180 / Math.PI;
+      const st = new protomapsL.Static({ url: map.url, flavor: 'light', lang: 'de', maxDataZoom: map.maxzoom || 14 });
+      const off = document.createElement('canvas'); off.width = W; off.height = MAPH;
+      await Promise.race([st.drawContext(off.getContext('2d'), W, MAPH, { x: lon, y: lat }, z + Math.log2(sc)), new Promise((_, bad) => setTimeout(() => bad(new Error('timeout')), 12000))]);
+      g.drawImage(off, 0, TOP); return true;
+    } catch (e) { return false; }
+  }
+
   function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
   function fit(g, text, max, size, weight, font) { let s = size; do { g.font = `${weight} ${s}px ${font}`; s -= 2; } while (g.measureText(text).width > max && s > 18); return text; }
 
@@ -50,7 +64,8 @@ const SHARE = (() => {
     g.save(); g.beginPath(); g.rect(0, TOP, W, MAPH); g.clip();
     g.fillStyle = '#e8e4da'; g.fillRect(0, TOP, W, MAPH);
     let tileOk = false;
-    if (tiles) {
+    if (tiles && o.map && await drawVector(g, o.map, cx, cy, z, sc)) tileOk = 'osm';
+    else if (tiles) {
       const x0 = Math.floor((cx - W / 2 / sc) / 256), x1 = Math.floor((cx + W / 2 / sc) / 256);
       const y0 = Math.max(0, Math.floor((cy - MAPH / 2 / sc) / 256)), y1 = Math.min(2 ** z - 1, Math.floor((cy + MAPH / 2 / sc) / 256));
       const jobs = [];
@@ -82,7 +97,7 @@ const SHARE = (() => {
     }
     g.restore();
     g.font = `500 17px ${FONT2}`; g.fillStyle = 'rgba(29,33,37,.75)'; g.textAlign = 'right';
-    g.fillText(tileOk ? 'Karte © Esri, HERE, Garmin, © OpenStreetMap' : 'Strecke © OpenStreetMap-Mitwirkende', W - 12, TOP + MAPH - 10); g.textAlign = 'left';
+    g.fillText(tileOk === 'osm' ? 'Karte: Protomaps © OpenStreetMap-Mitwirkende' : tileOk ? 'Karte © Esri, HERE, Garmin, © OpenStreetMap' : 'Strecke © OpenStreetMap-Mitwirkende', W - 12, TOP + MAPH - 10); g.textAlign = 'left';
 
     // Höhenprofil
     const ele = o.ele, n = ele.length, es = o.eleStep || o.kmStep, top = PROFY + 46, bot = PROFY + PROFH - 34, L0 = 40, L1 = W - 40;

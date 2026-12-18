@@ -12,3 +12,8 @@ ALLOWED_ORIGINS = "https://christianmuck78.github.io,capacitor://localhost,https
 [[r2_buckets]]
 binding = "POI"
 bucket_name = "tonttu-poi"
+
+# Grundkarte (Protomaps aus OpenStreetMap), derselbe Bucket; gefüllt von .github/workflows/basemap.yml
+[[r2_buckets]]
+binding = "MAP"
+bucket_name = "tonttu-poi"

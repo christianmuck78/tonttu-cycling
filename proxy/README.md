@@ -2,6 +2,7 @@
 
 Ein kleiner Cloudflare Worker. Er hält die API-Schlüssel aus dem Repo und vom Handy fern und liefert der App:
 - Orte entlang der Strecke und die Ortssuche über **Geoapify** (Daten aus OpenStreetMap),
+- die **eigene Grundkarte** (Protomaps-Vektorkarte aus OpenStreetMap für Europa) statt Esri, aus demselben R2-Bucket,
 - die **eigenen Orte-Kacheln** (Verpflegungsorte in Europa, vorab aus OpenStreetMap gebaut) aus einem R2-Bucket,
 - den Schlüssel für die **Google-Karte** und **Öffnungszeiten von Google**, wenn man einen Ort auf der Karte antippt,
 - später das Wetter über **Apple WeatherKit**.
@@ -99,3 +100,20 @@ Die Kacheln für Europa sind einige hundert MB groß. Lizenz: ODbL, Hinweis „�
 6. In der App ⚙ › Dienste „Übernehmen und prüfen“: dort steht dann „Eigene Orte-Kacheln: ja“.
 
 Bauen lässt es sich auch lokal (Linux oder Mac mit `osmium-tool` und Node 22): `POI_ONLY=bayern tools/poi/build.sh`, Ergebnis in `out/`.
+
+## Eigene Grundkarte (statt Esri)
+
+Die Kartenbilder des OpenStreetMap-Servers sind für eine Bezahl-App nicht erlaubt, Esri kostet bei vielen Nutzern Geld.
+Deshalb lädt ein zweiter GitHub-Job (`.github/workflows/basemap.yml`) am 3. jedes Monats die aktuelle Protomaps-Basemap
+(Vektorkacheln aus OpenStreetMap, ODbL) für Europa bis Zoomstufe 14 als eine PMTiles-Datei in denselben Bucket (`map/`).
+Der Worker liest daraus einzelne Kacheln (`/v1/map/z/x/y.mvt`), die App zeichnet sie mit `lib/protomaps-leaflet.js`
+und speichert gesehene Kacheln für offline. Auch das Teilen-Bild nutzt diese Karte. Ohne Bindung bleibt alles bei Esri.
+
+Kosten: Die Europa-Datei ist geschätzt 15 bis 25 GB groß (die genaue Größe steht nach dem ersten Lauf in dessen Zusammenfassung).
+R2 kostet über den freien 10 GB 0,015 $ je GB und Monat, also etwa 0,10 bis 0,25 $ im Monat. Abrufe sind frei.
+Jede Kachel ist eine Anfrage an den Worker; der Gratis-Tarif hat 100.000 am Tag. Bei vielen Nutzern reicht Workers Paid (5 $ im Monat, 10 Mio. Anfragen).
+
+1. Voraussetzung: R2-Bucket, API-Token und GitHub-Secrets wie bei den Orte-Kacheln (Schritte 1 bis 3 oben).
+2. Actions › „Grundkarte laden“ › Run workflow (dauert etwa 30 bis 90 Minuten). Danach läuft er monatlich von selbst.
+3. Worker: zweite Bindung › R2-Bucket, Variablenname `MAP`, Bucket `tonttu-poi`; neuen `worker.js` bereitstellen.
+4. In der App ⚙ › Dienste „Übernehmen und prüfen“: „Karte: eigene OpenStreetMap-Karte“.

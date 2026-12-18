@@ -21,13 +21,13 @@ const saveSet = () => { try { localStorage.setItem(KEY, JSON.stringify(SET)); } 
 const PROXY = () => String(SET.proxy || (typeof TONTTU_PROXY === 'string' ? TONTTU_PROXY : '') || '').trim().replace(/\/+$/, '');
 async function px(path, opt) { const r = await fetch(PROXY() + path, opt); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
 // Was der Dienst-Server kann (aus /v1/ping): Wetter nur, wenn dort WeatherKit-Schlüssel hinterlegt sind, sonst bleibt Open-Meteo.
-let PXCAP = { weather: false, places: false, map: false, hours: false, poi: false, mapsKey: '' };
+let PXCAP = { weather: false, places: false, map: false, hours: false, poi: false, basemap: false, mapsKey: '' };
 const WXP = () => PROXY() && PXCAP.weather ? PROXY() : '';
 const PLP = () => PROXY() && PXCAP.places ? PROXY() : '';
 // Eigene Orte-Kacheln (vorab aus OpenStreetMap gebaut, im Worker aus R2): schnell und auch kommerziell erlaubt
 const POIP = () => PROXY() && PXCAP.poi && typeof caches !== 'undefined' ? PROXY() : '';
 async function pxPing() { if (!PROXY()) { PXCAP = { weather: false, places: false, map: false, hours: false, mapsKey: '' }; return PXCAP; }
-  const j = await px('/v1/ping'); PXCAP = { weather: !!j.weather, places: !!j.places, map: !!j.map, hours: !!j.hours, poi: !!j.poi, mapsKey: String(j.mapsKey || '') }; SET.pxCap = PXCAP; saveSet(); PIDX = null; return PXCAP; }
+  const j = await px('/v1/ping'); PXCAP = { weather: !!j.weather, places: !!j.places, map: !!j.map, hours: !!j.hours, poi: !!j.poi, basemap: !!j.basemap, mapsKey: String(j.mapsKey || '') }; SET.pxCap = PXCAP; saveSet(); PIDX = null; return PXCAP; }
 const WX_DAYS = () => WXP() ? 10 : 16;
 const WX_SRC = () => WXP() ? { text: 'Wetterdaten:  Weather · Datenquellen', href: 'https://developer.apple.com/weatherkit/data-source-attribution/' } : null;
 
@@ -350,6 +350,7 @@ function shareData(gp) {
       sub: (who ? who + ' · ' : '') + `Stand ${C.fmtT(n)}${SET.test.on ? ' (Test)' : ''}`, foot,
       pts, kmStep: STEP * step, ele: R.T.ele, eleStep: STEP, total: tot, km, pos: km != null || pos ? pos : null, posLabel: km != null ? `km ${C.kmi(km)}` : 'hier',
       stops: R.stops.map(s => { const [lat, lon] = R.posAt(s.km); return { lat, lon, km: s.km, name: s.name.split(/[ ,]/)[0] }; }),
+      map: MAPP() && SET.mapInfo ? { url: `${MAPP()}/v1/map/{z}/{x}/{y}.mvt?v=${encodeURIComponent(SET.mapInfo.file)}`, maxzoom: SET.mapInfo.maxzoom } : null,
       profRight: `${C.kmi(tot)} km · ${C.kmi(R.ascAt(tot))} hm` }
   };
 }
@@ -745,6 +746,23 @@ function loadGoogleMaps(key) {
   }).catch(e => { gmapsP = null; throw e; });
   return gmapsP;
 }
+// Eigene Grundkarte (Protomaps-Vektorkacheln aus OpenStreetMap über den Dienst-Server); ersetzt Esri, geht offline aus dem Speicher
+const MAPP = () => PROXY() && PXCAP.basemap ? PROXY() : '';
+let pmP = null;
+function loadProtomaps() { if (window.protomapsL) return Promise.resolve(); if (pmP) return pmP;
+  pmP = new Promise((ok, bad) => { const js = document.createElement('script'); js.src = 'lib/protomaps-leaflet.js?v=1'; js.onload = ok; js.onerror = e => { pmP = null; bad(e); }; document.head.appendChild(js); }); return pmP; }
+async function mapInfoGet() {
+  if (navigator.onLine) try { const j = await px('/v1/map/info'); if (j && j.file) { SET.mapInfo = { file: String(j.file), maxzoom: +j.maxzoom || 14 }; saveSet(); } } catch (e) { /* letzter bekannter Stand */ }
+  return SET.mapInfo || null;
+}
+async function osmLayer(attr) {
+  if (!MAPP()) return null;
+  try { await loadProtomaps(); const info = await mapInfoGet(); if (!info) return null;
+    const dark = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches;
+    return protomapsL.leafletLayer({ url: `${MAPP()}/v1/map/{z}/{x}/{y}.mvt?v=${encodeURIComponent(info.file)}`, flavor: dark ? 'dark' : 'light', lang: 'de', maxDataZoom: info.maxzoom, maxZoom: 19,
+      attribution: 'Karte: <a href="https://protomaps.com">Protomaps</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>; ' + attr });
+  } catch (e) { return null; }
+}
 function vpInitMap() {
   if (vpMap) { vpMap.invalidateSize(); return; }
   loadLeaflet().then(async () => {
@@ -752,7 +770,10 @@ function vpInitMap() {
     vpMap = L.map('vpMap', { zoomControl: true });
     if (POS) vpMap.setView([POS.lat, POS.lon], 14); else vpFitAhead(true);
     const osmAttr = 'Orte © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Refill: <a href="https://kartevonmorgen.org/">Karte von morgen</a>';
-    const esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, crossOrigin: true, attribution: 'Karte © Esri, HERE, Garmin, © OpenStreetMap; ' + osmAttr });
+    // Offline-Karte: eigene OSM-Karte, wenn der Dienst-Server sie hat, sonst Esri
+    const osm = await osmLayer(osmAttr);
+    if (!vpMap) return;
+    const esri = osm || L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, crossOrigin: true, attribution: 'Karte © Esri, HERE, Garmin, © OpenStreetMap; ' + osmAttr });
     let goog = null;
     if (PXCAP.map && PXCAP.mapsKey && navigator.onLine && SET.mapBase !== 'esri') {
       try { await loadGoogleMaps(PXCAP.mapsKey); goog = L.gridLayer.googleMutant({ type: 'roadmap', maxZoom: 19, attribution: osmAttr }); } catch (e) { goog = null; }
@@ -760,7 +781,7 @@ function vpInitMap() {
     if (!vpMap) return;
     (goog || esri).addTo(vpMap); vpGoogle = !!goog;
     if (goog) {
-      L.control.layers({ 'Google': goog, 'Esri (offline)': esri }, null, { position: 'topright' }).addTo(vpMap);
+      L.control.layers({ 'Google': goog, [osm ? 'OpenStreetMap (offline)' : 'Esri (offline)']: esri }, null, { position: 'topright' }).addTo(vpMap);
       vpMap.on('baselayerchange', e => { vpGoogle = e.layer === goog; SET.mapBase = vpGoogle ? 'google' : 'esri'; saveSet(); vpMap.closePopup(); });
     }
     vpRouteAll = L.polyline(routePts(0, R.total), { color: '#d7193c', weight: 3, opacity: .55 }).addTo(vpMap);
@@ -939,7 +960,7 @@ $('qSet').addEventListener('change', e => { const k = e.target.dataset.qk; if (!
   SET.qHide = SET.qHide.filter(x => x !== k); if (!e.target.checked) SET.qHide.push(k); saveSet(); buildGrid(); });
 function renderProxy(msg) {
   $('proxyIn').value = SET.proxy || '';
-  $('proxyInfo').textContent = msg || (PROXY() ? `Dienst-Server ${PROXY()}${SET.proxy ? '' : ' (fest eingestellt)'}. Wetter: ${PXCAP.weather ? 'Apple WeatherKit' : 'Open-Meteo'}. Orte und Ortssuche: ${PXCAP.places ? 'Geoapify' : 'Overpass und Nominatim'}${PXCAP.poi ? ', Verpflegungsorte in Europa aus eigenen Orte-Kacheln' : ''}. Karte: ${PXCAP.map ? 'Google' : 'Esri'}${PXCAP.hours ? ', Öffnungszeiten von Google beim Antippen' : ''}.` : 'Kein Dienst-Server: Wetter von Open-Meteo, Orte von Overpass, Ortssuche von Nominatim (nur für private Nutzung).');
+  $('proxyInfo').textContent = msg || (PROXY() ? `Dienst-Server ${PROXY()}${SET.proxy ? '' : ' (fest eingestellt)'}. Wetter: ${PXCAP.weather ? 'Apple WeatherKit' : 'Open-Meteo'}. Orte und Ortssuche: ${PXCAP.places ? 'Geoapify' : 'Overpass und Nominatim'}${PXCAP.poi ? ', Verpflegungsorte in Europa aus eigenen Orte-Kacheln' : ''}. Karte: ${PXCAP.map ? 'Google' : PXCAP.basemap ? 'eigene OpenStreetMap-Karte' : 'Esri'}${PXCAP.map && PXCAP.basemap ? ', offline die eigene OpenStreetMap-Karte' : ''}${PXCAP.hours ? ', Öffnungszeiten von Google beim Antippen' : ''}.` : 'Kein Dienst-Server: Wetter von Open-Meteo, Orte von Overpass, Ortssuche von Nominatim (nur für private Nutzung).');
 }
 $('proxySave').addEventListener('click', async () => {
   const v = $('proxyIn').value.trim().replace(/\/+$/, '');
@@ -948,7 +969,7 @@ $('proxySave').addEventListener('click', async () => {
   if (!v) return renderProxy();
   renderProxy('Prüfe …');
   try { const c = await pxPing();
-    renderProxy(`Verbunden. Wetter: ${c.weather ? 'Apple WeatherKit' : 'weiter Open-Meteo (kein WeatherKit-Schlüssel)'}. Orte und Ortssuche: ${c.places ? 'Geoapify' : 'weiter Overpass und Nominatim (kein Geoapify-Schlüssel)'}. Eigene Orte-Kacheln: ${c.poi ? 'ja' : 'nein'}. Karte: ${c.map ? 'Google' : 'Esri'}. Öffnungszeiten von Google: ${c.hours ? 'ja' : 'nein'}.`); vpReset(); }
+    renderProxy(`Verbunden. Wetter: ${c.weather ? 'Apple WeatherKit' : 'weiter Open-Meteo (kein WeatherKit-Schlüssel)'}. Orte und Ortssuche: ${c.places ? 'Geoapify' : 'weiter Overpass und Nominatim (kein Geoapify-Schlüssel)'}. Eigene Orte-Kacheln: ${c.poi ? 'ja' : 'nein'}. Karte: ${c.map ? 'Google' : c.basemap ? 'eigene OpenStreetMap-Karte' : 'Esri'}${c.map && c.basemap ? ', offline die eigene OpenStreetMap-Karte' : ''}. Öffnungszeiten von Google: ${c.hours ? 'ja' : 'nein'}.`); vpReset(); }
   catch (e) { PXCAP = { weather: false, places: false, map: false, hours: false, mapsKey: '' }; renderProxy(`Nicht erreichbar (${e.message}). Bis das klappt, nutzt die App die freien Dienste.`); }
 });
 $('proxyOff').addEventListener('click', () => { SET.proxy = ''; saveSet(); WIND = null; pxPing().catch(() => {}).then(() => renderProxy()); });
