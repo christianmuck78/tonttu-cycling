@@ -4,7 +4,9 @@
 // die sie von Open-Meteo und Overpass schon kennt. Schlüssel liegen nur als Secrets im Worker:
 //   GEOAPIFY_KEY                       Orte entlang der Strecke und Ortssuche (Geoapify)
 //   WK_TEAM_ID, WK_SERVICE_ID,
-//   WK_KEY_ID, WK_PRIVATE_KEY          Wetter über Apple WeatherKit (optional; ohne bleibt die App bei Open-Meteo)
+//   WK_KEY_ID, WK_PRIVATE_KEY          Wetter über Apple WeatherKit (optional). Ohne: Wetter von MET Norway (kostenlos, ohne Schlüssel)
+//   MET_CONTACT                        Kontakt für MET Norway im User-Agent (E-Mail oder Website; optional, Standard: GitHub-Adresse)
+//   WEATHER                            "off" = kein Wetter über den Worker (App nutzt dann Open-Meteo direkt)
 //   GOOGLE_MAPS_BROWSER_KEY            Google-Karte in der App (Maps JavaScript API, im Google-Konto auf die App-Adresse beschränkt)
 //   GOOGLE_PLACES_KEY                  Öffnungszeiten von Google beim Antippen eines Orts (Places API New, nur für diesen Worker)
 //   ALLOWED_ORIGINS                    erlaubte Herkunft, durch Komma getrennt (Variable in wrangler.toml)
@@ -12,9 +14,11 @@
 //   POI_PREFIX                         Ordner im Bucket, Standard „poi“ (zum Testen „poi-test“)
 //   MAP                                R2-Bucket mit der Grundkarte (map/current.json + PMTiles-Datei, gefüllt von .github/workflows/basemap.yml);
 //                                      darf derselbe Bucket wie POI sein
+//   LICENSES, ADMIN_TOKEN,
+//   LICENSE_REQUIRED                   Freischaltcodes pro Gerät (Abschnitt ganz unten); ohne bleibt die App frei
 //
 // Wege:
-//   GET  /v1/ping                       -> { ok, weather, places, map, hours, poi, mapsKey }
+//   GET  /v1/ping                       -> { ok, weather, wsrc, places, map, hours, poi, basemap, license, mapsKey }
 //   GET  /v1/poi/index.json             -> { v, built, tile, regions: [{ id, name, keys, bytes }], size: { Kachel: Bytes } }
 //   GET  /v1/poi/t/<Kachel>.json?b=..   -> [[id, lat, lon, Kategorie, Name, Öffnungszeiten, Adresse], …]
 //   GET  /v1/map/info                   -> { file, built, minzoom, maxzoom, bounds }
@@ -24,6 +28,7 @@
 //   POST /v1/places { boxes: [[s,w,n,e], …] }          -> { elements: [{ type, id, lat, lon, tags }, …] }
 //   GET  /v1/geocode?q=..&bbox=w,s,e,n                 -> [{ label, lat, lon }, …]
 //   GET  /v1/hours?q=Name&lat=..&lon=..                -> { found, name, oh, week, status, url, d }
+//   /v1/license/…, /v1/admin/…                         -> Freischaltcodes, siehe Abschnitt ganz unten
 
 const MAX_POINTS = 30, MAX_BOXES = 10;
 
@@ -45,16 +50,17 @@ export default {
     const origin = req.headers.get('Origin') || '';
     const allowed = String(env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
     const okOrigin = !origin || !allowed.length || allowed.includes(origin);
-    const cors = { 'Access-Control-Allow-Origin': okOrigin && origin ? origin : allowed[0] || '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400', Vary: 'Origin' };
+    const cors = { 'Access-Control-Allow-Origin': okOrigin && origin ? origin : allowed[0] || '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Max-Age': '86400', Vary: 'Origin' };
     const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors, ...extra } });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (!okOrigin) return json({ error: 'origin not allowed' }, 403);
     const url = new URL(req.url), path = url.pathname.replace(/\/+$/, '');
     try {
-      if (path === '/v1/ping') return json({ ok: true, weather: hasWK(env), places: !!env.GEOAPIFY_KEY, map: !!env.GOOGLE_MAPS_BROWSER_KEY, hours: !!env.GOOGLE_PLACES_KEY, poi: !!env.POI, basemap: !!env.MAP, mapsKey: env.GOOGLE_MAPS_BROWSER_KEY || '' });
+      if (path === '/v1/ping') return json({ ok: true, weather: wxSrc(env) !== '', wsrc: wxSrc(env), places: !!env.GEOAPIFY_KEY, map: !!env.GOOGLE_MAPS_BROWSER_KEY, hours: !!env.GOOGLE_PLACES_KEY, poi: !!env.POI, basemap: !!env.MAP, license: licenseOn(env), mapsKey: env.GOOGLE_MAPS_BROWSER_KEY || '' });
+      const lic = await license(req, path, env); if (lic) return json(lic, 200, { 'Cache-Control': 'no-store' });
       if (path === '/v1/hours') return json(await hours(url, env));
       if (path === '/v1/wind') return json(await wind(url, env, ctx), 200, { 'Cache-Control': 'private, max-age=600' });
-      if (path === '/v1/temp') return json(await temp(url, env), 200, { 'Cache-Control': 'private, max-age=600' });
+      if (path === '/v1/temp') return json(await temp(url, env, ctx), 200, { 'Cache-Control': 'private, max-age=600' });
       if (path === '/v1/places' && req.method === 'POST') return json(await places(await req.json(), env));
       if (path === '/v1/geocode') return json(await geocode(url, env));
       if (path.startsWith('/v1/map/') && req.method === 'GET') return await basemap(url, path, env, ctx, cors);
@@ -105,23 +111,71 @@ export function hourlyToOM(j) {
     wind_gusts_10m: hrs.map(h => h.windGust ?? h.windSpeed),
   } };
 }
-async function wind(url, env) {
-  if (!hasWK(env)) throw bad('weather not configured', 501);
+async function wind(url, env, ctx) {
+  if (!wxSrc(env)) throw bad('weather not configured', 501);
   const la = nums(url.searchParams.get('lat')), lo = nums(url.searchParams.get('lon'));
   const start = +url.searchParams.get('start'), end = +url.searchParams.get('end');
   if (!la.length || la.length !== lo.length || la.length > MAX_POINTS || la.some(isNaN) || lo.some(isNaN)) throw bad('lat/lon');
   if (!(start > 0 && end > start)) throw bad('start/end');
+  if (wxSrc(env) === 'met') return Promise.all(la.map((x, i) => met(x, lo[i], env, ctx).then(j => metToOM(j, start, end))));
   // WeatherKit liefert höchstens 240 Stunden im Voraus
   const s = new Date(start * 1000), e = new Date(Math.min(end * 1000, Date.now() + 240 * 3600e3));
   const qs = `dataSets=forecastHourly&hourlyStart=${s.toISOString()}&hourlyEnd=${e.toISOString()}`;
   return Promise.all(la.map((x, i) => wk(env, x, lo[i], qs).then(hourlyToOM)));
 }
-async function temp(url, env) {
-  if (!hasWK(env)) throw bad('weather not configured', 501);
+async function temp(url, env, ctx) {
+  if (!wxSrc(env)) throw bad('weather not configured', 501);
   const lat = +url.searchParams.get('latitude'), lon = +url.searchParams.get('longitude');
   if (isNaN(lat) || isNaN(lon)) throw bad('latitude/longitude');
+  if (wxSrc(env) === 'met') return { current: { temperature_2m: metNow(await met(lat, lon, env, ctx)) } };
   const j = await wk(env, lat, lon, 'dataSets=currentWeather');
   return { current: { temperature_2m: j && j.currentWeather ? j.currentWeather.temperature : null } };
+}
+
+// ---------- MET Norway (Locationforecast 2.0) ----------
+// Kostenlos, auch kommerziell (CC BY 4.0, Hinweis „MET Norway“). Regeln: eigener Server statt Abruf vom Handy,
+// User-Agent mit Kontakt, höchstens 4 Nachkommastellen, nicht vor „Expires“ erneut fragen, If-Modified-Since nutzen.
+// Wir runden auf 2 Nachkommastellen (gut 1 km) und speichern je Punkt im Cloudflare-Cache: Fahrer in derselben Gegend teilen sich die Abrufe.
+export const wxSrc = env => String(env.WEATHER || '') === 'off' ? '' : hasWK(env) ? 'wk' : 'met';
+const metUA = env => `tonttu-cycling/1.0 ${env.MET_CONTACT || 'https://github.com/christianmuck78/tonttu-cycling'}`;
+export async function met(lat, lon, env, ctx, now = Date.now()) {
+  const la = lat.toFixed(2), lo = lon.toFixed(2), u = `https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=${la}&lon=${lo}`;
+  const cache = typeof caches !== 'undefined' && caches.default, key = new Request('https://cache.tonttu/met/' + la + '/' + lo);
+  const hit = cache ? await cache.match(key) : null;
+  const exp = hit ? Date.parse(hit.headers.get('X-Expires') || '') || 0 : 0;
+  if (hit && exp > now) return hit.json();
+  const head = { 'User-Agent': metUA(env), Accept: 'application/json' };
+  if (hit && hit.headers.get('X-Last-Modified')) head['If-Modified-Since'] = hit.headers.get('X-Last-Modified');
+  const r = await fetch(u, { headers: head });
+  let body;
+  if (r.status === 304 && hit) body = await hit.text();
+  else if (r.ok) body = await r.text();
+  else if (hit) return hit.json(); // MET gerade nicht erreichbar: alte Vorhersage ist besser als keine
+  else throw bad(`upstream api.met.no: HTTP ${r.status}`, 502);
+  const expires = r.headers.get('Expires') || new Date(now + 30 * 60e3).toUTCString();
+  if (cache) {
+    const save = new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=21600', 'X-Expires': expires, 'X-Last-Modified': r.headers.get('Last-Modified') || (hit && hit.headers.get('X-Last-Modified')) || '' } });
+    const p = cache.put(key, save); if (ctx && ctx.waitUntil) ctx.waitUntil(p); else await p;
+  }
+  return JSON.parse(body);
+}
+// MET-Zeitreihe -> Open-Meteo-Form (km/h, Grad woher, Unix-Sekunden). Böen gibt MET nur im Norden und für 60 Stunden;
+// fehlen sie, steht dort die mittlere Geschwindigkeit, dann erwähnt die App keine Böen.
+export function metToOM(j, start = 0, end = Infinity) {
+  const ts = ((j && j.properties && j.properties.timeseries) || []).map(x => ({ t: Math.round(Date.parse(x.time) / 1000), d: (x.data && x.data.instant && x.data.instant.details) || {} }))
+    .filter(x => x.d.wind_speed != null && x.d.wind_from_direction != null);
+  // für die Interpolation je einen Wert vor dem Anfang und nach dem Ende behalten
+  let a = ts.findIndex(x => x.t >= start); a = a < 0 ? ts.length : Math.max(0, a - 1);
+  let b = ts.findIndex(x => x.t > end); b = b < 0 ? ts.length : b + 1;
+  const sel = ts.slice(a, b), kmh = v => Math.round(v * 3.6 * 10) / 10;
+  return { hourly: { time: sel.map(x => x.t), wind_speed_10m: sel.map(x => kmh(x.d.wind_speed)), wind_direction_10m: sel.map(x => x.d.wind_from_direction),
+    wind_gusts_10m: sel.map(x => kmh(x.d.wind_speed_of_gust ?? x.d.wind_speed)) } };
+}
+export function metNow(j, now = Date.now()) {
+  const ts = (j && j.properties && j.properties.timeseries) || [];
+  let best = null, d = Infinity;
+  for (const x of ts) { const dt = Math.abs(Date.parse(x.time) - now), T = x.data && x.data.instant && x.data.instant.details && x.data.instant.details.air_temperature; if (dt < d && typeof T === 'number') { d = dt; best = T; } }
+  return d <= 3 * 3600e3 ? best : null;
 }
 
 // ---------- Eigene Orte-Kacheln (R2) ----------
@@ -329,4 +383,239 @@ async function hours(url, env) {
   const roh = p.regularOpeningHours || p.currentOpeningHours;
   return { found: true, name: p.displayName && p.displayName.text || '', status: p.businessStatus || '', oh: periodsToOH(roh),
     week: (roh && roh.weekdayDescriptions) || [], openNow: p.currentOpeningHours ? !!p.currentOpeningHours.openNow : null, url: p.googleMapsUri || '', d: m };
+}
+
+// ---------- Freischaltcodes, gebunden an einen Geräteschlüssel ----------
+// Die App erzeugt beim ersten Start ein Schlüsselpaar (ECDSA P-256). Der private Teil verlässt das Gerät nie.
+// Beim Freischalten schickt die App Code und öffentlichen Schlüssel, unterschrieben mit dem privaten.
+// Der Worker bindet den Code an diesen Schlüssel; danach gilt er auf keinem anderen Gerät.
+//
+// Einrichtung (siehe proxy/README.md, „Freischaltcodes“):
+//   LICENSES           KV-Namespace (Bindung in wrangler.toml)
+//   ADMIN_TOKEN        Secret für die Verwaltung (admin.html), nur du kennst es
+//   LICENSE_REQUIRED   "1" = App zeigt die Einstiegsseite mit Codeeingabe; sonst bleibt alles frei
+//   STRIPE_WEBHOOK_SECRET  Secret des Stripe-Webhooks (whsec_…): nach jeder Zahlung entsteht ein Code
+//   RESEND_KEY, MAIL_FROM  Versand der Codes per E-Mail über Resend (MAIL_FROM z. B. "Tonttu Cycling <codes@deine-domain>")
+//   APP_URL                Adresse der App für den Link in der E-Mail (optional)
+//
+// Wege:
+//   POST /v1/license/activate { code, email, pub, ts, sig } -> { ok, code, dev } | { ok:false, reason } (E-Mail landet beim Code)
+//   POST /v1/license/check    { code, ts, sig }      -> { ok } | { ok:false, reason }
+//   POST /v1/license/claim    { pub, ts, sig }       -> { ok, code } wenn für dieses Gerät bezahlt wurde (Stripe client_reference_id)
+//   POST /v1/license/resend   { email }              -> { ok } schickt die Codes zu dieser Adresse nochmal (höchstens alle 10 Minuten)
+//   POST /v1/stripe/webhook                          -> Stripe-Ereignisse: Zahlung -> Code + E-Mail, Erstattung/Rückbuchung -> Code sperren
+//   Verwaltung, mit Kopfzeile Authorization: Bearer <ADMIN_TOKEN>:
+//   GET  /v1/admin/codes                    -> { codes: [{ code, s, note, email, made, bound, moves }] }
+//   POST /v1/admin/codes { n, note, email } -> { codes: ["ABCD-EFGH-JKLM", …], mailed } (mit email: Codes gehen per E-Mail raus)
+//   POST /v1/admin/release { code }         -> Code wieder frei für ein neues Gerät (Gerätewechsel)
+//   POST /v1/admin/revoke { code }          -> Code gesperrt (z. B. nach Erstattung)
+
+const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // ohne 0/O und 1/I, damit niemand sich vertippt
+const MAX_SKEW = 10 * 60 * 1000;
+const enc = s => new TextEncoder().encode(s);
+const unb64u = s => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+
+export const licenseOn = env => !!env.LICENSES && String(env.LICENSE_REQUIRED || '') === '1';
+export const normCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+export const fmtCode = s => normCode(s).replace(/(.{4})(?=.)/g, '$1-');
+export function newCode() {
+  const r = crypto.getRandomValues(new Uint8Array(12));
+  return fmtCode([...r].map(x => ABC[x & 31]).join(''));
+}
+// Text, den die App unterschreibt; derselbe Aufbau auf beiden Seiten
+export const signText = (kind, code, ts) => `tonttu:${kind}:${normCode(code)}:${ts}`;
+
+// Geräte-ID = Prüfsumme des öffentlichen Schlüssels
+export async function devId(jwk) {
+  const raw = new Uint8Array([...unb64u(jwk.x), ...unb64u(jwk.y)]);
+  return b64u(await crypto.subtle.digest('SHA-256', raw)).slice(0, 22);
+}
+function cleanJwk(j) {
+  if (!j || j.kty !== 'EC' || j.crv !== 'P-256' || typeof j.x !== 'string' || typeof j.y !== 'string' || j.d) throw bad('Geräteschlüssel ungültig');
+  return { kty: 'EC', crv: 'P-256', x: j.x, y: j.y };
+}
+async function verify(jwk, text, sig) {
+  try {
+    const k = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    return await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, k, unb64u(sig), enc(text));
+  } catch (e) { return false; }
+}
+const fresh = ts => Number.isFinite(+ts) && Math.abs(Date.now() - +ts) <= MAX_SKEW;
+
+const kvKey = code => 'c:' + normCode(code);
+async function load(env, code) { const v = await env.LICENSES.get(kvKey(code)); return v ? JSON.parse(v) : null; }
+async function store(env, rec) {
+  // Metadaten fürs Auflisten, ohne jeden Eintrag einzeln zu lesen
+  await env.LICENSES.put(kvKey(rec.code), JSON.stringify(rec), { metadata: { s: rec.s, note: rec.note || '', email: rec.email || '', made: rec.made, bound: rec.bound || 0, moves: rec.moves || 0, src: rec.src || '' } });
+}
+
+async function activate(b, env) {
+  const code = normCode(b.code);
+  if (code.length !== 12) return { ok: false, reason: 'unknown' };
+  const pub = cleanJwk(b.pub);
+  if (!fresh(b.ts)) return { ok: false, reason: 'clock' };
+  if (!(await verify(pub, signText('activate', code, b.ts), b.sig))) return { ok: false, reason: 'signature' };
+  const rec = await load(env, code);
+  if (!rec) return { ok: false, reason: 'unknown' };
+  if (rec.s === 'off') return { ok: false, reason: 'revoked' };
+  const dev = await devId(pub);
+  if (rec.s === 'bound') return rec.dev === dev ? { ok: true, code: fmtCode(code), dev } : { ok: false, reason: 'other-device' };
+  Object.assign(rec, { s: 'bound', dev, pub, bound: Date.now() });
+  if (mailOk(b.email) && !rec.email) { rec.email = normMail(b.email); await addMail(env, rec.email, rec.code); }
+  await store(env, rec);
+  return { ok: true, code: fmtCode(code), dev };
+}
+
+async function check(b, env) {
+  const code = normCode(b.code), rec = code.length === 12 ? await load(env, code) : null;
+  if (!rec) return { ok: false, reason: 'unknown' };
+  if (rec.s === 'off') return { ok: false, reason: 'revoked' };
+  if (rec.s !== 'bound') return { ok: false, reason: 'released' };
+  if (!fresh(b.ts)) return { ok: false, reason: 'clock' };
+  if (!(await verify(rec.pub, signText('check', code, b.ts), b.sig))) return { ok: false, reason: 'other-device' };
+  return { ok: true };
+}
+
+function same(a, b) { // Vergleich in fester Zeit
+  a = enc(String(a)); b = enc(String(b)); let d = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a[i] || 0) ^ (b[i] || 0);
+  return d === 0;
+}
+
+async function admin(req, path, env) {
+  const auth = req.headers.get('Authorization') || '';
+  if (!env.ADMIN_TOKEN || !same(auth, 'Bearer ' + env.ADMIN_TOKEN)) throw bad('Admin-Schlüssel falsch', 401);
+  if (path === '/v1/admin/codes' && req.method === 'GET') {
+    const codes = []; let cursor;
+    do { const r = await env.LICENSES.list({ prefix: 'c:', cursor }); r.keys.forEach(k => codes.push({ code: fmtCode(k.name.slice(2)), ...(k.metadata || {}) })); cursor = r.list_complete ? null : r.cursor; } while (cursor);
+    codes.sort((a, b) => (b.made || 0) - (a.made || 0));
+    return { codes };
+  }
+  const b = await req.json().catch(() => ({}));
+  if (path === '/v1/admin/codes' && req.method === 'POST') {
+    const n = Math.min(100, Math.max(1, parseInt(b.n, 10) || 1)), note = String(b.note || '').slice(0, 120), email = mailOk(b.email) ? normMail(b.email) : '', codes = [];
+    for (let i = 0; i < n; i++) codes.push((await mkCode(env, { note, email, src: 'admin' })).code);
+    const mailed = email ? await sendCodes(env, email, codes) : false;
+    return { codes, mailed };
+  }
+  const rec = await load(env, b.code);
+  if (!rec) throw bad('Code unbekannt', 404);
+  if (path === '/v1/admin/release' && req.method === 'POST') { Object.assign(rec, { s: 'new', dev: null, pub: null, bound: 0, moves: (rec.moves || 0) + (rec.dev ? 1 : 0) }); await store(env, rec); return { ok: true, code: rec.code, s: rec.s }; }
+  if (path === '/v1/admin/revoke' && req.method === 'POST') { rec.s = 'off'; await store(env, rec); return { ok: true, code: rec.code, s: rec.s }; }
+  throw bad('not found', 404);
+}
+
+// Antwort für /v1/license/* und /v1/admin/*, sonst null
+export async function license(req, path, env) {
+  if (!path.startsWith('/v1/license/') && !path.startsWith('/v1/admin/') && path !== '/v1/stripe/webhook') return null;
+  if (!env.LICENSES) throw bad('Freischaltcodes nicht eingerichtet', 501);
+  if (path === '/v1/stripe/webhook' && req.method === 'POST') return stripeHook(req, env);
+  if (path.startsWith('/v1/admin/')) return admin(req, path, env);
+  if (req.method !== 'POST') throw bad('not found', 404);
+  const b = await req.json().catch(() => { throw bad('JSON erwartet'); });
+  if (path === '/v1/license/activate') return activate(b, env);
+  if (path === '/v1/license/check') return check(b, env);
+  if (path === '/v1/license/claim') return claim(b, env);
+  if (path === '/v1/license/resend') return resend(b, env);
+  throw bad('not found', 404);
+}
+
+// ---------- Kauf über Stripe, E-Mail ----------
+const normMail = e => String(e || '').trim().toLowerCase();
+const mailOk = e => /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i.test(String(e || '').trim());
+async function mkCode(env, extra) {
+  let code; do code = newCode(); while (await load(env, code));
+  const rec = { code, s: 'new', made: Date.now(), moves: 0, ...extra };
+  await store(env, rec);
+  if (rec.email) await addMail(env, rec.email, code);
+  if (rec.devWant) await env.LICENSES.put('d:' + rec.devWant, code, { expirationTtl: 30 * 86400 });
+  return rec;
+}
+async function addMail(env, email, code) { const k = 'e:' + email, l = JSON.parse((await env.LICENSES.get(k)) || '[]'); if (!l.includes(code)) { l.push(code); await env.LICENSES.put(k, JSON.stringify(l.slice(-20))); } }
+async function sendCodes(env, to, codes) {
+  if (!env.RESEND_KEY || !env.MAIL_FROM || !codes.length) return false;
+  const one = codes.length === 1, app = env.APP_URL || 'https://christianmuck78.github.io/tonttu-cycling/';
+  const list = codes.map(c => `    ${c}`).join('\n');
+  const text = `Hallo,
+
+danke für deinen Kauf von Tonttu Cycling. ${one ? 'Dein Freischaltcode' : 'Deine Freischaltcodes'}:
+
+${list}
+
+So geht es weiter:
+1. Öffne ${app} auf deinem Handy und installiere Tonttu, wie auf der Seite beschrieben
+   (iPhone: Safari › Teilen › Zum Home-Bildschirm, Android: Chrome › ⋮ › App installieren).
+2. Öffne Tonttu über das neue Symbol und gib den Code ein.
+
+Ein Code gilt für ein Gerät. Bekommst du ein neues Handy, antworte einfach auf diese E-Mail.
+
+Gute Fahrt!
+Tonttu Cycling`;
+  const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const html = `<div style="font:16px/1.5 system-ui,sans-serif;max-width:520px">${esc(text).replace(/^ {4}(.+)$/gm, '<div style="font:700 22px ui-monospace,Menlo,monospace;letter-spacing:.06em;margin:6px 0">$1</div>').replace(/\n/g, '<br>')}</div>`;
+  const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject: one ? 'Dein Freischaltcode für Tonttu Cycling' : 'Deine Freischaltcodes für Tonttu Cycling', text, html }) });
+  return r.ok;
+}
+
+// App fragt nach dem Bezahlen: gibt es einen Code für dieses Gerät? Dann gleich binden.
+async function claim(b, env) {
+  const pub = cleanJwk(b.pub);
+  if (!fresh(b.ts)) return { ok: false, reason: 'clock' };
+  if (!(await verify(pub, signText('claim', '', b.ts), b.sig))) return { ok: false, reason: 'signature' };
+  const dev = await devId(pub), code = await env.LICENSES.get('d:' + dev);
+  if (!code) return { ok: false, reason: 'none' };
+  const rec = await load(env, code);
+  if (!rec || rec.s === 'off') return { ok: false, reason: 'none' };
+  if (rec.s === 'bound') return rec.dev === dev ? { ok: true, code: fmtCode(code), dev } : { ok: false, reason: 'none' };
+  Object.assign(rec, { s: 'bound', dev, pub, bound: Date.now() });
+  await store(env, rec);
+  return { ok: true, code: fmtCode(code), dev };
+}
+
+async function resend(b, env) {
+  if (!mailOk(b.email)) return { ok: false, reason: 'email' };
+  const email = normMail(b.email), lock = 'r:' + email;
+  if (await env.LICENSES.get(lock)) return { ok: true }; // gerade erst geschickt; gleiche Antwort, damit niemand Adressen abfragen kann
+  const codes = JSON.parse((await env.LICENSES.get('e:' + email)) || '[]');
+  await env.LICENSES.put(lock, '1', { expirationTtl: 600 });
+  const live = [];
+  for (const c of codes) { const r = await load(env, c); if (r && r.s !== 'off') live.push(fmtCode(c)); }
+  if (live.length) await sendCodes(env, email, live);
+  return { ok: true };
+}
+
+// Stripe-Signatur: HMAC-SHA256 über "t.payload", Kopfzeile Stripe-Signature: t=…,v1=…
+export async function stripeSigOk(payload, header, secret, now = Date.now()) {
+  const parts = Object.fromEntries(String(header || '').split(',').map(x => x.split('=')).filter(x => x.length === 2 && x[0] !== 'v1'));
+  const v1 = String(header || '').split(',').filter(x => x.startsWith('v1=')).map(x => x.slice(3));
+  const t = +parts.t; if (!t || Math.abs(now / 1000 - t) > 300 || !v1.length) return false;
+  const k = await crypto.subtle.importKey('raw', enc(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = [...new Uint8Array(await crypto.subtle.sign('HMAC', k, enc(`${t}.${payload}`)))].map(x => x.toString(16).padStart(2, '0')).join('');
+  return v1.some(v => same(v, mac));
+}
+async function stripeHook(req, env) {
+  if (!env.STRIPE_WEBHOOK_SECRET) throw bad('Stripe nicht eingerichtet', 501);
+  const payload = await req.text();
+  if (!(await stripeSigOk(payload, req.headers.get('Stripe-Signature'), env.STRIPE_WEBHOOK_SECRET))) throw bad('Signatur ungültig', 400);
+  const ev = JSON.parse(payload), o = (ev.data && ev.data.object) || {};
+  // Karte und PayPal: sofort bezahlt; SEPA-Lastschrift: erst mit async_payment_succeeded
+  if ((ev.type === 'checkout.session.completed' && o.payment_status === 'paid') || ev.type === 'checkout.session.async_payment_succeeded') {
+    const sk = 's:' + o.id; if (await env.LICENSES.get(sk)) return { ok: true, dup: true };
+    const email = normMail((o.customer_details && o.customer_details.email) || o.customer_email || '');
+    const devWant = /^[A-Za-z0-9_-]{22}$/.test(o.client_reference_id || '') ? o.client_reference_id : '';
+    const rec = await mkCode(env, { email, devWant, note: 'Stripe ' + ((o.amount_total || 0) / 100).toFixed(2) + ' ' + String(o.currency || '').toUpperCase(), src: 'stripe', session: o.id, pi: o.payment_intent || '' });
+    await env.LICENSES.put(sk, rec.code);
+    if (o.payment_intent) await env.LICENSES.put('p:' + o.payment_intent, rec.code);
+    const mailed = email ? await sendCodes(env, email, [fmtCode(rec.code)]) : false;
+    return { ok: true, mailed };
+  }
+  // Erstattung oder Rückbuchung: Code sperren
+  if (ev.type === 'charge.refunded' || ev.type === 'charge.dispute.created') {
+    const code = o.payment_intent && await env.LICENSES.get('p:' + o.payment_intent);
+    const rec = code && await load(env, code);
+    if (rec && (ev.type === 'charge.dispute.created' || o.refunded)) { rec.s = 'off'; await store(env, rec); }
+    return { ok: true };
+  }
+  return { ok: true, ignored: ev.type };
 }
