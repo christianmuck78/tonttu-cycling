@@ -347,7 +347,7 @@ function answer(R, q, st) {
     const s = R.legOf(km), i = R.legs.indexOf(s);
     const l1 = `Etappe ${i + 1}: km ${kmi(s.k0)}–${kmi(s.k1)}${s.stop ? `, bis ${s.stop.name}` : ', bis ins Ziel'}, ${hmf(R.ascAt(s.k1) - R.ascAt(s.k0))} hm.`;
     const note = s.stop ? s.stop.note : R.r.finishNote;
-    return { title: 'Hinweise zur Etappe', big: `Etappe ${i + 1}`, lines: [l1, note || 'Keine Notiz hinterlegt (Einstellungen › Schlafstopps).'], speak: note || l1 };
+    return { title: 'Hinweise zur Etappe', big: `Etappe ${i + 1}`, lines: note ? [l1, note] : [l1], speak: note || l1 };
   }
   return null;
 }
