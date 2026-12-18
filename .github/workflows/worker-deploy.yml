@@ -41,10 +41,13 @@ jobs:
           fi
       - name: Code zu Cloudflare hochladen (nur der Code, sonst nichts)
         run: |
+          # Beim Einfügen ins Secret-Feld rutscht leicht ein Zeilenumbruch mit; der zerreißt sonst den Authorization-Header
+          CF_TOKEN=$(printf %s "$CF_TOKEN" | tr -d '[:space:]'); CF_ACCOUNT=$(printf %s "$CF_ACCOUNT" | tr -d '[:space:]')
           code=$(curl -sS -o resp.json -w '%{http_code}' -X PUT \
             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/$WORKER/content" \
             -H "Authorization: Bearer $CF_TOKEN" \
-            -F 'metadata={"main_module":"worker.js"};type=application/json' \
+            -H "CF-WORKER-MAIN-MODULE-PART: worker.js" \
+            --form-string 'metadata={"main_module":"worker.js"}' \
             -F 'worker.js=@proxy/worker.js;filename=worker.js;type=application/javascript+module')
           ok=$(node -e 'try{process.stdout.write(String(JSON.parse(require("fs").readFileSync("resp.json","utf8")).success))}catch{process.stdout.write("false")}')
           if [ "$code" != "200" ] || [ "$ok" != "true" ]; then
@@ -55,6 +58,7 @@ jobs:
           echo "Worker $WORKER ist bereitgestellt."
       - name: Kurz prüfen, ob der Worker antwortet
         run: |
+          CF_TOKEN=$(printf %s "$CF_TOKEN" | tr -d '[:space:]'); CF_ACCOUNT=$(printf %s "$CF_ACCOUNT" | tr -d '[:space:]')
           sleep 5
           sub=$(curl -sS "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/subdomain" -H "Authorization: Bearer $CF_TOKEN" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).result.subdomain||"")}catch{}})')
           [ -n "$sub" ] || { echo "Subdomain nicht lesbar, Prüfung übersprungen."; exit 0; }
