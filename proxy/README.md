@@ -35,6 +35,19 @@ Im Repo stehen keine Schlüssel. Sie liegen nur als Secrets im Worker.
 
 Mit der Kommandozeile geht es auch: `npx wrangler deploy` und `npx wrangler secret put GEOAPIFY_KEY` in diesem Ordner.
 
+## Automatisch bereitstellen (statt Code einfügen)
+
+`.github/workflows/worker-deploy.yml` lädt `worker.js` bei jeder Änderung auf `main` selbst in den Worker `tonttu-proxy`
+(auch von Hand: Actions › „Worker bereitstellen“ › Run workflow). Vorher laufen die Tests; schlagen sie fehl, wird nichts hochgeladen.
+Ersetzt wird nur der Code. Variablen, Geheimnisse und Bindungen (R2, KV) aus dem Dashboard bleiben, wie sie sind.
+
+Einmalig einrichten:
+1. Cloudflare: Profil › API-Tokens › Token erstellen › Vorlage „Edit Cloudflare Workers“, bei Kontoressourcen das eigene Konto,
+   bei Zonenressourcen „Alle Zonen“, Token erstellen und kopieren (wird nur einmal angezeigt).
+2. Account-ID: Workers & Pages › rechts „Account ID“ (oder Kontostartseite › ⋯ neben dem Kontonamen › Konto-ID kopieren).
+3. GitHub: Repo › Settings › Secrets and variables › Actions › New repository secret:
+   `CLOUDFLARE_API_TOKEN` = Token, `CLOUDFLARE_ACCOUNT_ID` = Account-ID.
+
 ## Wetter: MET Norway (Standard)
 
 Ohne weitere Einrichtung holt der Worker das Wetter vom norwegischen Wetterdienst (api.met.no, Locationforecast 2.0):
