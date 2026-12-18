@@ -928,19 +928,24 @@ async function geocode(name, R0) {
   if (!r.ok) throw new Error('Ortssuche nicht erreichbar');
   return (await r.json()).map(x => ({ label: x.display_name.split(',').slice(0, 3).join(','), lat: +x.lat, lon: +x.lon }));
 }
-// Nächster größerer Ort an einem Punkt der Strecke (OpenStreetMap über Overpass).
-// Stadt bis 8 km, Kleinstadt bis 5 km, Dorf bis 2,5 km entfernt; größere Orte zählen etwas mehr als nähere Dörfer.
+// Ort an einem Punkt der Strecke (OpenStreetMap über Overpass): jeder Ort bis 2 km zählt,
+// Kleinstädte bis 3 km, Städte bis 5 km (deren Mittelpunkt liegt oft weiter weg). Größere Orte zählen etwas mehr.
 // Kein Treffer -> null, dann bleibt nur die Kilometerangabe stehen.
-const PLW = { city: [4, 8000], town: [2.5, 5000], village: [1, 2500] };
+const PLW = { city: [3, 5000], town: [2, 3000], village: [1, 2000], hamlet: [0.5, 2000] };
 async function placeNear(la, lo) {
-  const q = `[out:json][timeout:20];node(around:8000,${la.toFixed(5)},${lo.toFixed(5)})[place~"^(city|town|village)$"][name];out tags;`;
+  const q = `[out:json][timeout:20];node(around:5000,${la.toFixed(5)},${lo.toFixed(5)})[place~"^(city|town|village|hamlet)$"][name];out body;`;
   let els = null;
   for (let k = 0; k < OVP.length && !els; k++) {
     const n = (ovpBest + k) % OVP.length, ac = new AbortController(), to = setTimeout(() => ac.abort(), 25000);
     try { const r = await fetch(OVP[n], { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ac.signal });
       if (!r.ok) throw new Error('HTTP ' + r.status); els = (await r.json()).elements || []; ovpBest = n; } catch (e) {} finally { clearTimeout(to); }
   }
-  return C.pickPlace(els || [], la, lo, PLW);
+  if (els) return C.pickPlace(els, la, lo, PLW);
+  // Overpass nicht erreichbar: Nominatim, Ort (Gemeinde) am Punkt
+  const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&accept-language=de&lat=${la.toFixed(5)}&lon=${lo.toFixed(5)}`);
+  if (!r.ok) return null;
+  const a = (await r.json()).address || {}, nm = a.city || a.town || a.village || a.municipality;
+  return nm ? { name: nm, d: 0 } : null;
 }
 const KM_RE = /^(?:km\s*)?(\d+(?:[.,]\d+)?)(?:\s*km)?$/i;
 // Stopp auflösen: "km 450", "450" oder Ortsname -> {km, off, lat, lon, cands}
@@ -964,11 +969,11 @@ function stopEditor(box, stops, R0, onChange) {
   const draw = () => {
     box.innerHTML = stops.map((s, i) => `<div class="stop${s.type === 'food' ? ' food' : ''}" data-i="${i}"><select data-f="type" aria-label="Art des Stopps"><option value="sleep"${s.type !== 'food' ? ' selected' : ''}>🛏 Schlafstopp</option><option value="food"${s.type === 'food' ? ' selected' : ''}>🍴 Essensstopp</option></select><div class="sh"><input data-f="name" value="${esc(s.name)}" placeholder="Ort, z. B. Cham oder km 450" aria-label="Ort"><input data-f="hours" type="number" inputmode="decimal" step="0.25" min="0" value="${s.hours ?? ''}" placeholder="Std." aria-label="Standzeit in Stunden"><button type="button" data-x="${i}" aria-label="Stopp entfernen">×</button></div>
       ${stopInfo(s)}${s.cands && s.cands.length > 1 ? `<select data-f="cand" aria-label="Anderen Treffer wählen">${s.cands.map((c, j) => `<option value="${j}"${c.lat === s.lat && c.lon === s.lon ? ' selected' : ''}>${esc(c.label)} (km ${C.kmi(c.km)}, ${C.kmf(c.off / 1000)} km abseits)</option>`).join('')}</select>` : ''}
-      ${box.dataset.notes && s.type !== 'food' ? `<input data-f="note" value="${esc(s.note || '')}" placeholder="Notiz zur Etappe bis hier (optional)" aria-label="Notiz">` : ''}</div>`).join('') +
+      <button type="button" class="ssave" data-save="${i}">${s.km == null ? 'Speichern und Ort suchen' : 'Gespeichert ✓'}</button></div>`).join('') +
       `<div class="row"><button type="button" data-add="sleep">+ Schlafstopp</button><button type="button" data-add="food">+ Essensstopp</button>${stops.length ? '<button type="button" data-find="1">Orte suchen</button>' : ''}</div><p class="err" data-err></p>`;
   };
   box.oninput = e => { const d = e.target.closest('.stop'); if (!d) return; const s = stops[+d.dataset.i], f = e.target.dataset.f;
-    if (f === 'name') { s.name = e.target.value; s.km = null; s.cands = null; s.place = null; } if (f === 'hours') s.hours = parseFloat(e.target.value.replace(',', '.')) || 0; if (f === 'note') s.note = e.target.value; onChange && onChange(false); };
+    if (f === 'name') { s.name = e.target.value; s.km = null; s.cands = null; s.place = null; const b = d.querySelector('[data-save]'); if (b) b.textContent = 'Speichern und Ort suchen'; } if (f === 'hours') s.hours = parseFloat(e.target.value.replace(',', '.')) || 0; if (f === 'note') s.note = e.target.value; onChange && onChange(false); };
   box.onchange = e => { const d = e.target.closest('.stop'); if (!d) return; const s = stops[+d.dataset.i];
     if (e.target.dataset.f === 'type') { const was = s.type === 'food' ? 'food' : 'sleep', t = e.target.value; s.type = t;
       if (t !== was && (s.hours == null || s.hours === (was === 'food' ? FOOD_H : SLEEP_H))) s.hours = t === 'food' ? FOOD_H : SLEEP_H; draw(); onChange && onChange(true); }
@@ -978,7 +983,17 @@ function stopEditor(box, stops, R0, onChange) {
     if (e.target.dataset.add) { const t = e.target.dataset.add === 'food' ? 'food' : 'sleep'; stops.push({ type: t, name: '', hours: t === 'food' ? FOOD_H : SLEEP_H, km: null }); draw(); box.querySelectorAll('[data-f=name]')[stops.length - 1].focus(); }
     if (e.target.dataset.x != null) { stops.splice(+e.target.dataset.x, 1); draw(); onChange && onChange(true); }
     if (e.target.dataset.find) findAll();
+    if (e.target.dataset.save != null) saveOne(+e.target.dataset.save);
   };
+  // Speichern: diesen Stopp neu nachschlagen (auch wenn schon einmal gefunden) und übernehmen
+  async function saveOne(i) {
+    const s = stops[i], err = box.querySelector('[data-err]'); if (!s) return;
+    if (!s.name.trim()) { err.textContent = 'Bitte einen Ort oder Kilometer eintragen.'; return; }
+    const prev = stops.slice(0, i).reduce((a, x) => x.km != null ? x.km : a, 0);
+    err.textContent = `suche ${s.name} …`; let msg = '';
+    try { s.km = null; s.cands = null; s.place = null; await resolveStop(s, R0, prev); } catch (x) { msg = x.message; }
+    draw(); box.querySelector('[data-err]').textContent = msg; onChange && onChange(true);
+  }
   async function findAll() {
     const err = box.querySelector('[data-err]'); err.textContent = ''; let prev = 0, bad = [];
     for (const s of stops) { if (!s.name.trim()) continue; if (s.km == null || (s.place === undefined && KM_RE.test(s.name.trim()))) { try { err.textContent = `suche ${s.name} …`; await resolveStop(s, R0, prev); await new Promise(r => setTimeout(r, 1100)); } catch (x) { bad.push(x.message); } } if (s.km != null) prev = s.km; }
@@ -1058,14 +1073,13 @@ function renderRouteSet() {
     <label class="fld" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="rsDraft"${ROUTE.draft ? ' checked' : ''}> Im Windschatten fahren (Verbrauch −8 %)</label>
     <p class="hint" style="margin-top:-4px">Sinnvoll, wenn du als Pair oder im Team fährst und ihr euch vorne abwechselt.</p>
     <p class="hint">${R.timed ? `Fahrzeit laut Plan: ${C.dur(R.ride)} für ${C.kmi(R.total)} km, Standzeiten ${C.dur(R.allStops.reduce((a, s) => a + (+s.hours || 0), 0) * H)}.` : 'Start und Ankunft eintragen, dann rechnet die App die Planzeiten.'}</p>
-    <div class="fld"><span>Schlaf- und Essensstopps (Art, Ort und Standzeit in Stunden, 0,5 = 30 min)</span></div><div id="rsStops" data-notes="1"></div>
+    <div class="fld"><span>Schlaf- und Essensstopps (Art, Ort und Standzeit in Stunden, 0,5 = 30 min)</span></div><div id="rsStops"></div>
     ${R.timed && R.allStops.length ? `<p class="hint">${R.allStops.map(s => `${s.type === 'food' ? '🍴 ' : ''}${esc(s.name)}: an ${C.fmtT(s.arr)}, ab ${C.fmtT(s.dep)}`).join(' · ')}</p>` : ''}
-    <label class="fld"><span>Notiz zur letzten Etappe (optional)</span><input id="rsFinNote" value="${esc(ROUTE.finishNote || '')}"></label>
     <div class="fld"><span>Verpflegungsorte</span></div><div id="poiStatus"></div><div id="poiPacks"></div></div>`;
   const upd = () => { ROUTE.name = $('rsName').value.trim() || ROUTE.name; ROUTE.tz = $('rsTz').value; C.setTZ(ROUTE.tz);
     ROUTE.start = $('rsStart').value ? C.zonedToMs($('rsStart').value) : null; ROUTE.finish = $('rsFin').value ? C.zonedToMs($('rsFin').value) : null; ROUTE.cutoff = $('rsCut').value ? C.zonedToMs($('rsCut').value) : null;
-    ROUTE.draft = $('rsDraft').checked; ROUTE.finishNote = $('rsFinNote').value; rebuildR(); };
-  ['rsName', 'rsStart', 'rsFin', 'rsTz', 'rsCut', 'rsDraft', 'rsFinNote'].forEach(id => $(id).addEventListener('change', () => { upd(); renderRouteSet(); }));
+    ROUTE.draft = $('rsDraft').checked; rebuildR(); };
+  ['rsName', 'rsStart', 'rsFin', 'rsTz', 'rsCut', 'rsDraft'].forEach(id => $(id).addEventListener('change', () => { upd(); renderRouteSet(); }));
   renderPacks();
   ROUTE.stops = ROUTE.stops || [];
   stopEditor($('rsStops'), ROUTE.stops, R, full => { saveRoute(); if (full) { R = C.Route(ROUTE); render(); } });
@@ -1236,5 +1250,5 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('online', maybeDownload);
 window.addEventListener('resize', debounce(() => ROUTE && drawProfile(), 200));
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-window.__ub = { get SET() { return SET; }, get vpMap() { return vpMap; }, get ROUTE() { return ROUTE; }, get POIS() { return POIS; }, setKm, svc: { PROXY, WXP, PLP, WX_DAYS, WX_SRC, geocode, resolveStop, stopInfo, px, pxPing, renderProxy } };
+window.__ub = { get SET() { return SET; }, get vpMap() { return vpMap; }, get ROUTE() { return ROUTE; }, get POIS() { return POIS; }, setKm, svc: { PROXY, WXP, PLP, WX_DAYS, WX_SRC, geocode, resolveStop, stopInfo, stopEditor, px, pxPing, renderProxy } };
 })();
