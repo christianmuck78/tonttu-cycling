@@ -402,6 +402,7 @@ async function hours(url, env) {
 //   POST /v1/license/activate { code, email, pub, ts, sig } -> { ok, code, dev } | { ok:false, reason } (E-Mail landet beim Code)
 //   POST /v1/license/check    { code, ts, sig }      -> { ok } | { ok:false, reason }
 //   POST /v1/license/claim    { pub, ts, sig }       -> { ok, code } wenn für dieses Gerät bezahlt wurde (Stripe client_reference_id)
+//   POST /v1/license/mail     { code, email }        -> { ok } E-Mail zum Code ablegen (Testphase, ohne Bindung)
 //   POST /v1/license/resend   { email }              -> { ok } schickt die Codes zu dieser Adresse nochmal (höchstens alle 10 Minuten)
 //   POST /v1/stripe/webhook                          -> Stripe-Ereignisse: Zahlung -> Code + E-Mail, Erstattung/Rückbuchung -> Code sperren
 //   Verwaltung, mit Kopfzeile Authorization: Bearer <ADMIN_TOKEN>:
@@ -465,10 +466,11 @@ async function activate(b, env) {
   if (rec.s === 'off') return { ok: false, reason: 'revoked' };
   if (expired(rec)) return { ok: false, reason: 'expired' };
   const dev = await devId(pub);
-  if (rec.s === 'bound') return rec.dev === dev ? { ok: true, code: fmtCode(code), dev, exp: rec.exp || 0 } : { ok: false, reason: 'other-device' };
+  if (rec.s === 'bound' && rec.dev !== dev) return { ok: false, reason: 'other-device' };
+  if (rec.s === 'bound') { await setMail(env, rec, b.email, true); return { ok: true, code: fmtCode(code), dev, exp: rec.exp || 0 }; } // E-Mail nachtragen
   Object.assign(rec, { s: 'bound', dev, pub, bound: Date.now() });
   if (rec.days > 0 && !rec.exp) rec.exp = rec.bound + rec.days * DAY; // Testzeit läuft ab der ersten Freischaltung
-  if (mailOk(b.email) && !rec.email) { rec.email = normMail(b.email); await addMail(env, rec.email, rec.code); }
+  await setMail(env, rec, b.email, false);
   await store(env, rec);
   return { ok: true, code: fmtCode(code), dev, exp: rec.exp || 0 };
 }
@@ -533,6 +535,11 @@ export async function license(req, path, env) {
   if (path === '/v1/license/check') return check(b, env);
   if (path === '/v1/license/claim') return claim(b, env);
   if (path === '/v1/license/resend') return resend(b, env);
+  if (path === '/v1/license/mail') { // Testphase ohne Gerätebindung: E-Mail zum Code ablegen
+    const rec = normCode(b.code).length === 12 ? await load(env, b.code) : null;
+    if (!rec || rec.s === 'off' || !mailOk(b.email)) return { ok: false };
+    await setMail(env, rec, b.email, true); return { ok: true };
+  }
   throw bad('not found', 404);
 }
 
@@ -546,6 +553,11 @@ async function mkCode(env, extra) {
   if (rec.email) await addMail(env, rec.email, code);
   if (rec.devWant) await env.LICENSES.put('d:' + rec.devWant, code, { expirationTtl: 30 * 86400 });
   return rec;
+}
+// Letzte angegebene E-Mail gilt (wer den Code gerade hat); alle Adressen bleiben für „Codes nochmal schicken“ verknüpft
+async function setMail(env, rec, email, save) {
+  if (!mailOk(email)) return; const m = normMail(email); if (m === rec.email) return;
+  rec.email = m; await addMail(env, m, rec.code); if (save) await store(env, rec);
 }
 async function addMail(env, email, code) { const k = 'e:' + email, l = JSON.parse((await env.LICENSES.get(k)) || '[]'); if (!l.includes(code)) { l.push(code); await env.LICENSES.put(k, JSON.stringify(l.slice(-20))); } }
 async function sendCodes(env, to, codes) {

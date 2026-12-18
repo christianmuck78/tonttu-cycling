@@ -10,6 +10,7 @@ window.TONTTU_NEWS = [
     ['Speichern-Button je Stopp', 'Jeder Schlaf- und Essensstopp hat einen eigenen Speichern-Button, der den Ort neu nachschlägt.'],
     ['Teilen-Button immer sichtbar', 'Das Teilen-Symbol oben rechts wird nicht mehr verdeckt.'],
     ['Bis zu 5 Strecken', 'Du kannst bis zu fünf Strecken speichern. Ist die Liste voll, zeigt die App, wie du alte Strecken löschst.'],
+    ['E-Mail beim Freischalten', 'Beim Freischalten hinterlegst du deine E-Mail-Adresse. Wer schon freigeschaltet ist, trägt sie einmal nach, der Code ist dann schon ausgefüllt.'],
     ['Einstieg mit Testphase', 'Beim ersten Start wählst du Testphase (14 Tage) oder Vollversion und schaltest die App mit deinem Code frei.'],
     ['Wetter von MET Norway', 'Wind und Temperatur kommen über den Dienst-Server vom norwegischen Wetterdienst.']
   ] },
