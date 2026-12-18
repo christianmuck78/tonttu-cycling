@@ -2,7 +2,8 @@
 //
 // Beim ersten Start entsteht ein Schlüsselpaar (ECDSA P-256) im Browser. Der private Teil ist nicht auslesbar
 // und bleibt in diesem Browser. Der Dienst-Server bindet den Code an den öffentlichen Teil (siehe proxy/worker.js).
-// Aktiv nur, wenn der Dienst-Server „license: true“ meldet; sonst bleibt die App frei wie bisher.
+// Prüfung über den Dienst-Server, wenn er „license: true“ meldet. Sonst Testphase mit js/test-codes.js (ohne Gerätebindung),
+// und ist auch die Liste leer, bleibt die App frei.
 (() => {
   'use strict';
   const LS = 'tonttu-license', REQ = 'tonttu-license-req', RECHECK = 3 * 864e5;
@@ -13,6 +14,8 @@
   // Testphase: Prüfsummen gültiger Codes aus js/test-codes.js. Ist die Liste nicht leer, prüft die App nur dagegen (ohne Server, ohne Gerätebindung).
   const TEST = typeof TONTTU_TEST_CODES !== 'undefined' && Array.isArray(TONTTU_TEST_CODES) ? TONTTU_TEST_CODES : [];
   const testHash = async c => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('tonttu-test:' + norm(c))))].map(x => x.toString(16).padStart(2, '0')).join('');
+  // Prüfung über den Dienst-Server, sobald er „license: true“ gemeldet hat; sonst Testphase, wenn die Liste Einträge hat
+  const srv = () => localStorage.getItem(REQ) === '1', testMode = () => !srv() && TEST.length > 0;
   const norm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const fmt = s => norm(s).replace(/(.{4})(?=.)/g, '$1-');
   const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -107,10 +110,10 @@
         </section>
         <section id="licCode">
           <h3 class="sec">Freischalten</h3>
-          <p>${TEST.length ? 'Gib deinen Freischaltcode ein.' : 'Gib deine E-Mail-Adresse und deinen Freischaltcode ein. Der Code gilt danach für dieses Gerät.'}</p>
+          <p id="licIntro"></p>
           <form id="licF" autocomplete="off">
-            <label for="licMail" class="licLab"${TEST.length ? ' hidden' : ''}>Deine E-Mail-Adresse</label>
-            <input id="licMail"${TEST.length ? ' hidden' : ''} type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="120" placeholder="name@beispiel.de">
+            <label for="licMail" class="licLab" id="licMailLab">Deine E-Mail-Adresse</label>
+            <input id="licMail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="120" placeholder="name@beispiel.de">
             <label for="licIn" class="licLab">Freischaltcode</label>
             <input id="licIn" type="text" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX" maxlength="20" aria-describedby="licErr">
             <p id="licErr" class="err" role="alert"></p>
@@ -136,8 +139,14 @@
       f.addEventListener('submit', e => { e.preventDefault(); activate(inp.value, gate.querySelector('#licMail').value); });
     }
     [...document.body.children].forEach(el => { if (el !== gate && el.tagName !== 'SCRIPT') el.inert = true; });
-    gate.hidden = false; document.documentElement.style.overflow = 'hidden'; err(msg || '');
-    if (!gate.querySelector('#licCode').hidden) setTimeout(() => gate.querySelector(TEST.length ? '#licIn' : '#licMail').focus(), 50);
+    applyMode(); gate.hidden = false; document.documentElement.style.overflow = 'hidden'; err(msg || '');
+    if (!gate.querySelector('#licCode').hidden) setTimeout(() => gate.querySelector(testMode() ? '#licIn' : '#licMail').focus(), 50);
+  }
+  // Testphase ohne E-Mail (ohne Server käme sie nirgends an), mit Server mit E-Mail
+  function applyMode() {
+    if (!gate) return; const t = testMode();
+    gate.querySelector('#licIntro').textContent = t ? 'Gib deinen Freischaltcode ein.' : 'Gib deine E-Mail-Adresse und deinen Freischaltcode ein. Der Code gilt danach für dieses Gerät.';
+    gate.querySelector('#licMail').hidden = gate.querySelector('#licMailLab').hidden = t;
   }
   function hide() { if (gate) gate.hidden = true; document.documentElement.style.overflow = ''; [...document.body.children].forEach(el => { el.inert = false; }); }
   const err = m => { if (gate) gate.querySelector('#licErr').textContent = m; };
@@ -145,11 +154,11 @@
   async function activate(input, mailIn) {
     const code = norm(input), email = String(mailIn || '').trim().toLowerCase(), btn = gate.querySelector('#licGo');
     // Testphase: ohne Server käme die Adresse nirgends an, darum dort ohne E-Mail
-    if (!TEST.length && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) { gate.querySelector('#licMail').focus(); return err('Bitte gib deine E-Mail-Adresse ein.'); }
+    if (!testMode() && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) { gate.querySelector('#licMail').focus(); return err('Bitte gib deine E-Mail-Adresse ein.'); }
     if (code.length !== 12) return err('Der Code hat 12 Zeichen, zum Beispiel ABCD-EFGH-JKLM.');
     btn.disabled = true; btn.textContent = 'Prüfe …'; err('');
     try {
-      if (TEST.length) {
+      if (testMode()) {
         if (!TEST.includes(await testHash(code))) return err(WHY.unknown);
         put({ code: fmt(code), email, test: true, at: Date.now() }); return hide();
       }
@@ -170,21 +179,41 @@
     } catch (e) { /* offline oder Server weg: Freischaltung bleibt */ }
   }
 
-  async function start() {
+  // Testcode aus der Testphase beim Umstieg auf den Server still an dieses Gerät binden (Codes vorher in admin.html übernehmen)
+  async function migrate(l) {
+    if (!navigator.onLine) return;
+    try { const { k, ts, sig } = await sign('activate', l.code);
+      const j = await post('/v1/license/activate', { code: norm(l.code), email: l.email || '', pub: k.pub, ts, sig });
+      if (j.ok) put({ code: l.code, email: l.email || '', dev: k.dev, at: l.at, checked: Date.now() });
+      else if (j.reason !== 'clock') { put(null); show(WHY[j.reason] || WHY.unknown); }
+    } catch (e) { /* Server gerade weg: beim nächsten Start nochmal */ }
+  }
+
+  async function decide() {
     const l = get();
-    if (TEST.length) { // Testphase: gültig, solange der Code in der Liste steht
-      if (l && l.test && TEST.includes(await testHash(l.code))) return;
+    if (srv()) {
+      if (!l) return show();
+      hide();
+      if (l.test) return migrate(l);
+      if (navigator.onLine && Date.now() - (l.checked || 0) > RECHECK) recheck(l);
+      return;
+    }
+    if (TEST.length) { // Testphase: gültig, solange der Code in der Liste steht (eine Server-Freischaltung bleibt gültig)
+      if (l && (!l.test || TEST.includes(await testHash(l.code)))) return hide();
       if (l) put(null);
       return show(l && l.test ? 'Dieser Testcode gilt nicht mehr.' : '');
     }
-    if (!l && localStorage.getItem(REQ) === '1') show();
+    hide();
+  }
+
+  async function start() {
+    await decide();
     if (!proxy() || !navigator.onLine) return;
     let on;
     try { const r = await fetch(proxy() + '/v1/ping'); if (!r.ok) return; on = !!(await r.json()).license; } catch (e) { return; }
+    const was = srv();
     try { localStorage.setItem(REQ, on ? '1' : '0'); } catch (e) {}
-    if (!on) return hide();
-    if (!l) return show();
-    if (Date.now() - (l.checked || 0) > RECHECK) recheck(l);
+    if (on !== was) await decide();
   }
   window.TonttuLicense = { get state() { return { license: get(), required: localStorage.getItem(REQ) === '1' }; }, deviceKey, start };
   if (window.crypto && crypto.subtle && window.indexedDB) start();

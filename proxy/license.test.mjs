@@ -82,6 +82,15 @@ test('gesperrter Code, unbekannter Code, falsche Unterschrift, falsche Uhrzeit',
   assert.deepEqual((await a.activate(e, code)).j, { ok: false, reason: 'revoked' });
 });
 
+test('Testcodes übernehmen: neue werden angelegt, doppelte und ungültige übersprungen', async () => {
+  const e = env();
+  const r = await call(e, '/v1/admin/import', { codes: ['d9vx-r9nm-7aww', 'D9VXR9NM7AWW', 'ABCD-EFGH-JK1M', 'zu kurz'], note: 'Testphase' }, adm);
+  assert.deepEqual(r.j.added, ['D9VX-R9NM-7AWW']); assert.equal(r.j.skipped.length, 3);
+  assert.equal((await call(e, '/v1/admin/import', { codes: ['X'] })).status, 401);
+  const a = await device(); assert.equal((await a.activate(e, 'D9VX-R9NM-7AWW')).j.ok, true);
+  const b = await device(); assert.equal((await b.activate(e, 'D9VX-R9NM-7AWW')).j.reason, 'other-device');
+});
+
 test('ohne KV: 501, privater Schlüssel im JWK wird abgelehnt', async () => {
   assert.equal((await call({ ALLOWED_ORIGINS: ORIGIN }, '/v1/license/check', { code: 'x' })).status, 501);
   const e = env(), [code] = (await call(e, '/v1/admin/codes', { n: 1 }, adm)).j.codes;

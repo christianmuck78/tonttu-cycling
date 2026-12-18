@@ -407,6 +407,7 @@ async function hours(url, env) {
 //   Verwaltung, mit Kopfzeile Authorization: Bearer <ADMIN_TOKEN>:
 //   GET  /v1/admin/codes                    -> { codes: [{ code, s, note, email, made, bound, moves }] }
 //   POST /v1/admin/codes { n, note, email } -> { codes: ["ABCD-EFGH-JKLM", …], mailed } (mit email: Codes gehen per E-Mail raus)
+//   POST /v1/admin/import { codes, note }   -> { added, skipped } vorhandene Codes übernehmen (z. B. die Testcodes)
 //   POST /v1/admin/release { code }         -> Code wieder frei für ein neues Gerät (Gerätewechsel)
 //   POST /v1/admin/revoke { code }          -> Code gesperrt (z. B. nach Erstattung)
 
@@ -497,6 +498,14 @@ async function admin(req, path, env) {
     for (let i = 0; i < n; i++) codes.push((await mkCode(env, { note, email, src: 'admin' })).code);
     const mailed = email ? await sendCodes(env, email, codes) : false;
     return { codes, mailed };
+  }
+  if (path === '/v1/admin/import' && req.method === 'POST') {
+    const note = String(b.note || '').slice(0, 120), list = Array.isArray(b.codes) ? b.codes.slice(0, 500) : [];
+    const added = [], skipped = [];
+    for (const raw of list) { const c = normCode(raw);
+      if (c.length !== 12 || [...c].some(x => !ABC.includes(x)) || await load(env, c)) { skipped.push(String(raw).slice(0, 20)); continue; }
+      await store(env, { code: fmtCode(c), s: 'new', note, made: Date.now(), moves: 0, src: 'import' }); added.push(fmtCode(c)); }
+    return { added, skipped };
   }
   const rec = await load(env, b.code);
   if (!rec) throw bad('Code unbekannt', 404);
