@@ -883,18 +883,22 @@ function vpMapUpdate(force) {
   if (!vpMap || !vpMap._loaded) return;
   const k0 = vpK0(), ra = routePts(k0, k0 + SET.vp.ahead);
   if (vpRouteAhead) vpRouteAhead.setLatLngs(ra); else vpRouteAhead = L.polyline(ra, { color: '#d7193c', weight: 6, opacity: .9 }).addTo(vpMap);
-  vpLayer.clearLayers(); vpMarkers = {};
+  // Ein Ort mit offenem Popup bleibt stehen: Leaflet verschiebt die Karte beim Öffnen, damit das Popup
+  // ganz zu sehen ist (moveend). Würde der Marker dabei neu gezeichnet, ginge das Popup gleich wieder zu.
+  let keep = null; vpLayer.eachLayer(l => { if (!keep && l.isPopupOpen && l.isPopupOpen()) keep = l; });
+  vpLayer.eachLayer(l => { if (l !== keep) vpLayer.removeLayer(l); }); vpMarkers = {}; if (keep) vpMarkers[keep._vpid] = keep;
   const z = vpMap.getZoom(), b = vpMap.getBounds().pad(0.1); let pts, note = '';
   if (z >= 12) { pts = vpFiltered().filter(p => b.contains([p.lat, p.lon])); if (pts.length > 400) { pts = pts.slice(0, 400); note = 'Viele Orte hier, näher heranzoomen.'; } }
   else { pts = vpAheadList(); note = 'Herausgezoomt: nur die Orte der Vorausschau. Näher heranzoomen zeigt alle.'; }
   if (force != null && POIS && !pts.some(p => p.id === force)) pts.push(POIS[force]);
-  pts.forEach(p => { const c = VPC[p.c], st = vpSt(p);
+  pts.forEach(p => { if (keep && keep._vpid === p.id) return; const c = VPC[p.c], st = vpSt(p);
     const ico = L.divIcon({ className: '', html: `<div class="vpi" style="background:${c[3]}">${c[2]}</div>`, iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -14] });
     vpMarkers[p.id] = L.marker([p.lat, p.lon], { icon: ico, title: vpName(p) }).bindPopup(`<b>${esc(vpName(p))}</b><br>${c[1]} · km ${C.kmf(p.km)} · ${vpOffTxt(p)}` + (p.km >= k0 ? `<br>noch ${C.kmf(p.km - k0)} km` : '') +
       (st.txt ? `<br><span class="${ohCls(st)}">${esc(st.txt)}</span>` : '') + (p.oh && p.c !== 0 ? `<br><small>${esc(p.oh)}</small>` : '') +
       (vpHoursOk(p) ? `<div class="gh" data-ghout="${p.id}"><button type="button" class="ghb" data-gh="${p.id}">Öffnungszeiten von Google</button></div>` : '') +
       `<br><a href="${vpPlaceUrl(p)}"${IS_ANDROID ? '' : ' target="_blank" rel="noopener"'}>Ort ansehen (Google Maps)</a>` +
-      (p.c !== 0 && p.c !== 8 ? (vpFoodStopAt(p) ? '<div class="gh"><small>🍴 als Essensstopp eingeplant</small></div>' : `<div class="gh"><button type="button" class="ghb" data-addstop="${p.id}">🍴 Als Essensstopp übernehmen</button></div>`) : '')).addTo(vpLayer); });
+      (p.c !== 0 && p.c !== 8 ? (vpFoodStopAt(p) ? '<div class="gh"><small>🍴 als Essensstopp eingeplant</small></div>' : `<div class="gh"><button type="button" class="ghb stop" data-addstop="${p.id}">🍴 Als Essensstopp übernehmen</button></div>`) : '')).addTo(vpLayer);
+    vpMarkers[p.id]._vpid = p.id; });
   $('vpMapNote').textContent = (POS ? `Du: blauer Punkt (${C.fmtClock(POS.t)}). ` : SET.gps ? 'Warte auf GPS … ' : 'GPS ist aus: „Meine Position“ tippen. ') + note;
 }
 // Öffnungszeiten von Google nur auf der Google-Karte (Google-Bedingungen) und nicht für Wasserstellen und Friedhöfe.
