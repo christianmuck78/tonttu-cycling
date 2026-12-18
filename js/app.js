@@ -128,29 +128,85 @@ function render() {
   if (SET.tab.startsWith('r:')) renderRider();
   if (SET.tab === 'vp') vpRender();
 }
+// Ausschnitt des Höhenprofils in km (null = ganze Strecke). Zwei Finger zoomen, ein Finger verschiebt, Doppeltippen zoomt rein bzw. zurück.
+let PZ = null;
+const PZ_MIN = 4; // kleinster Ausschnitt in km
 function drawProfile() {
   const svg = $('prof'), w = svg.clientWidth || 360, h = 118, top = 18, bot = 14, T = R.T, N = R.N, tot = R.total;
-  const step = Math.max(1, Math.round(N / (w * 1.5)));
-  let mx = -1e9, mn = 1e9; for (let i = 0; i < N; i += step) { mx = Math.max(mx, T.ele[i]); mn = Math.min(mn, T.ele[i]); }
-  mn = Math.max(0, mn - 50); if (mx - mn < 100) mx = mn + 100;
-  const x = km => km / tot * w, y = e => top + (h - top - bot) * (1 - (e - mn) / (mx - mn));
-  let p = `M0 ${h - bot}`; for (let i = 0; i < N; i += step) p += `L${x(i * STEP).toFixed(1)} ${y(T.ele[i]).toFixed(1)}`; p += `L${w} ${h - bot}Z`;
+  if (PZ && (PZ.b - PZ.a >= tot * 0.98 || PZ.b > tot + 1e-6)) PZ = null;
+  const v0 = PZ ? PZ.a : 0, v1 = PZ ? PZ.b : tot, zoom = tot / (v1 - v0);
+  svg.classList.toggle('zoomed', !!PZ);
+  // nur den sichtbaren Teil zeichnen, Höhe auf den Ausschnitt skalieren
+  const i0 = Math.max(0, Math.floor(v0 / STEP) - 1), i1 = Math.min(N - 1, Math.ceil(v1 / STEP) + 1);
+  const step = Math.max(1, Math.round((i1 - i0) / (w * 1.5)));
+  let mx = -1e9, mn = 1e9; for (let i = i0; i <= i1; i += step) { mx = Math.max(mx, T.ele[i]); mn = Math.min(mn, T.ele[i]); }
+  mn = Math.max(0, mn - (PZ ? 20 : 50)); if (mx - mn < (PZ ? 60 : 100)) mx = mn + (PZ ? 60 : 100);
+  const x = km => (km - v0) / (v1 - v0) * w, y = e => top + (h - top - bot) * (1 - (e - mn) / (mx - mn));
+  const vis = km => km >= v0 - 1 && km <= v1 + 1;
+  let p = `M${x(i0 * STEP).toFixed(1)} ${h - bot}`; for (let i = i0; i <= i1; i += step) p += `L${x(i * STEP).toFixed(1)} ${y(T.ele[i]).toFixed(1)}`; p += `L${x(i1 * STEP).toFixed(1)} ${h - bot}Z`;
   const k = race().km ?? 0, n = now();
-  const stops = R.stops.map((s, i) => { const xx = x(s.km), lab = esc(s.name.split(/[ ,]/)[0]);
-    return `<line x1="${xx}" x2="${xx}" y1="${top - 4}" y2="${h - bot}" stroke="#fff" stroke-opacity=".45" stroke-dasharray="2 3"/>` + (w > 420 || i % 2 === 0 ? `<text x="${xx}" y="11" fill="#c9cdd1" font-size="11" text-anchor="middle">${lab}</text>` : ''); }).join('') +
-    // Essensstopps: nur Symbol, ohne Ortsnamen
-    R.food.map(s => { const xx = x(s.km);
-      return `<line x1="${xx}" x2="${xx}" y1="${top + 12}" y2="${h - bot}" stroke="#f2b84b" stroke-opacity=".6" stroke-dasharray="2 3"/><circle cx="${xx}" cy="${top + 4}" r="9" fill="#1d2125" stroke="#f2b84b" stroke-opacity=".7"/><text x="${xx}" y="${top + 8}" font-size="11" text-anchor="middle">🍴</text>`; }).join('');
+  // Schlafstopps: Ortsname, wenn genug Abstand zum vorigen Namen ist
+  let lastL = -1e9;
+  const stops = R.stops.map(s => { const xx = x(s.km); if (!vis(s.km)) return ''; const lab = esc(s.name.split(/[ ,]/)[0]);
+    const lw = lab.length * 6.5, room = xx - lastL >= Math.max(44, lw + 8); if (room) lastL = xx;
+    return `<line x1="${xx}" x2="${xx}" y1="${top - 4}" y2="${h - bot}" stroke="#fff" stroke-opacity=".45" stroke-dasharray="2 3"/>` + (room ? `<text x="${Math.max(lw / 2, Math.min(w - lw / 2, xx))}" y="11" fill="#c9cdd1" font-size="11" text-anchor="middle">${lab}</text>` : ''); }).join('') +
+    // Essensstopps: Symbol, beim Reinzoomen mit Ortsnamen, wenn Platz ist
+    R.food.map((s, i) => { const xx = x(s.km); if (!vis(s.km)) return '';
+      const nx = i + 1 < R.food.length ? x(R.food[i + 1].km) : 1e9, lab = esc(String(s.name || '').split(/[ ,]/)[0]);
+      const name = zoom >= 2 && lab && !/^km$/i.test(lab) && nx - xx > lab.length * 6.5 + 26 ? `<text x="${xx + 12}" y="${top + 8}" fill="#f2b84b" font-size="11">${lab}</text>` : '';
+      return `<line x1="${xx}" x2="${xx}" y1="${top + 12}" y2="${h - bot}" stroke="#f2b84b" stroke-opacity=".6" stroke-dasharray="2 3"/><circle cx="${xx}" cy="${top + 4}" r="9" fill="#1d2125" stroke="#f2b84b" stroke-opacity=".7"/><text x="${xx}" y="${top + 8}" font-size="11" text-anchor="middle">🍴</text>${name}`; }).join('');
   let planM = '';
   if (R.timed && n >= ROUTE.start && n <= ROUTE.finish + 6 * H) {
     const pk = Math.min(tot, R.kmAtPlanTime(n)), px = x(pk), right = race().km == null ? px < w - 90 : (pk >= k ? px < w - 90 : px < 90);
-    planM = `<line x1="${px}" x2="${px}" y1="${top + 8}" y2="${h - bot}" stroke="#8fd3ff" stroke-width="2" stroke-dasharray="4 3"/><circle cx="${px}" cy="${y(R.eleAt(pk))}" r="4.5" fill="none" stroke="#8fd3ff" stroke-width="2"/><text x="${right ? px + 5 : px - 5}" y="${top + 6}" fill="#8fd3ff" font-size="11" font-weight="600" text-anchor="${right ? 'start' : 'end'}">Plan km ${C.kmi(pk)}</text>`;
+    if (vis(pk)) planM = `<line x1="${px}" x2="${px}" y1="${top + 8}" y2="${h - bot}" stroke="#8fd3ff" stroke-width="2" stroke-dasharray="4 3"/><circle cx="${px}" cy="${y(R.eleAt(pk))}" r="4.5" fill="none" stroke="#8fd3ff" stroke-width="2"/><text x="${right ? px + 5 : px - 5}" y="${top + 6}" fill="#8fd3ff" font-size="11" font-weight="600" text-anchor="${right ? 'start' : 'end'}">Plan km ${C.kmi(pk)}</text>`;
   }
+  const axis = PZ ? `<text x="0" y="${h - 1}" fill="#aab0b6" font-size="11">km ${C.kmi(v0)}</text><text x="${w}" y="${h - 1}" fill="#aab0b6" font-size="11" text-anchor="end">km ${C.kmi(v1)}</text>` +
+      `<g data-reset style="cursor:pointer"><rect x="${w / 2 - 65}" y="${h - 16}" width="130" height="16" fill="transparent"/><text x="${w / 2}" y="${h - 1}" fill="#fff" font-size="11" font-weight="600" text-anchor="middle">✕ ganze Strecke</text></g>`
+    : `<text x="0" y="${h - 1}" fill="#aab0b6" font-size="11">0</text><text x="${w}" y="${h - 1}" fill="#aab0b6" font-size="11" text-anchor="end">${C.kmi(tot)} km · ${C.kmi(R.ascAt(tot))} hm</text>`;
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-  svg.innerHTML = `<defs><clipPath id="done"><rect x="0" y="0" width="${x(k)}" height="${h}"/></clipPath></defs><path d="${p}" fill="#3a4046"/><path d="${p}" fill="#d7193c" clip-path="url(#done)"/>${stops}${planM}` +
-    (race().km != null ? `<line x1="${x(k)}" x2="${x(k)}" y1="${top - 4}" y2="${h - bot}" stroke="#fff" stroke-width="2"/><circle cx="${x(k)}" cy="${y(R.eleAt(k))}" r="5" fill="#fff"/>` : '') +
-    `<text x="0" y="${h - 1}" fill="#aab0b6" font-size="11">0</text><text x="${w}" y="${h - 1}" fill="#aab0b6" font-size="11" text-anchor="end">${C.kmi(tot)} km · ${C.kmi(R.ascAt(tot))} hm</text>`;
+  svg.innerHTML = `<defs><clipPath id="done"><rect x="0" y="0" width="${Math.max(0, x(k))}" height="${h}"/></clipPath></defs><path d="${p}" fill="#3a4046"/><path d="${p}" fill="#d7193c" clip-path="url(#done)"/>${stops}${planM}` +
+    (race().km != null && vis(k) ? `<line x1="${x(k)}" x2="${x(k)}" y1="${top - 4}" y2="${h - bot}" stroke="#fff" stroke-width="2"/><circle cx="${x(k)}" cy="${y(R.eleAt(k))}" r="5" fill="#fff"/>` : '') + axis;
 }
+// Gesten auf dem Höhenprofil
+(() => {
+  const svg = $('prof'), P = new Map(); let g = null, raf = 0, lastTap = null;
+  const redraw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (ROUTE) drawProfile(); }); };
+  const view = () => PZ ? [PZ.a, PZ.b] : [0, R.total];
+  // Ausschnitt mit Breite span so legen, dass km „at“ an der Stelle fx (0..1) des Profils steht
+  const setView = (span, at, fx) => { const tot = R.total; span = Math.max(Math.min(PZ_MIN, tot), Math.min(tot, span));
+    if (span >= tot * 0.98) { PZ = null; return; }
+    const a = Math.max(0, Math.min(tot - span, at - fx * span)); PZ = { a, b: a + span }; };
+  const rel = e => { const r = svg.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / (r.width || 1))); };
+  const start = () => { const [a, b] = view(), pts = [...P.values()];
+    if (pts.length >= 2) { const [p, q] = pts, fx = (rel(p) + rel(q)) / 2; g = { a, b, d: Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY) || 1, at: a + fx * (b - a), pinch: true }; }
+    else if (pts.length === 1) g = { a, b, x: rel(pts[0]), pinch: false }; else g = null; };
+  svg.addEventListener('pointerdown', e => { if (!ROUTE || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (e.target.closest && e.target.closest('[data-reset]')) { PZ = null; g = null; P.clear(); redraw(); return; }
+    P.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY, t: e.timeStamp, x0: e.clientX, y0: e.clientY });
+    try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+    if (P.size > 1) lastTap = null; start(); });
+  svg.addEventListener('pointermove', e => { const pt = P.get(e.pointerId); if (!pt || !g) return;
+    pt.clientX = e.clientX; pt.clientY = e.clientY;
+    if (g.pinch && P.size >= 2) { const [p, q] = [...P.values()], d = Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY) || 1;
+      setView((g.b - g.a) * g.d / d, g.at, (rel(p) + rel(q)) / 2); redraw(); }
+    else if (!g.pinch && PZ) { const span = g.b - g.a; setView(span, g.a + g.x * span, rel(e)); redraw(); } });
+  const up = e => { const pt = P.get(e.pointerId); if (!pt) return; const wasPinch = g && g.pinch; P.delete(e.pointerId);
+    // Doppeltippen: 4× hinein bzw. zurück zur ganzen Strecke
+    if (e.type === 'pointerup' && !P.size && !wasPinch && Math.hypot(e.clientX - pt.x0, e.clientY - pt.y0) < 10 && e.timeStamp - pt.t < 350) {
+      if (lastTap && e.timeStamp - lastTap.t < 400 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
+        const [a, b] = view(), fx = rel(e); if (PZ) PZ = null; else setView((b - a) / 4, a + fx * (b - a), fx); lastTap = null; g = null; redraw(); return; }
+      lastTap = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+    }
+    start(); };
+  svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+  // Beim Zoomen im Profil soll nicht die ganze Seite mitzoomen (iOS)
+  svg.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  svg.addEventListener('dblclick', e => e.preventDefault());
+  ['gesturestart', 'gesturechange'].forEach(t => svg.addEventListener(t, e => e.preventDefault()));
+  // Trackpad-Pinch am Rechner (kommt als Strg + Mausrad)
+  svg.addEventListener('wheel', e => { if (!ROUTE || !e.ctrlKey) return; e.preventDefault();
+    const [a, b] = view(), fx = rel(e); setView((b - a) * Math.exp(e.deltaY * 0.01), a + fx * (b - a), fx); redraw(); }, { passive: false });
+})();
 
 // ---------- Fragen ----------
 // Uhrzeiten in Ansagen mit „Uhr“ (bei Spannen wie „14:30–16:30“ nur am Ende)
