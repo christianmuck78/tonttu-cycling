@@ -1038,7 +1038,7 @@ function renderRouteSet() {
     <div class="two"><label class="fld"><span>Start</span><input type="datetime-local" id="rsStart" value="${ROUTE.start ? C.msToZoned(ROUTE.start) : ''}"></label><label class="fld"><span>Geplante Ankunft</span><input type="datetime-local" id="rsFin" value="${ROUTE.finish ? C.msToZoned(ROUTE.finish) : ''}"></label></div>
     <div class="two"><label class="fld"><span>Zeitzone</span><select id="rsTz">${tzList().map(z => `<option${z === tz ? ' selected' : ''}>${z}</option>`).join('')}</select></label><label class="fld"><span>Zeitlimit (optional)</span><input type="datetime-local" id="rsCut" value="${ROUTE.cutoff ? C.msToZoned(ROUTE.cutoff) : ''}"></label></div>
     <label class="fld" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="rsDraft"${ROUTE.draft ? ' checked' : ''}> Im Windschatten fahren (Verbrauch −8 %)</label>
-    <p class="hint" style="margin-top:-4px">Sinnvoll, wenn du als Pair oder im Team fährst und euch vorne abwechselt.</p>
+    <p class="hint" style="margin-top:-4px">Sinnvoll, wenn du als Pair oder im Team fährst und ihr euch vorne abwechselt.</p>
     <p class="hint">${R.timed ? `Fahrzeit laut Plan: ${C.dur(R.ride)} für ${C.kmi(R.total)} km, Standzeiten ${C.dur(R.allStops.reduce((a, s) => a + (+s.hours || 0), 0) * H)}.` : 'Start und Ankunft eintragen, dann rechnet die App die Planzeiten.'}</p>
     <div class="fld"><span>Schlaf- und Essensstopps (Art, Ort und Standzeit in Stunden, 0,5 = 30 min)</span></div><div id="rsStops" data-notes="1"></div>
     ${R.timed && R.allStops.length ? `<p class="hint">${R.allStops.map(s => `${s.type === 'food' ? '🍴 ' : ''}${esc(s.name)}: an ${C.fmtT(s.arr)}, ab ${C.fmtT(s.dep)}`).join(' · ')}</p>` : ''}
