@@ -62,6 +62,21 @@ function rebuildR() { if (!ROUTE) return; R = C.Route(ROUTE); if (ROUTE.pois) PO
 let lastSpeak = '';
 const say = text => { lastSpeak = text; if (!SET.tts || !text) return; VOICE.speak(C.speakable(text), { voice: SET.voice, rate: SET.rate }); };
 const hush = () => { try { speechSynthesis.cancel(); } catch (e) {} };
+// Name aus „Wie sollen wir dich nennen?“ (Einstiegsseite, js/license.js): wird zum Fahrernamen und steht in den Ansagen
+const licName = () => { try { const l = window.TonttuLicense && TonttuLicense.state.license; return String((l && l.name) || '').trim(); } catch (e) { return ''; } };
+const myName = () => String((SET.riders[0] && SET.riders[0].name) || '').trim();
+function applyName(n) {
+  n = String(n || '').trim(); if (!n || !SET.riders.length || SET.riders[0].name === n) return;
+  SET.riders[0].name = n; saveSet(); if (ROUTE) buildTabs();
+  if (SET.tab === 'set' && ROUTE) renderSettings();
+  if (W && W.steps[W.i] === 'rider' && $('wzName')) $('wzName').value = n;
+}
+window.addEventListener('tonttu-name', e => applyName(e.detail));
+// Ansagen sprechen dich mit Namen an, aber nicht jedes Mal: höchstens alle 10 Minuten (Motivation hat ihn schon im Schlusssatz)
+let namedAt = 0;
+const withName = (speak, title) => { const n = myName();
+  if (!n || !speak || title === 'Motivation' || Date.now() - namedAt < 10 * MIN) return speak;
+  namedAt = Date.now(); return `${n}, ${speak}`; };
 
 // ---------- Reiter ----------
 const riderById = id => SET.riders.find(r => r.id === id);
@@ -212,7 +227,7 @@ function drawProfile() {
 // Uhrzeiten in Ansagen mit „Uhr“ (bei Spannen wie „14:30–16:30“ nur am Ende)
 const withUhr = s => (typeof s === 'string' ? s.replace(/(\d{1,2}:\d{2})(?!\d|\s?Uhr|\s?[–-]\s?\d)/g, '$1 Uhr') : s);
 function show(a) {
-  a = { ...a, lines: a.lines.map(withUhr), speak: withUhr(a.speak) };
+  a = { ...a, lines: a.lines.map(withUhr), speak: withName(withUhr(a.speak), a.title) };
   $('ans').hidden = false; $('ansT').textContent = a.title; $('ansBig').textContent = a.big; $('ansBig').classList.toggle('long', String(a.big || '').length > 16);
   const box = $('ansL'); box.textContent = '';
   a.lines.forEach((l, i) => { const p = document.createElement('p'); p.textContent = l; if (a.opts && i > 0) p.className = 'opt' + (a.opts[i - 1] && a.opts[i - 1].plan ? ' plan' : ''); box.appendChild(p); });
@@ -1219,7 +1234,7 @@ $('raceReset').addEventListener('click', e => { const b = e.target; if (!b.datas
 let W = null;
 function startWizard(first) {
   W = { first, i: 0, steps: first ? ['welcome', 'rider', 'intervals', 'gpx', 'times', 'stops', 'done'] : ['gpx', 'times', 'stops', 'done'], d: { stops: [], tz: Intl.DateTimeFormat().resolvedOptions().timeZone } };
-  if (first && !SET.riders.length) SET.riders.push({ id: uid(), name: '', weight: null, khTarget: [60, 90] });
+  if (first && !SET.riders.length) SET.riders.push({ id: uid(), name: licName(), weight: null, khTarget: [60, 90] });
   $('wiz').hidden = false; $('wizClose').hidden = first || !ROUTE; wizDraw();
 }
 const wizRider = () => SET.riders[0];
@@ -1305,6 +1320,7 @@ function renderAll() { if (!ROUTE) return; render(); if (SET.tab === 'set') rend
 const POIS_V = 3; // 3: Ortsname für Läden ohne Adresse
 function maybeDownload() { if (ROUTE && ROUTE.pois && ROUTE.pois.v !== POIS_V) { ROUTE.pois.done = []; ROUTE.pois.v = POIS_V; } if (vpOnline()) return vpNeedSoon(100); if (ROUTE && navigator.onLine && ROUTE.pois && ROUTE.pois.done.length < ROUTE.pois.blocks && !(dl && dl.running)) vpDownload(); }
 (async () => {
+  if (SET.riders.length && !myName()) applyName(licName()); // Fahrer ohne Namen: Name aus der Freischaltung
   try { ROUTES = await dbAll(); } catch (e) { ROUTES = []; }
   const rec = ROUTES.find(r => r.id === SET.activeRoute) || ROUTES[0];
   if (!rec) { startWizard(!SET.riders.length || !SET.riders[0].name); return; }

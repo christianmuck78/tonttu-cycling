@@ -4,6 +4,10 @@
 // Reine Fehlerbehebungen ohne spürbaren Nutzen und interne Umbauten gehören nicht hinein.
 'use strict';
 window.TONTTU_NEWS = [
+  { d: '2026-12-18', t: 'Tonttu spricht dich mit Namen an', items: [
+    ['Wie sollen wir dich nennen?', 'Beim Freischalten trägst du ein, wie wir dich nennen sollen. Wer schon freigeschaltet ist, trägt den Namen einmal nach, Code und E-Mail sind dann schon ausgefüllt.'],
+    ['Ansagen mit deinem Namen', 'Die Sprachansagen sprechen dich ab und zu mit deinem Namen an, die Motivation am Ende jeder Ansage. Ändern kannst du den Namen in ⚙ Einstellungen beim Fahrer.']
+  ] },
   { d: '2026-12-18', t: 'Profil-Zoom und Stopps nach Kilometer', items: [
     ['Höhenprofil zoomen', 'Mit zwei Fingern ins Höhenprofil zoomen, mit einem Finger verschieben, Doppeltippen zoomt hinein oder zurück. „✕ ganze Strecke“ setzt zurück. Gezoomt stehen auch die Namen der Essensstopps im Profil.'],
     ['Stopps per Kilometer', 'Statt eines Ortsnamens einfach „km 450“ oder „450“ eintragen. Die App sucht den nächsten Ort direkt an der Strecke, bis 3 km davor oder danach.'],
