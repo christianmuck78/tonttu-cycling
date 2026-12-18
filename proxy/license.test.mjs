@@ -280,3 +280,13 @@ test('Hinweis an den Betreiber: einmal pro Code bei der ersten Anmeldung', async
     await (await device()).activate(e2, c4); assert.deepEqual(m.sent[2].to, ['christianmuck@gmail.com'], 'Standardadresse');
   } finally { m.done(); }
 });
+
+test('Mail-Standardwerte: Absender tonttu.cc, Antworten an Christian', async () => {
+  const m = mailMock();
+  try {
+    const e = { ...envS() }; delete e.MAIL_FROM;
+    assert.equal((await call(e, '/v1/admin/welcome', { email: 'x@example.org', name: 'Ben' }, adm)).j.ok, true);
+    assert.equal(m.sent[0].from, 'Tonttu Cycling <hello@tonttu.cc>'); assert.equal(m.sent[0].reply_to, 'christianmuck@gmail.com');
+    await call({ ...e, REPLY_TO: 'off' }, '/v1/admin/welcome', { email: 'x@example.org' }, adm); assert.equal(m.sent[1].reply_to, undefined);
+  } finally { m.done(); }
+});

@@ -211,3 +211,13 @@ mit einem Code eine kurze Mail: Name, E-Mail, Code, Art (Test oder Vollversion) 
 Freischaltung auf demselben Gerät meldet nichts. „Antworten“ geht direkt an die angemeldete Person.
 Empfänger ist christianmuck@gmail.com (Standard im Code, weil die automatische Bereitstellung nur den Code hochlädt).
 Andere Adresse: Text-Variable `NOTIFY_TO` im Cloudflare-Dashboard setzen; `off` schaltet die Hinweise ab.
+
+### Mailversand einrichten (Resend)
+
+1. Bei Resend die Domain `tonttu.cc` hinzufügen und bestätigen (DNS-Einträge in Cloudflare).
+2. In Resend einen API-Schlüssel anlegen und im GitHub-Repo als Secret `RESEND_KEY` speichern
+   (Settings › Secrets and variables › Actions › New repository secret).
+3. Actions › „Worker bereitstellen“ › Run workflow. Der Lauf setzt den Schlüssel als Secret im Worker.
+
+Absender ist `Tonttu Cycling <hello@tonttu.cc>`, Antworten gehen an christianmuck@gmail.com (Standard im Code).
+Im Cloudflare-Dashboard lassen sich beide mit den Text-Variablen `MAIL_FROM` und `REPLY_TO` überschreiben.

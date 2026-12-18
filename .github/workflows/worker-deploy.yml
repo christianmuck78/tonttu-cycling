@@ -8,7 +8,7 @@ name: Worker bereitstellen
 on:
   push:
     branches: [main]
-    paths: ['proxy/worker.js']
+    paths: ['proxy/worker.js', '.github/workflows/worker-deploy.yml']
   workflow_dispatch:
 
 permissions:
@@ -26,6 +26,7 @@ jobs:
       WORKER: tonttu-proxy
       CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      RESEND_KEY: ${{ secrets.RESEND_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -56,6 +57,21 @@ jobs:
             exit 1
           fi
           echo "Worker $WORKER ist bereitgestellt."
+      - name: Resend-Schlüssel als Worker-Secret setzen (nur wenn das GitHub-Secret RESEND_KEY existiert)
+        run: |
+          [ -n "$RESEND_KEY" ] || { echo "GitHub-Secret RESEND_KEY fehlt, übersprungen."; exit 0; }
+          CF_TOKEN=$(printf %s "$CF_TOKEN" | tr -d '[:space:]'); CF_ACCOUNT=$(printf %s "$CF_ACCOUNT" | tr -d '[:space:]')
+          KEY=$(printf %s "$RESEND_KEY" | tr -d '[:space:]')
+          body=$(KEY="$KEY" node -e 'process.stdout.write(JSON.stringify({ name: "RESEND_KEY", text: process.env.KEY, type: "secret_text" }))')
+          code=$(curl -sS -o resp.json -w '%{http_code}' -X PUT \
+            "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/$WORKER/secrets" \
+            -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data "$body")
+          if [ "$code" != "200" ]; then
+            echo "::error::Secret RESEND_KEY nicht gesetzt (HTTP $code)."
+            node -e 'try{const r=JSON.parse(require("fs").readFileSync("resp.json","utf8"));console.log(JSON.stringify(r.errors||r,null,2))}catch{}'
+            exit 1
+          fi
+          echo "RESEND_KEY ist im Worker gesetzt."
       - name: Kurz prüfen, ob der Worker antwortet
         run: |
           CF_TOKEN=$(printf %s "$CF_TOKEN" | tr -d '[:space:]'); CF_ACCOUNT=$(printf %s "$CF_ACCOUNT" | tr -d '[:space:]')
