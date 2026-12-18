@@ -44,7 +44,7 @@ jobs:
           code=$(curl -sS -o resp.json -w '%{http_code}' -X PUT \
             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/$WORKER/content" \
             -H "Authorization: Bearer $CF_TOKEN" \
-            -F 'metadata={"main_module":"worker.js"};type=application/json' \
+            --form-string 'metadata={"main_module":"worker.js"}' \
             -F 'worker.js=@proxy/worker.js;filename=worker.js;type=application/javascript+module')
           ok=$(node -e 'try{process.stdout.write(String(JSON.parse(require("fs").readFileSync("resp.json","utf8")).success))}catch{process.stdout.write("false")}')
           if [ "$code" != "200" ] || [ "$ok" != "true" ]; then
