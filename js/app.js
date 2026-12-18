@@ -43,6 +43,7 @@ const dbPut = rec => tx('readwrite', s => s.put(rec));
 const dbDel = id => tx('readwrite', s => s.delete(id));
 
 let ROUTE = null, R = null, POIS = null, ROUTES = [];
+const MAX_ROUTES = 5; // höchstens so viele Strecken gleichzeitig
 const saveRoute = debounce(() => { if (ROUTE) dbPut(ROUTE).catch(() => {}); }, 400);
 const race = () => ROUTE.race;
 const now = () => SET.test.on && SET.test.base ? SET.test.base + (Date.now() - SET.test.at) : Date.now();
@@ -985,6 +986,11 @@ const kb = b => b > 1e6 ? `${String((b / 1e6).toFixed(1)).replace('.', ',')} MB`
 async function renderSettings() {
   ROUTES = await dbAll();
   $('routeList').innerHTML = ROUTES.sort((a, b) => a.created - b.created).map(r => `<li class="${ROUTE && r.id === ROUTE.id ? 'on' : ''}"><input type="radio" name="ract" value="${r.id}"${ROUTE && r.id === ROUTE.id ? ' checked' : ''} aria-label="${esc(r.name)} aktiv"><span><b>${esc(r.name)}</b><small>${C.kmi(r.track.total)} km · ${C.kmi(r.track.asc[r.track.N - 1])} hm · ${(r.stops || []).filter(s => s.type !== 'food').length} Schlafstopps${(r.stops || []).some(s => s.type === 'food') ? ` · ${(r.stops || []).filter(s => s.type === 'food').length} Essensstopps` : ''} · ${kb(sizeOf(r))}</small></span><span><button type="button" data-rexp="${r.id}" aria-label="Exportieren">⤓</button> <button type="button" data-rdel="${r.id}" aria-label="Löschen">🗑</button></span></li>`).join('');
+  // Höchstens MAX_ROUTES Strecken, damit Speicher und Liste übersichtlich bleiben
+  const full = ROUTES.length >= MAX_ROUTES; $('routeNew').disabled = $('routeImport').disabled = full;
+  $('routeMax').textContent = full ? `Du hast ${MAX_ROUTES} Strecken, mehr gehen nicht. Lösch zuerst eine alte Strecke (🗑), dann kannst du eine neue anlegen.`
+    : `Höchstens ${MAX_ROUTES} Strecken. Für eine neue Strecke lösch am besten eine alte, die du nicht mehr brauchst (🗑).`;
+  $('routeMax').classList.toggle('warn', full);
   renderRouteSet(); renderRiderSet(); renderPackEdit();
   $('tts').checked = !!SET.tts; $('wake').checked = !!SET.wake; renderVoice();
   renderQSet(); renderProxy();
@@ -1026,8 +1032,9 @@ $('routeList').addEventListener('click', async e => {
     if (!ROUTE) { startWizard(false); return; }
     buildTabs(); renderAll(); renderSettings(); }
 });
-$('routeNew').addEventListener('click', () => startWizard(false));
-$('routeImport').addEventListener('click', () => $('importFile').click());
+const routesFull = () => ROUTES.length >= MAX_ROUTES && (alert(`Es gehen höchstens ${MAX_ROUTES} Strecken. Lösch bitte zuerst eine alte Strecke.`), true);
+$('routeNew').addEventListener('click', () => { if (!routesFull()) startWizard(false); });
+$('routeImport').addEventListener('click', () => { if (!routesFull()) $('importFile').click(); });
 $('importFile').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return;
   try { const j = JSON.parse(await f.text()); if (!j.ucbuddy || !j.route || !j.route.track) throw new Error();
     const r = { ...j.route, id: uid(), created: Date.now(), race: null }; await dbPut(r); useRoute(r); vpReset(); buildTabs(); renderAll(); renderSettings(); alert(`„${r.name}“ importiert und aktiviert.`); }
@@ -1040,7 +1047,7 @@ function renderRouteSet() {
     <div class="two"><label class="fld"><span>Start</span><input type="datetime-local" id="rsStart" value="${ROUTE.start ? C.msToZoned(ROUTE.start) : ''}"></label><label class="fld"><span>Geplante Ankunft</span><input type="datetime-local" id="rsFin" value="${ROUTE.finish ? C.msToZoned(ROUTE.finish) : ''}"></label></div>
     <div class="two"><label class="fld"><span>Zeitzone</span><select id="rsTz">${tzList().map(z => `<option${z === tz ? ' selected' : ''}>${z}</option>`).join('')}</select></label><label class="fld"><span>Zeitlimit (optional)</span><input type="datetime-local" id="rsCut" value="${ROUTE.cutoff ? C.msToZoned(ROUTE.cutoff) : ''}"></label></div>
     <label class="fld" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="rsDraft"${ROUTE.draft ? ' checked' : ''}> Im Windschatten fahren (Verbrauch −8 %)</label>
-    <p class="hint" style="margin-top:-4px">Sinnvoll, wenn du als Pair oder im Team fährst und euch vorne abwechselt.</p>
+    <p class="hint" style="margin-top:-4px">Sinnvoll, wenn du als Pair oder im Team fährst und ihr euch vorne abwechselt.</p>
     <p class="hint">${R.timed ? `Fahrzeit laut Plan: ${C.dur(R.ride)} für ${C.kmi(R.total)} km, Standzeiten ${C.dur(R.allStops.reduce((a, s) => a + (+s.hours || 0), 0) * H)}.` : 'Start und Ankunft eintragen, dann rechnet die App die Planzeiten.'}</p>
     <div class="fld"><span>Schlaf- und Essensstopps (Art, Ort und Standzeit in Stunden, 0,5 = 30 min)</span></div><div id="rsStops" data-notes="1"></div>
     ${R.timed && R.allStops.length ? `<p class="hint">${R.allStops.map(s => `${s.type === 'food' ? '🍴 ' : ''}${esc(s.name)}: an ${C.fmtT(s.arr)}, ab ${C.fmtT(s.dep)}`).join(' · ')}</p>` : ''}
