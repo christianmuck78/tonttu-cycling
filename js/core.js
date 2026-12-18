@@ -774,14 +774,20 @@ function nearTown(places, la, lo, max = 5000) {
   (places || []).forEach(([nm, pa, po, w]) => { const d = Math.hypot(pa - la, (po - lo) * cl) * 111195; if (d <= max && d * w < bd) { bd = d * w; best = nm; } });
   return best;
 }
-// Ort für einen Stopp nach Kilometer: aus Overpass-Knoten (place=city/town/village) den passendsten zum Punkt wählen.
-// w = { place: [Gewicht, Höchstabstand m] }; Abstand geteilt durch Gewicht, kleinster gewinnt. -> { name, d } oder null
-function pickPlace(els, la, lo, w) {
-  let best = null; const cl = Math.cos(la * RAD);
-  (els || []).forEach(e => { const t = e.tags || {}, pw = w[t.place], nm = t['name:de'] || t.name; if (!pw || !nm || e.lat == null) return;
-    const d = Math.hypot(e.lat - la, (e.lon - lo) * cl) * 111195; if (d > pw[1]) return;
-    const sc = d / pw[0]; if (!best || sc < best.sc) best = { name: nm, d: Math.round(d), sc }; });
-  return best && { name: best.name, d: best.d };
+// Ort für einen Stopp nach Kilometer: nur Orte direkt an der Strecke (Ortspunkt höchstens 500 m daneben), und davon
+// der, dessen Stelle an der Strecke am nächsten am Stopp liegt, höchstens span km davor oder danach. Keine Bevorzugung
+// nach Größe. R = Route (T, N), k = km des Stopps. -> { name, km, off } oder null
+const ON_ROUTE = 500, PLACES = /^(city|town|village|hamlet)$/;
+function pickPlace(els, R, k, span = 3) {
+  const T = R.T, i0 = Math.max(0, Math.floor((k - span - 1) / STEP)), i1 = Math.min(R.N - 1, Math.ceil((k + span + 1) / STEP));
+  let best = null;
+  (els || []).forEach(e => { const t = e.tags || {}, nm = t['name:de'] || t.name; if (!PLACES.test(t.place || '') || !nm || e.lat == null) return;
+    const cl = Math.cos(e.lat * RAD); let bi = -1, bd = Infinity;
+    for (let i = i0; i <= i1; i++) { const d = Math.hypot(T.lat[i] - e.lat, (T.lon[i] - e.lon) * cl) * 111195; if (d < bd) { bd = d; bi = i; } }
+    const km = bi * STEP, dk = Math.abs(km - k);
+    if (bi < 0 || bd > ON_ROUTE || dk > span) return;
+    if (!best || dk < best.dk || (dk === best.dk && bd < best.off)) best = { name: nm, km: Math.round(km * 10) / 10, off: Math.round(bd), dk }; });
+  return best && { name: best.name, km: best.km, off: best.off };
 }
 // OSM-Element in Overpass-Form ({type, id, lat, lon | center, tags}) -> Ort [id, lat, lon, cat, name, oh, addr] oder null.
 // Dieselbe Umwandlung für Overpass, Geoapify und die eigenen Orte-Kacheln (tools/poi). places: Ortsnamen (osmPlace) für Läden ohne Adresse.

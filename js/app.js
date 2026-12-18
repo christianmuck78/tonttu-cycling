@@ -928,32 +928,31 @@ async function geocode(name, R0) {
   if (!r.ok) throw new Error('Ortssuche nicht erreichbar');
   return (await r.json()).map(x => ({ label: x.display_name.split(',').slice(0, 3).join(','), lat: +x.lat, lon: +x.lon }));
 }
-// Ort an einem Punkt der Strecke (OpenStreetMap über Overpass): jeder Ort bis 2 km zählt,
-// Kleinstädte bis 3 km, Städte bis 5 km (deren Mittelpunkt liegt oft weiter weg). Größere Orte zählen etwas mehr.
-// Kein Treffer -> null, dann bleibt nur die Kilometerangabe stehen.
-const PLW = { city: [3, 5000], town: [2, 3000], village: [1, 2000], hamlet: [0.5, 2000] };
-async function placeNear(la, lo) {
-  const q = `[out:json][timeout:20];node(around:5000,${la.toFixed(5)},${lo.toFixed(5)})[place~"^(city|town|village|hamlet)$"][name];out body;`;
+// Ort für einen Stopp bei km k: nächster Ort, durch den die Strecke führt, höchstens 3 km davor oder danach
+// (OpenStreetMap über Overpass, Regel in C.pickPlace). Kein Treffer -> null, dann bleibt nur die Kilometerangabe stehen.
+async function placeNear(R0, k) {
+  const [la, lo] = R0.posAt(k);
+  const q = `[out:json][timeout:20];node(around:3700,${la.toFixed(5)},${lo.toFixed(5)})[place~"^(city|town|village|hamlet)$"][name];out body;`;
   let els = null;
-  for (let k = 0; k < OVP.length && !els; k++) {
-    const n = (ovpBest + k) % OVP.length, ac = new AbortController(), to = setTimeout(() => ac.abort(), 25000);
+  for (let j = 0; j < OVP.length && !els; j++) {
+    const n = (ovpBest + j) % OVP.length, ac = new AbortController(), to = setTimeout(() => ac.abort(), 25000);
     try { const r = await fetch(OVP[n], { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ac.signal });
       if (!r.ok) throw new Error('HTTP ' + r.status); els = (await r.json()).elements || []; ovpBest = n; } catch (e) {} finally { clearTimeout(to); }
   }
-  if (els) return C.pickPlace(els, la, lo, PLW);
-  // Overpass nicht erreichbar: Nominatim, Ort (Gemeinde) am Punkt
-  const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&accept-language=de&lat=${la.toFixed(5)}&lon=${lo.toFixed(5)}`);
+  if (els) return C.pickPlace(els, R0, k);
+  // Overpass nicht erreichbar: Nominatim, Ortsteil oder Ort, in dem der Punkt selbst liegt
+  const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&accept-language=de&lat=${la.toFixed(5)}&lon=${lo.toFixed(5)}`);
   if (!r.ok) return null;
-  const a = (await r.json()).address || {}, nm = a.city || a.town || a.village || a.municipality;
-  return nm ? { name: nm, d: 0 } : null;
+  const a = (await r.json()).address || {}, nm = a.hamlet || a.village || a.town || a.city;
+  return nm ? { name: nm, km: k, off: 0 } : null;
 }
 const KM_RE = /^(?:km\s*)?(\d+(?:[.,]\d+)?)(?:\s*km)?$/i;
 // Stopp auflösen: "km 450", "450" oder Ortsname -> {km, off, lat, lon, cands}
 async function resolveStop(st, R0, minKm) {
   const m = st.name.trim().match(KM_RE);
   if (m) { const k = Math.min(R0.total, parseFloat(m[1].replace(',', '.'))); const [la, lo] = R0.posAt(k);
-    const pl = await placeNear(la, lo).catch(() => null);
-    Object.assign(st, { km: k, off: 0, lat: la, lon: lo, label: pl ? (pl.d > 1500 ? `bei ${pl.name}` : pl.name) : '', place: pl ? pl.name : null, cands: null }); return st; }
+    const pl = await placeNear(R0, k).catch(() => null);
+    Object.assign(st, { km: k, off: 0, lat: la, lon: lo, label: pl ? (Math.abs(pl.km - k) >= 0.5 ? `${pl.name} (km ${C.kmf(pl.km)})` : pl.name) : '', place: pl ? pl.name : null, cands: null }); return st; }
   st.place = null;
   const c = await geocode(st.name, R0);
   if (!c.length) throw new Error(`„${st.name}“ nicht gefunden`);
