@@ -261,3 +261,20 @@ test('Willkommens-Mail als Test über die Verwaltung, markiert die Adresse nicht
     assert.match(m.sent[0].text, /^Hi Christian,\n/); assert.equal(await e.LICENSES.get('w:x@example.org'), null);
   } finally { m.done(); }
 });
+
+test('Hinweis an den Betreiber: einmal pro Code bei der ersten Anmeldung', async () => {
+  const m = mailMock();
+  try {
+    const e = { ...envS(), NOTIFY_TO: 'chef@example.org', WELCOME: 'off' }, [c1, c2] = (await call(e, '/v1/admin/codes', { n: 2, note: 'Messe', days: 14 }, adm)).j.codes;
+    const a = await device();
+    await a.activate(e, c1, Date.now(), 'ben@example.org', 'Ben'); await a.activate(e, c1, Date.now(), 'ben@example.org', 'Ben');
+    assert.equal(m.sent.length, 1);
+    assert.deepEqual(m.sent[0].to, ['chef@example.org']); assert.equal(m.sent[0].reply_to, 'ben@example.org');
+    assert.equal(m.sent[0].subject, 'Neue Anmeldung: Ben');
+    assert.match(m.sent[0].text, new RegExp(`Code:   ${c1}`)); assert.match(m.sent[0].text, /Testcode, 14 Tage \(bis \d{4}-\d\d-\d\d\)/); assert.match(m.sent[0].text, /Notiz:  Messe/);
+    await call(e, '/v1/license/mail', { code: c2, email: 'anna@example.org', name: 'Anna' });
+    assert.equal(m.sent.length, 2); assert.equal(m.sent[1].subject, 'Neue Anmeldung: Anna');
+    const [c3] = (await call(e, '/v1/admin/codes', { n: 1 }, adm)).j.codes;
+    await (await device()).activate({ ...e, NOTIFY_TO: '' }, c3); assert.equal(m.sent.length, 2, 'ohne NOTIFY_TO kein Hinweis');
+  } finally { m.done(); }
+});

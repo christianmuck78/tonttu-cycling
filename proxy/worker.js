@@ -400,6 +400,7 @@ async function hours(url, env) {
 //   WELCOME                "off" = keine Willkommens-Mail mit Anleitung nach der ersten Freischaltung
 //   GUIDE_URL              Anleitung als PDF für den Anhang (Standard: APP_URL + anleitung/Tonttu-Cycling-Anleitung-DE-EN.pdf)
 //   REPLY_TO               Antwortadresse für die E-Mails (optional, sonst MAIL_FROM)
+//   NOTIFY_TO              Hinweis-Mail an diese Adresse bei jeder neuen Anmeldung mit einem Code (optional)
 //
 // Wege:
 //   POST /v1/license/activate { code, email, name, pub, ts, sig } -> { ok, code, dev } | { ok:false, reason } (E-Mail und Name landen beim Code)
@@ -477,6 +478,7 @@ async function activate(b, env, ctx) {
   await setMail(env, rec, b.email, false, b.name);
   await store(env, rec);
   await welcome(env, rec, ctx);
+  await notifyNew(env, rec, ctx);
   return { ok: true, code: fmtCode(code), dev, exp: rec.exp || 0 };
 }
 
@@ -548,7 +550,7 @@ export async function license(req, path, env, ctx) {
   if (path === '/v1/license/mail') { // Testphase ohne Gerätebindung: E-Mail zum Code ablegen
     const rec = normCode(b.code).length === 12 ? await load(env, b.code) : null;
     if (!rec || rec.s === 'off' || !mailOk(b.email)) return { ok: false };
-    await setMail(env, rec, b.email, true, b.name); await welcome(env, rec, ctx); return { ok: true };
+    await setMail(env, rec, b.email, true, b.name); await welcome(env, rec, ctx); await notifyNew(env, rec, ctx); return { ok: true };
   }
   throw bad('not found', 404);
 }
@@ -649,6 +651,28 @@ async function sendWelcome(env, to, name) {
   const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json' },
     body: JSON.stringify({ from: env.MAIL_FROM, to: [to], ...replyTo(env), subject, text, html, attachments: [{ filename: GUIDE_FILE, path: guide }] }) });
   return r.ok;
+}
+// Hinweis an den Betreiber: einmal pro Code, sobald er zum ersten Mal genutzt wird (Freischaltung oder Testphase)
+export function notifyText(rec) {
+  const art = rec.days ? `Testcode, ${rec.days} Tage` + (rec.exp ? ` (bis ${new Date(rec.exp).toISOString().slice(0, 10)})` : '') : 'Vollversion';
+  return `Neue Anmeldung bei Tonttu Cycling
+
+Name:   ${rec.name || '–'}
+E-Mail: ${rec.email || '–'}
+Code:   ${rec.code}
+Art:    ${art}${rec.note ? `\nNotiz:  ${rec.note}` : ''}
+Zeit:   ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+}
+async function notifyNew(env, rec, ctx) {
+  if (!mailOk(env.NOTIFY_TO) || !env.RESEND_KEY || !env.MAIL_FROM) return;
+  const k = 'n:' + normCode(rec.code);
+  const job = (async () => {
+    if (await env.LICENSES.get(k)) return;
+    await env.LICENSES.put(k, String(Date.now())); // vor dem Versand markieren: lieber ein Hinweis zu wenig als doppelt
+    await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: env.MAIL_FROM, to: [String(env.NOTIFY_TO).trim()], ...(mailOk(rec.email) ? { reply_to: rec.email } : {}), subject: `Neue Anmeldung: ${rec.name || rec.email || rec.code}`, text: notifyText(rec) }) });
+  })().catch(() => {});
+  if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(job); else await job;
 }
 // Nach der Antwort an die App verschicken (ctx.waitUntil), damit die Freischaltung nicht wartet; Fehler stören die Freischaltung nie
 async function welcome(env, rec, ctx) {
