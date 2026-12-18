@@ -176,3 +176,16 @@ Optional in `js/config.js`: `const TONTTU_BUY_URL = 'https://buy.stripe.com/…'
 Gerätewechsel: In `admin.html` beim Code „Freigeben“ tippen, der Käufer gibt denselben Code auf dem neuen Gerät ein.
 Das alte Gerät fragt beim nächsten Abgleich wieder nach einem Code. Dasselbe gilt, wenn Safari die Daten der App gelöscht hat.
 Später kann der Stripe-Kauf die Codes automatisch erzeugen und per E-Mail schicken; dafür kommt ein Webhook dazu.
+
+### Willkommens-Mail mit Anleitung
+
+Nach der ersten Freischaltung (oder wenn die App in der Testphase E-Mail und Name meldet) schickt der Worker einmal pro
+E-Mail-Adresse eine Willkommens-Mail auf Deutsch und Englisch, mit der Anleitung `anleitung/Tonttu-Cycling-Anleitung-DE-EN.pdf`
+als Anhang und als Link. Die Anrede richtet sich nach dem Namen aus „Wie darf ich dich nennen?“: nur ein Wort (Vorname) gibt
+„Hi Ben“, Vor- und Nachname gibt den etwas formelleren Text mit „Hallo Anna Berg“. Ein zweiter Code, ein Gerätewechsel oder
+eine erneute Freischaltung mit derselben Adresse schicken keine zweite Mail.
+
+- Braucht dieselben Secrets wie die Code-Mails: `RESEND_KEY` und `MAIL_FROM` (Absender auf einer bei Resend bestätigten Domain).
+- Optional: `REPLY_TO` = Adresse für Antworten (die Mail sagt „antworte einfach“), `GUIDE_URL` = andere Adresse für das PDF,
+  `WELCOME` = `off` schaltet die Mail ab.
+- Neue Fassung der Anleitung: PDF unter demselben Namen in `anleitung/` ersetzen. Resend holt die Datei beim Versand selbst ab.

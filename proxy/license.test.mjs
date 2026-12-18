@@ -209,3 +209,46 @@ test('Name: beim Freischalten, nachgetragen, in der Testphase und als Anrede in 
   assert.match(codesText(['ABCD-EFGH-JKLM'], 'Ben', 'https://x'), /^Hallo Ben,\n/);
   assert.match(codesText(['ABCD-EFGH-JKLM'], '', 'https://x'), /^Hallo,\n/);
 });
+
+test('Willkommens-Mail: einmal pro Adresse nach der ersten Freischaltung, mit Anleitung als Anhang', async () => {
+  const m = mailMock();
+  try {
+    const e = { ...envS(), APP_URL: 'https://app.example/tonttu', REPLY_TO: 'hilfe@example.org' }, [c1, c2] = (await call(e, '/v1/admin/codes', { n: 2 }, adm)).j.codes;
+    const a = await device();
+    assert.equal((await a.activate(e, c1, Date.now(), 'Ben@Example.org', 'Ben')).j.ok, true);
+    assert.equal(m.sent.length, 1);
+    const w = m.sent[0];
+    assert.deepEqual(w.to, ['ben@example.org']); assert.equal(w.reply_to, 'hilfe@example.org');
+    assert.match(w.subject, /^Willkommen bei Tonttu Cycling, Ben!/); assert.match(w.text, /^Hi Ben,\n/);
+    assert.deepEqual(w.attachments, [{ filename: 'Tonttu-Cycling-Anleitung-DE-EN.pdf', path: 'https://app.example/tonttu/anleitung/Tonttu-Cycling-Anleitung-DE-EN.pdf' }]);
+    await a.activate(e, c1, Date.now(), 'ben@example.org', 'Ben'); // erneut (z. B. Umstieg): keine zweite Mail
+    const b = await device(); await b.activate(e, c2, Date.now(), 'ben@example.org', 'Ben'); // anderer Code, gleiche Adresse
+    assert.equal(m.sent.length, 1);
+    // Testphase ohne Bindung, Vor- und Nachname: formeller
+    const [c3] = (await call(e, '/v1/admin/codes', { n: 1 }, adm)).j.codes;
+    await call(e, '/v1/license/mail', { code: c3, email: 'anna@example.org', name: 'Anna Berg' });
+    assert.equal(m.sent.length, 2); assert.match(m.sent[1].text, /^Hallo Anna Berg,\n/); assert.match(m.sent[1].subject, /deine Anleitung/);
+    // abgeschaltet
+    const [c4] = (await call(e, '/v1/admin/codes', { n: 1 }, adm)).j.codes;
+    await call({ ...e, WELCOME: 'off' }, '/v1/license/mail', { code: c4, email: 'cora@example.org', name: 'Cora' });
+    assert.equal(m.sent.length, 2);
+  } finally { m.done(); }
+});
+
+test('Willkommens-Mail: Versandfehler stört die Freischaltung nicht, nächster Versuch klappt', async () => {
+  const orig = globalThis.fetch; let fail = true, n = 0;
+  globalThis.fetch = async u => { if (String(u).startsWith('https://api.resend.com/')) { n++; return new Response('{}', { status: fail ? 500 : 200 }); } return orig(u); };
+  try {
+    const e = envS(), [c] = (await call(e, '/v1/admin/codes', { n: 1 }, adm)).j.codes, a = await device();
+    assert.equal((await a.activate(e, c, Date.now(), 'dora@example.org', 'Dora')).j.ok, true);
+    fail = false; await a.activate(e, c, Date.now(), 'dora@example.org', 'Dora'); await a.activate(e, c, Date.now(), 'dora@example.org', 'Dora');
+    assert.equal(n, 2);
+  } finally { globalThis.fetch = orig; }
+});
+
+test('Anrede der Willkommens-Mail: Vorname locker, Vor- und Nachname formeller', async () => {
+  const { welcomeText, formalName } = await import('./worker.js');
+  assert.equal(formalName('Ben'), false); assert.equal(formalName('Anna Berg'), true); assert.equal(formalName(' Ben  '), false);
+  assert.match(welcomeText('', 'https://x/a.pdf').text, /^Hi,\n/);
+  assert.match(welcomeText('Anna Berg', 'https://x/a.pdf').text, /\nHello Anna Berg,\n/);
+});

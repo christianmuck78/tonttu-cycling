@@ -57,7 +57,7 @@ export default {
     const url = new URL(req.url), path = url.pathname.replace(/\/+$/, '');
     try {
       if (path === '/v1/ping') return json({ ok: true, weather: wxSrc(env) !== '', wsrc: wxSrc(env), places: !!env.GEOAPIFY_KEY, map: !!env.GOOGLE_MAPS_BROWSER_KEY, hours: !!env.GOOGLE_PLACES_KEY, poi: !!env.POI, basemap: !!env.MAP, license: licenseOn(env), mapsKey: env.GOOGLE_MAPS_BROWSER_KEY || '' });
-      const lic = await license(req, path, env); if (lic) return json(lic, 200, { 'Cache-Control': 'no-store' });
+      const lic = await license(req, path, env, ctx); if (lic) return json(lic, 200, { 'Cache-Control': 'no-store' });
       if (path === '/v1/hours') return json(await hours(url, env));
       if (path === '/v1/wind') return json(await wind(url, env, ctx), 200, { 'Cache-Control': 'private, max-age=600' });
       if (path === '/v1/temp') return json(await temp(url, env, ctx), 200, { 'Cache-Control': 'private, max-age=600' });
@@ -397,6 +397,9 @@ async function hours(url, env) {
 //   STRIPE_WEBHOOK_SECRET  Secret des Stripe-Webhooks (whsec_…): nach jeder Zahlung entsteht ein Code
 //   RESEND_KEY, MAIL_FROM  Versand der Codes per E-Mail über Resend (MAIL_FROM z. B. "Tonttu Cycling <codes@deine-domain>")
 //   APP_URL                Adresse der App für den Link in der E-Mail (optional)
+//   WELCOME                "off" = keine Willkommens-Mail mit Anleitung nach der ersten Freischaltung
+//   GUIDE_URL              Anleitung als PDF für den Anhang (Standard: APP_URL + anleitung/Tonttu-Cycling-Anleitung-DE-EN.pdf)
+//   REPLY_TO               Antwortadresse für die E-Mails (optional, sonst MAIL_FROM)
 //
 // Wege:
 //   POST /v1/license/activate { code, email, name, pub, ts, sig } -> { ok, code, dev } | { ok:false, reason } (E-Mail und Name landen beim Code)
@@ -455,7 +458,7 @@ async function store(env, rec) {
   await env.LICENSES.put(kvKey(rec.code), JSON.stringify(rec), { metadata: { s: rec.s, note: rec.note || '', email: rec.email || '', name: rec.name || '', made: rec.made, bound: rec.bound || 0, moves: rec.moves || 0, src: rec.src || '', days: rec.days || 0, exp: rec.exp || 0 } });
 }
 
-async function activate(b, env) {
+async function activate(b, env, ctx) {
   const code = normCode(b.code);
   if (code.length !== 12) return { ok: false, reason: 'unknown' };
   const pub = cleanJwk(b.pub);
@@ -467,11 +470,12 @@ async function activate(b, env) {
   if (expired(rec)) return { ok: false, reason: 'expired' };
   const dev = await devId(pub);
   if (rec.s === 'bound' && rec.dev !== dev) return { ok: false, reason: 'other-device' };
-  if (rec.s === 'bound') { await setMail(env, rec, b.email, true, b.name); return { ok: true, code: fmtCode(code), dev, exp: rec.exp || 0 }; } // E-Mail nachtragen
+  if (rec.s === 'bound') { await setMail(env, rec, b.email, true, b.name); await welcome(env, rec, ctx); return { ok: true, code: fmtCode(code), dev, exp: rec.exp || 0 }; } // E-Mail nachtragen
   Object.assign(rec, { s: 'bound', dev, pub, bound: Date.now() });
   if (rec.days > 0 && !rec.exp) rec.exp = rec.bound + rec.days * DAY; // Testzeit läuft ab der ersten Freischaltung
   await setMail(env, rec, b.email, false, b.name);
   await store(env, rec);
+  await welcome(env, rec, ctx);
   return { ok: true, code: fmtCode(code), dev, exp: rec.exp || 0 };
 }
 
@@ -524,21 +528,21 @@ async function admin(req, path, env) {
 }
 
 // Antwort für /v1/license/* und /v1/admin/*, sonst null
-export async function license(req, path, env) {
+export async function license(req, path, env, ctx) {
   if (!path.startsWith('/v1/license/') && !path.startsWith('/v1/admin/') && path !== '/v1/stripe/webhook') return null;
   if (!env.LICENSES) throw bad('Freischaltcodes nicht eingerichtet', 501);
   if (path === '/v1/stripe/webhook' && req.method === 'POST') return stripeHook(req, env);
   if (path.startsWith('/v1/admin/')) return admin(req, path, env);
   if (req.method !== 'POST') throw bad('not found', 404);
   const b = await req.json().catch(() => { throw bad('JSON erwartet'); });
-  if (path === '/v1/license/activate') return activate(b, env);
+  if (path === '/v1/license/activate') return activate(b, env, ctx);
   if (path === '/v1/license/check') return check(b, env);
   if (path === '/v1/license/claim') return claim(b, env);
   if (path === '/v1/license/resend') return resend(b, env);
   if (path === '/v1/license/mail') { // Testphase ohne Gerätebindung: E-Mail zum Code ablegen
     const rec = normCode(b.code).length === 12 ? await load(env, b.code) : null;
     if (!rec || rec.s === 'off' || !mailOk(b.email)) return { ok: false };
-    await setMail(env, rec, b.email, true, b.name); return { ok: true };
+    await setMail(env, rec, b.email, true, b.name); await welcome(env, rec, ctx); return { ok: true };
   }
   throw bad('not found', 404);
 }
@@ -591,8 +595,88 @@ async function sendCodes(env, to, codes, name) {
   const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const html = `<div style="font:16px/1.5 system-ui,sans-serif;max-width:520px">${esc(text).replace(/^ {4}(.+)$/gm, '<div style="font:700 22px ui-monospace,Menlo,monospace;letter-spacing:.06em;margin:6px 0">$1</div>').replace(/\n/g, '<br>')}</div>`;
   const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject: one ? 'Dein Freischaltcode für Tonttu Cycling' : 'Deine Freischaltcodes für Tonttu Cycling', text, html }) });
+    body: JSON.stringify({ from: env.MAIL_FROM, to: [to], ...replyTo(env), subject: one ? 'Dein Freischaltcode für Tonttu Cycling' : 'Deine Freischaltcodes für Tonttu Cycling', text, html }) });
   return r.ok;
+}
+const replyTo = env => mailOk(env.REPLY_TO) ? { reply_to: String(env.REPLY_TO).trim() } : {};
+
+// ---------- Willkommens-Mail mit Anleitung ----------
+// Geht einmal pro E-Mail-Adresse raus, sobald ein Code zum ersten Mal mit dieser Adresse freigeschaltet
+// (oder in der Testphase gemeldet) wird. Die Anleitung hängt als PDF an; Resend holt sie selbst von GUIDE_URL.
+// Anrede: nur ein Wort (meist der Vorname) -> locker, Vor- und Nachname -> etwas formeller, beides mit „du“.
+const GUIDE_FILE = 'Tonttu-Cycling-Anleitung-DE-EN.pdf';
+const guideUrl = env => env.GUIDE_URL || (env.APP_URL || 'https://christianmuck78.github.io/tonttu-cycling/').replace(/\/?$/, '/') + 'anleitung/' + GUIDE_FILE;
+export const formalName = name => cleanName(name).split(' ').filter(w => /\p{L}/u.test(w)).length > 1;
+export function welcomeText(name, guide) {
+  const n = cleanName(name), sp = n ? ' ' + n : '';
+  if (!formalName(n)) return { subject: `Willkommen bei Tonttu Cycling${n ? ', ' + n : ''}! 🚴 / Welcome!`, text: `Hi${sp},
+
+schön, dass du dabei bist! Im Anhang findest du unsere Anleitung als PDF. Darin steht, wie du Tonttu einrichtest, was du in den Einstellungen alles anpassen kannst und wie dir Overview, Burn it! und Refill im Rennen helfen. Deutsch zuerst, Englisch ab Seite 13.
+
+Unser Tipp: Spiel dein nächstes Rennen vorher einmal im Testmodus durch (⚙ › Testmodus) und tipp danach auf „Rennverlauf löschen“.
+
+Fragen oder Ideen? Antworte einfach auf diese Mail.
+
+Gute Beine und viel Spaß!
+Dein Tonttu-Cycling-Team
+
+Die Anleitung gibt es auch hier: ${guide}
+
+---
+
+Hi${sp},
+
+great to have you on board! Attached is our guide as a PDF: how to set up Tonttu, what you can adjust in the settings and how Overview, Burn it! and Refill help you during a race. The English part starts on page 13.
+
+Our tip: rehearse your next race once in test mode (⚙ › Testmodus), then tap „Rennverlauf löschen“ (clear race history).
+
+Questions or ideas? Just reply to this email.
+
+Strong legs and have fun!
+Your Tonttu Cycling team
+
+The guide is also available here: ${guide}` };
+  return { subject: 'Willkommen bei Tonttu Cycling: deine Anleitung / Welcome: your guide', text: `Hallo${sp},
+
+vielen Dank, dass du Tonttu Cycling nutzt. Im Anhang findest du unsere Anleitung als PDF. Sie beschreibt die Einrichtung, alle Einstellungsmöglichkeiten und die wichtigsten Funktionen auf den Seiten Overview, Burn it! und Refill. Die deutsche Fassung beginnt auf Seite 1, die englische auf Seite 13.
+
+Bei Fragen antworte einfach auf diese E-Mail, wir helfen dir gerne weiter.
+
+Viele Grüße und eine gute Fahrt
+Dein Tonttu-Cycling-Team
+
+Die Anleitung gibt es auch hier: ${guide}
+
+---
+
+Hello${sp},
+
+thank you for using Tonttu Cycling. Attached is our guide as a PDF. It covers setup, all settings and the key features on the Overview, Burn it! and Refill screens. The English version starts on page 13.
+
+If you have any questions, simply reply to this email and we will be happy to help.
+
+Best regards and a good ride
+Your Tonttu Cycling team
+
+The guide is also available here: ${guide}` };
+}
+async function sendWelcome(env, to, name) {
+  const guide = guideUrl(env), { subject, text } = welcomeText(name, guide);
+  const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const html = `<div style="font:16px/1.5 system-ui,sans-serif;max-width:560px">${esc(text).replace(/^---$/m, '<hr style="border:0;border-top:1px solid #ccc;margin:24px 0">').replace(/(https:\/\/\S+)/g, '<a href="$1">$1</a>').replace(/\n/g, '<br>')}</div>`;
+  const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: env.MAIL_FROM, to: [to], ...replyTo(env), subject, text, html, attachments: [{ filename: GUIDE_FILE, path: guide }] }) });
+  return r.ok;
+}
+// Nach der Antwort an die App verschicken (ctx.waitUntil), damit die Freischaltung nicht wartet; Fehler stören die Freischaltung nie
+async function welcome(env, rec, ctx) {
+  if (!rec.email || String(env.WELCOME || '') === 'off' || !env.RESEND_KEY || !env.MAIL_FROM) return;
+  const k = 'w:' + rec.email;
+  const job = (async () => {
+    if (await env.LICENSES.get(k)) return; // schon bekommen (auch mit einem anderen Code oder nach Gerätewechsel)
+    if (await sendWelcome(env, rec.email, rec.name)) await env.LICENSES.put(k, String(Date.now()));
+  })().catch(() => {});
+  if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(job); else await job;
 }
 
 // App fragt nach dem Bezahlen: gibt es einen Code für dieses Gerät? Dann gleich binden.
