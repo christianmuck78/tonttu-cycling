@@ -35,6 +35,19 @@ Im Repo stehen keine Schlüssel. Sie liegen nur als Secrets im Worker.
 
 Mit der Kommandozeile geht es auch: `npx wrangler deploy` und `npx wrangler secret put GEOAPIFY_KEY` in diesem Ordner.
 
+## Wetter: MET Norway (Standard)
+
+Ohne weitere Einrichtung holt der Worker das Wetter vom norwegischen Wetterdienst (api.met.no, Locationforecast 2.0):
+kostenlos, auch für Bezahl-Apps, Lizenz CC BY 4.0 mit Hinweis „MET Norway“ (steht in der App). Vorhersage 10 Tage, ganz Europa.
+Böen liefert MET nur im Norden und für 60 Stunden; wo sie fehlen, erwähnt die App keine Böen.
+
+MET verlangt einen Server dazwischen, einen User-Agent mit Kontakt und Zwischenspeichern. Das macht der Worker:
+Koordinaten auf 2 Nachkommastellen (gut 1 km), Vorhersage je Punkt im Cloudflare-Cache bis zur „Expires“-Zeit von MET,
+danach Nachfrage mit If-Modified-Since. Fahrer in derselben Gegend teilen sich so die Abrufe.
+
+- Optional: Text-Variable `MET_CONTACT` = deine Support-E-Mail oder Website (sonst steht die GitHub-Adresse im User-Agent).
+- Mit WeatherKit-Schlüsseln (unten) nimmt der Worker stattdessen Apple. `WEATHER` = `off` schaltet das Wetter über den Worker ab.
+
 ## Google-Karte und Öffnungszeiten einschalten
 
 1. https://console.cloud.google.com: neues Projekt anlegen (z. B. „Tonttu“). Google verlangt ein Abrechnungskonto mit Kreditkarte,

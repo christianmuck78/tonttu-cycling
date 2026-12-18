@@ -4,7 +4,9 @@
 // die sie von Open-Meteo und Overpass schon kennt. Schlüssel liegen nur als Secrets im Worker:
 //   GEOAPIFY_KEY                       Orte entlang der Strecke und Ortssuche (Geoapify)
 //   WK_TEAM_ID, WK_SERVICE_ID,
-//   WK_KEY_ID, WK_PRIVATE_KEY          Wetter über Apple WeatherKit (optional; ohne bleibt die App bei Open-Meteo)
+//   WK_KEY_ID, WK_PRIVATE_KEY          Wetter über Apple WeatherKit (optional). Ohne: Wetter von MET Norway (kostenlos, ohne Schlüssel)
+//   MET_CONTACT                        Kontakt für MET Norway im User-Agent (E-Mail oder Website; optional, Standard: GitHub-Adresse)
+//   WEATHER                            "off" = kein Wetter über den Worker (App nutzt dann Open-Meteo direkt)
 //   GOOGLE_MAPS_BROWSER_KEY            Google-Karte in der App (Maps JavaScript API, im Google-Konto auf die App-Adresse beschränkt)
 //   GOOGLE_PLACES_KEY                  Öffnungszeiten von Google beim Antippen eines Orts (Places API New, nur für diesen Worker)
 //   ALLOWED_ORIGINS                    erlaubte Herkunft, durch Komma getrennt (Variable in wrangler.toml)
@@ -16,7 +18,7 @@
 //   LICENSE_REQUIRED                   Freischaltcodes pro Gerät (Abschnitt ganz unten); ohne bleibt die App frei
 //
 // Wege:
-//   GET  /v1/ping                       -> { ok, weather, places, map, hours, poi, basemap, license, mapsKey }
+//   GET  /v1/ping                       -> { ok, weather, wsrc, places, map, hours, poi, basemap, license, mapsKey }
 //   GET  /v1/poi/index.json             -> { v, built, tile, regions: [{ id, name, keys, bytes }], size: { Kachel: Bytes } }
 //   GET  /v1/poi/t/<Kachel>.json?b=..   -> [[id, lat, lon, Kategorie, Name, Öffnungszeiten, Adresse], …]
 //   GET  /v1/map/info                   -> { file, built, minzoom, maxzoom, bounds }
@@ -54,11 +56,11 @@ export default {
     if (!okOrigin) return json({ error: 'origin not allowed' }, 403);
     const url = new URL(req.url), path = url.pathname.replace(/\/+$/, '');
     try {
-      if (path === '/v1/ping') return json({ ok: true, weather: hasWK(env), places: !!env.GEOAPIFY_KEY, map: !!env.GOOGLE_MAPS_BROWSER_KEY, hours: !!env.GOOGLE_PLACES_KEY, poi: !!env.POI, basemap: !!env.MAP, license: licenseOn(env), mapsKey: env.GOOGLE_MAPS_BROWSER_KEY || '' });
+      if (path === '/v1/ping') return json({ ok: true, weather: wxSrc(env) !== '', wsrc: wxSrc(env), places: !!env.GEOAPIFY_KEY, map: !!env.GOOGLE_MAPS_BROWSER_KEY, hours: !!env.GOOGLE_PLACES_KEY, poi: !!env.POI, basemap: !!env.MAP, license: licenseOn(env), mapsKey: env.GOOGLE_MAPS_BROWSER_KEY || '' });
       const lic = await license(req, path, env); if (lic) return json(lic, 200, { 'Cache-Control': 'no-store' });
       if (path === '/v1/hours') return json(await hours(url, env));
       if (path === '/v1/wind') return json(await wind(url, env, ctx), 200, { 'Cache-Control': 'private, max-age=600' });
-      if (path === '/v1/temp') return json(await temp(url, env), 200, { 'Cache-Control': 'private, max-age=600' });
+      if (path === '/v1/temp') return json(await temp(url, env, ctx), 200, { 'Cache-Control': 'private, max-age=600' });
       if (path === '/v1/places' && req.method === 'POST') return json(await places(await req.json(), env));
       if (path === '/v1/geocode') return json(await geocode(url, env));
       if (path.startsWith('/v1/map/') && req.method === 'GET') return await basemap(url, path, env, ctx, cors);
@@ -109,23 +111,71 @@ export function hourlyToOM(j) {
     wind_gusts_10m: hrs.map(h => h.windGust ?? h.windSpeed),
   } };
 }
-async function wind(url, env) {
-  if (!hasWK(env)) throw bad('weather not configured', 501);
+async function wind(url, env, ctx) {
+  if (!wxSrc(env)) throw bad('weather not configured', 501);
   const la = nums(url.searchParams.get('lat')), lo = nums(url.searchParams.get('lon'));
   const start = +url.searchParams.get('start'), end = +url.searchParams.get('end');
   if (!la.length || la.length !== lo.length || la.length > MAX_POINTS || la.some(isNaN) || lo.some(isNaN)) throw bad('lat/lon');
   if (!(start > 0 && end > start)) throw bad('start/end');
+  if (wxSrc(env) === 'met') return Promise.all(la.map((x, i) => met(x, lo[i], env, ctx).then(j => metToOM(j, start, end))));
   // WeatherKit liefert höchstens 240 Stunden im Voraus
   const s = new Date(start * 1000), e = new Date(Math.min(end * 1000, Date.now() + 240 * 3600e3));
   const qs = `dataSets=forecastHourly&hourlyStart=${s.toISOString()}&hourlyEnd=${e.toISOString()}`;
   return Promise.all(la.map((x, i) => wk(env, x, lo[i], qs).then(hourlyToOM)));
 }
-async function temp(url, env) {
-  if (!hasWK(env)) throw bad('weather not configured', 501);
+async function temp(url, env, ctx) {
+  if (!wxSrc(env)) throw bad('weather not configured', 501);
   const lat = +url.searchParams.get('latitude'), lon = +url.searchParams.get('longitude');
   if (isNaN(lat) || isNaN(lon)) throw bad('latitude/longitude');
+  if (wxSrc(env) === 'met') return { current: { temperature_2m: metNow(await met(lat, lon, env, ctx)) } };
   const j = await wk(env, lat, lon, 'dataSets=currentWeather');
   return { current: { temperature_2m: j && j.currentWeather ? j.currentWeather.temperature : null } };
+}
+
+// ---------- MET Norway (Locationforecast 2.0) ----------
+// Kostenlos, auch kommerziell (CC BY 4.0, Hinweis „MET Norway“). Regeln: eigener Server statt Abruf vom Handy,
+// User-Agent mit Kontakt, höchstens 4 Nachkommastellen, nicht vor „Expires“ erneut fragen, If-Modified-Since nutzen.
+// Wir runden auf 2 Nachkommastellen (gut 1 km) und speichern je Punkt im Cloudflare-Cache: Fahrer in derselben Gegend teilen sich die Abrufe.
+export const wxSrc = env => String(env.WEATHER || '') === 'off' ? '' : hasWK(env) ? 'wk' : 'met';
+const metUA = env => `tonttu-cycling/1.0 ${env.MET_CONTACT || 'https://github.com/christianmuck78/tonttu-cycling'}`;
+export async function met(lat, lon, env, ctx, now = Date.now()) {
+  const la = lat.toFixed(2), lo = lon.toFixed(2), u = `https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=${la}&lon=${lo}`;
+  const cache = typeof caches !== 'undefined' && caches.default, key = new Request('https://cache.tonttu/met/' + la + '/' + lo);
+  const hit = cache ? await cache.match(key) : null;
+  const exp = hit ? Date.parse(hit.headers.get('X-Expires') || '') || 0 : 0;
+  if (hit && exp > now) return hit.json();
+  const head = { 'User-Agent': metUA(env), Accept: 'application/json' };
+  if (hit && hit.headers.get('X-Last-Modified')) head['If-Modified-Since'] = hit.headers.get('X-Last-Modified');
+  const r = await fetch(u, { headers: head });
+  let body;
+  if (r.status === 304 && hit) body = await hit.text();
+  else if (r.ok) body = await r.text();
+  else if (hit) return hit.json(); // MET gerade nicht erreichbar: alte Vorhersage ist besser als keine
+  else throw bad(`upstream api.met.no: HTTP ${r.status}`, 502);
+  const expires = r.headers.get('Expires') || new Date(now + 30 * 60e3).toUTCString();
+  if (cache) {
+    const save = new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=21600', 'X-Expires': expires, 'X-Last-Modified': r.headers.get('Last-Modified') || (hit && hit.headers.get('X-Last-Modified')) || '' } });
+    const p = cache.put(key, save); if (ctx && ctx.waitUntil) ctx.waitUntil(p); else await p;
+  }
+  return JSON.parse(body);
+}
+// MET-Zeitreihe -> Open-Meteo-Form (km/h, Grad woher, Unix-Sekunden). Böen gibt MET nur im Norden und für 60 Stunden;
+// fehlen sie, steht dort die mittlere Geschwindigkeit, dann erwähnt die App keine Böen.
+export function metToOM(j, start = 0, end = Infinity) {
+  const ts = ((j && j.properties && j.properties.timeseries) || []).map(x => ({ t: Math.round(Date.parse(x.time) / 1000), d: (x.data && x.data.instant && x.data.instant.details) || {} }))
+    .filter(x => x.d.wind_speed != null && x.d.wind_from_direction != null);
+  // für die Interpolation je einen Wert vor dem Anfang und nach dem Ende behalten
+  let a = ts.findIndex(x => x.t >= start); a = a < 0 ? ts.length : Math.max(0, a - 1);
+  let b = ts.findIndex(x => x.t > end); b = b < 0 ? ts.length : b + 1;
+  const sel = ts.slice(a, b), kmh = v => Math.round(v * 3.6 * 10) / 10;
+  return { hourly: { time: sel.map(x => x.t), wind_speed_10m: sel.map(x => kmh(x.d.wind_speed)), wind_direction_10m: sel.map(x => x.d.wind_from_direction),
+    wind_gusts_10m: sel.map(x => kmh(x.d.wind_speed_of_gust ?? x.d.wind_speed)) } };
+}
+export function metNow(j, now = Date.now()) {
+  const ts = (j && j.properties && j.properties.timeseries) || [];
+  let best = null, d = Infinity;
+  for (const x of ts) { const dt = Math.abs(Date.parse(x.time) - now), T = x.data && x.data.instant && x.data.instant.details && x.data.instant.details.air_temperature; if (dt < d && typeof T === 'number') { d = dt; best = T; } }
+  return d <= 3 * 3600e3 ? best : null;
 }
 
 // ---------- Eigene Orte-Kacheln (R2) ----------
