@@ -8,9 +8,17 @@
 //   GOOGLE_MAPS_BROWSER_KEY            Google-Karte in der App (Maps JavaScript API, im Google-Konto auf die App-Adresse beschränkt)
 //   GOOGLE_PLACES_KEY                  Öffnungszeiten von Google beim Antippen eines Orts (Places API New, nur für diesen Worker)
 //   ALLOWED_ORIGINS                    erlaubte Herkunft, durch Komma getrennt (Variable in wrangler.toml)
+//   POI                                R2-Bucket mit den eigenen Orte-Kacheln (Bindung in wrangler.toml, gefüllt von .github/workflows/poi-tiles.yml)
+//   POI_PREFIX                         Ordner im Bucket, Standard „poi“ (zum Testen „poi-test“)
+//   MAP                                R2-Bucket mit der Grundkarte (map/current.json + PMTiles-Datei, gefüllt von .github/workflows/basemap.yml);
+//                                      darf derselbe Bucket wie POI sein
 //
 // Wege:
-//   GET  /v1/ping                       -> { ok, weather, places, map, hours, mapsKey }
+//   GET  /v1/ping                       -> { ok, weather, places, map, hours, poi, mapsKey }
+//   GET  /v1/poi/index.json             -> { v, built, tile, regions: [{ id, name, keys, bytes }], size: { Kachel: Bytes } }
+//   GET  /v1/poi/t/<Kachel>.json?b=..   -> [[id, lat, lon, Kategorie, Name, Öffnungszeiten, Adresse], …]
+//   GET  /v1/map/info                   -> { file, built, minzoom, maxzoom, bounds }
+//   GET  /v1/map/<z>/<x>/<y>.mvt?v=..   -> Vektorkachel (Protomaps-Basemap aus OpenStreetMap), leer wo nichts ist
 //   GET  /v1/wind?lat=a,b&lon=c,d&start=unix&end=unix -> [{ hourly: { time, wind_speed_10m, wind_direction_10m, wind_gusts_10m } }, …]
 //   GET  /v1/temp?latitude=..&longitude=..             -> { current: { temperature_2m } }
 //   POST /v1/places { boxes: [[s,w,n,e], …] }          -> { elements: [{ type, id, lat, lon, tags }, …] }
@@ -43,12 +51,14 @@ export default {
     if (!okOrigin) return json({ error: 'origin not allowed' }, 403);
     const url = new URL(req.url), path = url.pathname.replace(/\/+$/, '');
     try {
-      if (path === '/v1/ping') return json({ ok: true, weather: hasWK(env), places: !!env.GEOAPIFY_KEY, map: !!env.GOOGLE_MAPS_BROWSER_KEY, hours: !!env.GOOGLE_PLACES_KEY, mapsKey: env.GOOGLE_MAPS_BROWSER_KEY || '' });
+      if (path === '/v1/ping') return json({ ok: true, weather: hasWK(env), places: !!env.GEOAPIFY_KEY, map: !!env.GOOGLE_MAPS_BROWSER_KEY, hours: !!env.GOOGLE_PLACES_KEY, poi: !!env.POI, basemap: !!env.MAP, mapsKey: env.GOOGLE_MAPS_BROWSER_KEY || '' });
       if (path === '/v1/hours') return json(await hours(url, env));
       if (path === '/v1/wind') return json(await wind(url, env, ctx), 200, { 'Cache-Control': 'private, max-age=600' });
       if (path === '/v1/temp') return json(await temp(url, env), 200, { 'Cache-Control': 'private, max-age=600' });
       if (path === '/v1/places' && req.method === 'POST') return json(await places(await req.json(), env));
       if (path === '/v1/geocode') return json(await geocode(url, env));
+      if (path.startsWith('/v1/map/') && req.method === 'GET') return await basemap(url, path, env, ctx, cors);
+      if (path.startsWith('/v1/poi/') && req.method === 'GET') return await poi(req, url, path, env, ctx, cors);
       return json({ error: 'not found' }, 404);
     } catch (e) {
       return json({ error: e.message || String(e) }, e.status || 502);
@@ -112,6 +122,118 @@ async function temp(url, env) {
   if (isNaN(lat) || isNaN(lon)) throw bad('latitude/longitude');
   const j = await wk(env, lat, lon, 'dataSets=currentWeather');
   return { current: { temperature_2m: j && j.currentWeather ? j.currentWeather.temperature : null } };
+}
+
+// ---------- Eigene Orte-Kacheln (R2) ----------
+// Kacheln ändern sich nur mit einem neuen Bau; die App hängt dessen Datum als ?b= an, also lange zwischenspeichern.
+export const POI_PATH = /^\/v1\/poi\/(index\.json|t\/-?\d{1,3}_-?\d{1,3}\.json)$/;
+async function poi(req, url, path, env, ctx, cors) {
+  if (!env.POI) throw bad('poi not configured', 501);
+  const m = path.match(POI_PATH); if (!m) throw bad('not found', 404);
+  const isIndex = m[1] === 'index.json', cc = isIndex ? 'public, max-age=900' : url.searchParams.get('b') ? 'public, max-age=2592000, immutable' : 'public, max-age=86400';
+  const cache = typeof caches !== 'undefined' && caches.default, key = new Request(url.toString(), { method: 'GET' });
+  let r = cache ? await cache.match(key) : null;
+  if (!r) {
+    const obj = await env.POI.get(`${env.POI_PREFIX || 'poi'}/${m[1]}`);
+    // Kachel ohne Datei = keine Orte dort (die App weiß aus dem Index, welche Kacheln abgedeckt sind)
+    r = new Response(obj ? obj.body : '[]', { status: obj || !isIndex ? 200 : 404, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cc } });
+    if (cache && r.status === 200) ctx.waitUntil(cache.put(key, r.clone()));
+  }
+  const h = new Headers(r.headers); for (const [k, v] of Object.entries(cors)) h.set(k, v);
+  return new Response(r.body, { status: r.status, headers: h });
+}
+
+// ---------- Grundkarte (PMTiles in R2) ----------
+// Eine einzige PMTiles-Datei (Spezifikation v3) für Europa; der Worker liest Kopf und Verzeichnisse per Range-Abruf
+// und gibt einzelne Kacheln aus. Kacheln ändern sich nur mit einer neuen Datei; die App hängt deren Namen als ?v= an.
+const u64 = (v, o) => Number(v.getBigUint64(o, true));
+export function pmHeader(buf) {
+  const v = new DataView(buf), m = new TextDecoder().decode(new Uint8Array(buf, 0, 7));
+  if (m !== 'PMTiles' || v.getUint8(7) !== 3) throw bad('kein PMTiles v3', 502);
+  return { rootOffset: u64(v, 8), rootLength: u64(v, 16), leafOffset: u64(v, 40), dataOffset: u64(v, 56),
+    internalComp: v.getUint8(97), tileComp: v.getUint8(98), tileType: v.getUint8(99), minzoom: v.getUint8(100), maxzoom: v.getUint8(101),
+    bounds: [v.getInt32(102, true) / 1e7, v.getInt32(106, true) / 1e7, v.getInt32(110, true) / 1e7, v.getInt32(114, true) / 1e7] };
+}
+async function inflate(buf, comp) {
+  if (comp === 0 || comp === 1) return buf; // 1 = unbekannt, 0 = keine
+  if (comp !== 2) throw bad('Kompression ' + comp + ' nicht unterstützt', 502);
+  return new Response(new Response(buf).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+export function pmDir(buf) {
+  const b = new Uint8Array(buf); let p = 0;
+  const rv = () => { let x = 0, s = 1, c; do { c = b[p++]; x += (c & 0x7f) * s; s *= 128; } while (c & 0x80); return x; };
+  const n = rv(), e = Array.from({ length: n }, () => ({ id: 0, run: 0, len: 0, off: 0 }));
+  let last = 0; for (const x of e) { last += rv(); x.id = last; }
+  for (const x of e) x.run = rv();
+  for (const x of e) x.len = rv();
+  e.forEach((x, i) => { const v = rv(); x.off = v === 0 && i > 0 ? e[i - 1].off + e[i - 1].len : v - 1; });
+  return e;
+}
+// Hilbert-Kurve: z/x/y -> Kachel-ID wie in der PMTiles-Spezifikation
+export function tileId(z, x, y) {
+  let acc = 0; for (let i = 0; i < z; i++) acc += 4 ** i;
+  const n = 2 ** z; let d = 0, tx = x, ty = y;
+  for (let s = n / 2; s >= 1; s /= 2) {
+    const rx = (tx & s) > 0 ? 1 : 0, ry = (ty & s) > 0 ? 1 : 0;
+    d += s * s * ((3 * rx) ^ ry);
+    if (ry === 0) { if (rx === 1) { tx = n - 1 - tx; ty = n - 1 - ty; } [tx, ty] = [ty, tx]; }
+  }
+  return acc + d;
+}
+function findEntry(e, id) {
+  let lo = 0, hi = e.length - 1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (e[m].id < id) lo = m + 1; else if (e[m].id > id) hi = m - 1; else return e[m]; }
+  if (hi >= 0) { const x = e[hi]; if (x.run === 0 || id - x.id < x.run) return x; }
+  return null;
+}
+// Kopf und Verzeichnisse bleiben im Speicher der Worker-Instanz, solange dieselbe Datei aktuell ist
+const pmMem = { file: null, head: null, dirs: new Map() };
+async function pmRange(env, key, offset, length) {
+  const o = await env.MAP.get(key, { range: { offset, length } });
+  if (!o) throw bad('Karte fehlt: ' + key, 502);
+  return o.arrayBuffer();
+}
+export async function pmTile(env, key, z, x, y) {
+  if (pmMem.file !== key) { pmMem.file = key; pmMem.dirs = new Map(); pmMem.head = pmHeader(await pmRange(env, key, 0, 127)); }
+  const h = pmMem.head; if (z < h.minzoom || z > h.maxzoom) return null;
+  const id = tileId(z, x, y);
+  let off = h.rootOffset, len = h.rootLength;
+  for (let depth = 0; depth < 4; depth++) {
+    const dk = off + ':' + len;
+    let dir = pmMem.dirs.get(dk);
+    if (!dir) { dir = pmDir(await inflate(await pmRange(env, key, off, len), h.internalComp)); if (pmMem.dirs.size > 200) pmMem.dirs.clear(); pmMem.dirs.set(dk, dir); }
+    const e = findEntry(dir, id); if (!e) return null;
+    if (e.run > 0) return inflate(await pmRange(env, key, h.dataOffset + e.off, e.len), h.tileComp);
+    off = h.leafOffset + e.off; len = e.len;
+  }
+  return null;
+}
+let mapCur = null; // { info, t }
+async function mapInfo(env) {
+  if (mapCur && Date.now() - mapCur.t < 300e3) return mapCur.info;
+  const o = await env.MAP.get('map/current.json'); if (!o) throw bad('Karte noch nicht gebaut', 404);
+  const info = await o.json(); mapCur = { info, t: Date.now() }; return info;
+}
+export const MAP_PATH = /^\/v1\/map\/(\d{1,2})\/(\d{1,6})\/(\d{1,6})\.mvt$/;
+async function basemap(url, path, env, ctx, cors) {
+  if (!env.MAP) throw bad('map not configured', 501);
+  const head = { ...cors };
+  if (path === '/v1/map/info') {
+    const info = await mapInfo(env);
+    return new Response(JSON.stringify(info), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300', ...head } });
+  }
+  const m = path.match(MAP_PATH); if (!m) throw bad('not found', 404);
+  const z = +m[1], x = +m[2], y = +m[3]; if (z > 22 || x >= 2 ** z || y >= 2 ** z) throw bad('not found', 404);
+  const cache = typeof caches !== 'undefined' && caches.default, ck = new Request(url.toString(), { method: 'GET' });
+  let r = cache ? await cache.match(ck) : null;
+  if (!r) {
+    const info = await mapInfo(env), data = await pmTile(env, 'map/' + info.file, z, x, y);
+    r = new Response(data || new ArrayBuffer(0), { headers: { 'Content-Type': 'application/vnd.mapbox-vector-tile',
+      'Cache-Control': url.searchParams.get('v') === info.file ? 'public, max-age=2592000, immutable' : 'public, max-age=86400' } });
+    if (cache) ctx.waitUntil(cache.put(ck, r.clone()));
+  }
+  const h = new Headers(r.headers); for (const [k, v] of Object.entries(head)) h.set(k, v);
+  return new Response(r.body, { status: r.status, headers: h });
 }
 
 // ---------- Geoapify ----------

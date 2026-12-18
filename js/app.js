@@ -21,11 +21,13 @@ const saveSet = () => { try { localStorage.setItem(KEY, JSON.stringify(SET)); } 
 const PROXY = () => String(SET.proxy || (typeof TONTTU_PROXY === 'string' ? TONTTU_PROXY : '') || '').trim().replace(/\/+$/, '');
 async function px(path, opt) { const r = await fetch(PROXY() + path, opt); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
 // Was der Dienst-Server kann (aus /v1/ping): Wetter nur, wenn dort WeatherKit-Schlüssel hinterlegt sind, sonst bleibt Open-Meteo.
-let PXCAP = { weather: false, places: false, map: false, hours: false, mapsKey: '' };
+let PXCAP = { weather: false, places: false, map: false, hours: false, poi: false, basemap: false, mapsKey: '' };
 const WXP = () => PROXY() && PXCAP.weather ? PROXY() : '';
 const PLP = () => PROXY() && PXCAP.places ? PROXY() : '';
+// Eigene Orte-Kacheln (vorab aus OpenStreetMap gebaut, im Worker aus R2): schnell und auch kommerziell erlaubt
+const POIP = () => PROXY() && PXCAP.poi && typeof caches !== 'undefined' ? PROXY() : '';
 async function pxPing() { if (!PROXY()) { PXCAP = { weather: false, places: false, map: false, hours: false, mapsKey: '' }; return PXCAP; }
-  const j = await px('/v1/ping'); PXCAP = { weather: !!j.weather, places: !!j.places, map: !!j.map, hours: !!j.hours, mapsKey: String(j.mapsKey || '') }; SET.pxCap = PXCAP; saveSet(); return PXCAP; }
+  const j = await px('/v1/ping'); PXCAP = { weather: !!j.weather, places: !!j.places, map: !!j.map, hours: !!j.hours, poi: !!j.poi, basemap: !!j.basemap, mapsKey: String(j.mapsKey || '') }; SET.pxCap = PXCAP; saveSet(); PIDX = null; return PXCAP; }
 const WX_DAYS = () => WXP() ? 10 : 16;
 const WX_SRC = () => WXP() ? { text: 'Wetterdaten:  Weather · Datenquellen', href: 'https://developer.apple.com/weatherkit/data-source-attribution/' } : null;
 
@@ -352,6 +354,7 @@ function shareData(gp) {
       sub: (who ? who + ' · ' : '') + `Stand ${C.fmtT(n)}${SET.test.on ? ' (Test)' : ''}`, foot,
       pts, kmStep: STEP * step, ele: R.T.ele, eleStep: STEP, total: tot, km, pos: km != null || pos ? pos : null, posLabel: km != null ? `km ${C.kmi(km)}` : 'hier',
       stops: R.stops.map(s => { const [lat, lon] = R.posAt(s.km); return { lat, lon, km: s.km, name: s.name.split(/[ ,]/)[0] }; }),
+      map: MAPP() && SET.mapInfo ? { url: `${MAPP()}/v1/map/{z}/{x}/{y}.mvt?v=${encodeURIComponent(SET.mapInfo.file)}`, maxzoom: SET.mapInfo.maxzoom } : null,
       profRight: `${C.kmi(tot)} km · ${C.kmi(R.ascAt(tot))} hm` }
   };
 }
@@ -480,6 +483,33 @@ async function ovpFetch(blocks) {
   }
   throw last || new Error('Overpass');
 }
+// ---------- Eigene Orte-Kacheln ----------
+// Index (welche Kacheln es gibt, Regionen für Offline-Pakete) und Kacheln kommen vom Dienst-Server.
+// Offline-Pakete liegen im Cache „tonttu-poi“; beim Laden einer Strecke gehen sie vor, sonst wird frisch geladen.
+const PCACHE = 'tonttu-poi';
+let PIDX = null;
+async function poiIndex(fresh) {
+  if (!POIP()) return null;
+  if (PIDX && !fresh && Date.now() - PIDX._t < 15 * 60e3) return PIDX;
+  const c = await caches.open(PCACHE), u = POIP() + '/v1/poi/index.json';
+  let j = null;
+  try { if (!navigator.onLine) throw new Error('offline'); const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status); j = await r.clone().json(); await c.put(u, r); }
+  catch (e) { const r = await c.match(u); if (!r) throw e; j = await r.json(); }
+  j._t = Date.now(); j._cov = new Set(j.regions.flatMap(r => r.keys)); PIDX = j; return j;
+}
+// Eine Kachel: aus dem Offline-Paket, sonst vom Server (keep: fürs Paket aufheben). Ohne Netz notfalls ein älterer Stand.
+async function poiTile(k, idx, keep) {
+  if (!(k in idx.size)) return []; // abgedeckt, aber keine Orte dort
+  const base = `${POIP()}/v1/poi/t/${k}.json`, u = `${base}?b=${encodeURIComponent(idx.built)}`, c = await caches.open(PCACHE);
+  const hit = await c.match(u); if (hit) return hit.json();
+  try { const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (!keep) return r.json();
+    const j = await r.clone().json(); await c.delete(base, { ignoreSearch: true }); await c.put(u, r); return j; }
+  catch (e) { const old = await c.match(base, { ignoreSearch: true }); if (old) return old.json(); throw e; }
+}
+// höchstens n Abrufe gleichzeitig
+async function pool(list, n, f) { const out = new Array(list.length); let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => { while (i < list.length) { const j = i++; out[j] = await f(list[j], j); } })); return out; }
 // Refill-Stationen von der „Karte von morgen“ (Refill Deutschland), offene API ohne Schlüssel.
 // Ein Abruf je Gruppe von Abschnitten; geht er schief, bleiben die Orte aus OSM, nichts blockiert.
 const KVM_API = 'https://api.ofdb.io/v0/search';
@@ -517,27 +547,39 @@ async function vpDownload(want) {
   const done = new Set(rec.pois.done), els = new Map(rec.pois.e.map(x => [x[0], x]));
   const list = want || [...Array(NB).keys()];
   dl = { running: true, part: !!want, stop: false, done: done.size, total: NB, err: '', route: rec.id }; vpStatus();
-  let fails = 0;
-  for (let g = 0; g < list.length; g += GROUP) {
+  if (pxStart) await pxStart;
+  const commit = async blocks => { blocks.forEach(b => done.add(b)); rec.pois.done = [...done]; rec.pois.e = [...els.values()]; rec.pois.built = Date.now(); dl.done = done.size; await dbPut(rec).catch(() => {});
+    if (want || done.size % 25 < GROUP || done.size === NB) { POIS = C.placePOIs(R, rec.pois.e); if (SET.tab === 'vp') vpRender(); } vpStatus(); };
+  const kvm = async blocks => { const gs = []; for (let i = 0; i < blocks.length; i += GROUP) gs.push(blocks.slice(i, i + GROUP));
+    (await pool(gs, 3, g => kvmFetch(g).catch(() => []))).forEach(r => C.kvmEls(r, [...els.values()]).forEach(x => els.set(x[0], x))); };
+  // 1) Abschnitte, für die es eigene Kacheln gibt: viele auf einmal, parallel, auch offline aus einem Paket
+  let idx = null; try { idx = await poiIndex(); } catch (e) { /* kein Index: wie bisher */ }
+  const todo = list.filter(b => !done.has(b)), viaTiles = b => idx && C.rectTiles(vpRect(b)).every(k => idx._cov.has(k));
+  const tb = todo.filter(viaTiles), rest = todo.filter(b => !viaTiles(b));
+  for (let g = 0; g < tb.length; g += 40) {
     if (ROUTE !== rec || dl.stop) break;
-    const blocks = list.slice(g, g + GROUP).filter(b => !done.has(b));
+    const blocks = tb.slice(g, g + 40), rects = blocks.map(vpRect), keys = [...new Set(rects.flatMap(C.rectTiles))];
+    try {
+      const tiles = new Map((await pool(keys, 6, k => poiTile(k, idx))).map((t, i) => [keys[i], t]));
+      rects.forEach(r => C.rectTiles(r).forEach(k => (tiles.get(k) || []).forEach(el => { if (C.inRect(el, r)) els.set(el[0], el); })));
+      if (navigator.onLine) await kvm(blocks);
+      dl.err = ''; await commit(blocks);
+    } catch (e) { rest.push(...tb.slice(g)); rest.sort((a, b) => a - b); break; } // Orte-Server nicht erreichbar: wie bisher über OpenStreetMap
+  }
+  // 2) übrige Abschnitte über Overpass bzw. Geoapify, in Gruppen nacheinander
+  let fails = 0;
+  for (let g = 0; g < rest.length; g += GROUP) {
+    if (ROUTE !== rec || dl.stop) break;
+    const blocks = rest.slice(g, g + GROUP).filter(b => !done.has(b));
     if (!blocks.length) continue;
     if (!navigator.onLine) { dl.err = 'Kein Netz. Das Laden geht weiter, sobald du wieder Empfang hast und die App offen ist.'; break; }
     try {
       const res = await ovpFetch(blocks); fails = 0; dl.err = '';
       // Ortsnamen (nur Overpass) für Läden ohne Adresse, damit der Google-Maps-Link den Laden im richtigen Ort sucht
       const places = res.map(e => C.osmPlace(e.tags, e.lat, e.lon)).filter(Boolean);
-      res.forEach(e => { const t = e.tags || {}, c = C.osmCat(t); if (c < 0) return; const la = e.lat ?? (e.center && e.center.lat), lo = e.lon ?? (e.center && e.center.lon); if (la == null) return;
-        const nm = t.name || t.brand || t.operator || '', refill = c === 0 && (t['drinking_water:refill'] === 'yes' || t.refill === 'yes') && !/^(drinking_water|water_point)$/.test(t.amenity || ''),
-          wc = c === 0 && t.amenity === 'toilets';
-        els.set(e.type[0] + e.id, [e.type[0] + e.id, +la.toFixed(5), +lo.toFixed(5), c, refill ? `Refill${nm ? ': ' + nm : ''}` : wc ? `Toilette mit Trinkwasser${nm ? ': ' + nm : ''}` : nm,
-          c === 0 && t.seasonal ? 'saisonal: ' + t.seasonal : (t.opening_hours || ''), C.osmAddr(t, C.nearTown(places, la, lo))]); });
-      try { C.kvmEls(await kvmFetch(blocks), [...els.values()]).forEach(x => els.set(x[0], x)); } catch (e) { /* Karte von morgen nicht erreichbar: nur OSM */ }
-      blocks.forEach(b => done.add(b));
-      rec.pois.done = [...done]; rec.pois.e = [...els.values()]; rec.pois.built = Date.now();
-      dl.done = done.size; await dbPut(rec).catch(() => {});
-      if (want || done.size % 25 < GROUP || done.size === NB) { POIS = C.placePOIs(R, rec.pois.e); if (SET.tab === 'vp') vpRender(); }
-      vpStatus();
+      res.forEach(e => { const el = C.osmEl(e, places); if (el) els.set(el[0], el); });
+      await kvm(blocks);
+      await commit(blocks);
     } catch (e) {
       fails++; dl.err = 'OpenStreetMap ist gerade überlastet, ich versuche es weiter …'; vpStatus();
       if (fails >= (want ? 3 : 6)) { dl.err = want ? 'OpenStreetMap antwortet nicht. Ich versuche es beim nächsten Verschieben der Karte wieder.' : 'OpenStreetMap antwortet nicht. „Weiter laden“ tippen oder später nochmal.'; break; }
@@ -557,7 +599,7 @@ function vpStatus() {
     else if (!navigator.onLine) html = `<p class="hint">Kein Netz: Du siehst nur Orte, die schon geladen sind.</p>`;
     else if (d && d.err) html = `<p class="hint">${esc(d.err)}</p>`;
   } else if (d && d.running) html = `<div class="box"><b>Lade Verpflegungsorte … ${Math.round(doneN / NB * 100)} %</b><div class="prog"><i style="width:${doneN / NB * 100}%"></i></div><p class="hint">${C.kmi(doneN * 5)} von ${C.kmi(R.total)} km. Die App kann dabei offen bleiben und benutzt werden.${d.err ? ' ' + esc(d.err) : ''}</p></div>`;
-  else if (!complete) html = `<div class="box"><b>${doneN ? `Verpflegungsorte für ${C.kmi(doneN * 5)} von ${C.kmi(R.total)} km geladen` : 'Verpflegungsorte noch nicht geladen'}</b><p class="hint">Einmal mit Netz laden, danach gehen sie auch offline. Dauert je nach Strecke einige Minuten.${d && d.err ? ' ' + esc(d.err) : ''}</p><div class="row"><button type="button" class="main" data-dl="1">${doneN ? 'Weiter laden' : 'Jetzt laden'}</button></div></div>`;
+  else if (!complete) html = `<div class="box"><b>${doneN ? `Verpflegungsorte für ${C.kmi(doneN * 5)} von ${C.kmi(R.total)} km geladen` : 'Verpflegungsorte noch nicht geladen'}</b><p class="hint">Einmal mit Netz laden, danach gehen sie auch offline. ${POIP() ? 'Dauert meist nur Sekunden.' : 'Dauert je nach Strecke einige Minuten.'}${d && d.err ? ' ' + esc(d.err) : ''}</p><div class="row"><button type="button" class="main" data-dl="1">${doneN ? 'Weiter laden' : 'Jetzt laden'}</button></div></div>`;
   if (p && doneN) html += `<p class="hint">Orte: © OpenStreetMap-Mitwirkende${PLP() ? ' · Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a>' : ''} · Refill-Stationen: <a href="${KVM_LINK}" target="_blank" rel="noopener">Karte von morgen</a> (ODbL)</p>`;
   box.innerHTML = html;
   const modeHtml = `<div class="chips seg" role="group" aria-label="Verpflegungsorte laden"><button type="button" data-vpmode="all" aria-pressed="${!vpOnline()}">Ganze Strecke vorab</button><button type="button" data-vpmode="view" aria-pressed="${vpOnline()}">Nur online im Ausschnitt</button></div>` +
@@ -576,6 +618,59 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-vpmo
   SET.vp.mode = m; saveSet();
   if (m === 'view') { if (dl && dl.running && !dl.part) dl.stop = true; vpNeedSoon(100); } else if (dl && dl.running && dl.part) { dl.stop = true; vpWantLater = false; setTimeout(vpStart, 300); } else vpStart();
   vpStatus(); });
+// ---------- Offline-Pakete (ganze Regionen) ----------
+// SET.vp.packs: { Region-ID: Stand des Index beim Laden }. Die Regionen der aktiven Strecke stehen oben und sind vorgewählt.
+let packDl = null; // { ids, done, total, err }
+const mb = b => !b ? 'keine Orte' : b < 1e5 ? 'unter 0,1 MB' : `${String((b / 1e6).toFixed(1)).replace('.', ',')} MB`;
+function routeRegions(idx) {
+  if (!R) return [];
+  const NB = Math.ceil((R.N - 1) / BLK), keys = new Set();
+  for (let b = 0; b < NB; b++) C.rectTiles(vpRect(b)).forEach(k => keys.add(k));
+  return idx.regions.filter(r => r.keys.some(k => keys.has(k))).map(r => r.id);
+}
+async function renderPacks(msg) {
+  const box = $('poiPacks'); if (!box) return;
+  if (!POIP()) { box.innerHTML = ''; return; }
+  let idx; try { idx = await poiIndex(); } catch (e) { box.innerHTML = ''; return; }
+  if (!$('poiPacks')) return;
+  const packs = SET.vp.packs || {}, mine = routeRegions(idx), sel = new Set(box.dataset.sel ? JSON.parse(box.dataset.sel) : mine.filter(id => packs[id] !== idx.built));
+  const row = r => { const have = packs[r.id], old = have && have !== idx.built;
+    return `<label class="pk"><input type="checkbox" data-pk="${esc(r.id)}"${sel.has(r.id) ? ' checked' : ''}${packDl ? ' disabled' : ''}> <span>${esc(r.name)} <small>${mb(r.bytes)}${have ? (old ? ' · geladen, neuer Stand da' : ' · ✓ geladen') : ''}</small></span></label>`; };
+  const byId = new Map(idx.regions.map(r => [r.id, r])), mineR = mine.map(id => byId.get(id)), other = idx.regions.filter(r => !mine.includes(r.id));
+  const selBytes = [...sel].reduce((a, id) => a + (byId.has(id) ? byId.get(id).bytes : 0), 0), haveIds = Object.keys(packs).filter(id => byId.has(id));
+  box.innerHTML = `<details class="box"${packDl || box.dataset.open ? ' open' : ''}><summary>Offline-Pakete nach Region</summary>
+    <p class="hint">Ganze Regionen aufs Handy laden. Dann findet die App Orte auch ohne Netz und für neue Strecken in diesen Regionen sofort. Stand der Daten: ${new Date(idx.built).toLocaleDateString('de-DE')}.</p>
+    ${mineR.length ? `<div class="fld"><span>Regionen dieser Strecke</span></div>${mineR.map(row).join('')}` : '<p class="hint">Diese Strecke liegt außerhalb der Regionen mit Paketen.</p>'}
+    <details><summary>Weitere Regionen (${other.length})</summary>${other.map(row).join('')}</details>
+    ${packDl ? `<p class="hint"><b>Lade Pakete … ${Math.round(packDl.done / packDl.total * 100)} %</b></p><div class="prog"><i style="width:${packDl.done / packDl.total * 100}%"></i></div>` : ''}
+    ${msg ? `<p class="hint">${esc(msg)}</p>` : ''}
+    <div class="row">${packDl ? '<button type="button" data-pkgo="stop">Abbrechen</button>' : `<button type="button" class="main" data-pkgo="load"${sel.size ? '' : ' disabled'}>${sel.size ? `${sel.size} ${sel.size === 1 ? 'Paket' : 'Pakete'} laden (${mb(selBytes)})` : 'Pakete wählen'}</button>`}${haveIds.length && !packDl ? `<button type="button" data-pkgo="del">Geladene löschen (${haveIds.length})</button>` : ''}</div>
+    <p class="hint">Orte: © OpenStreetMap-Mitwirkende (ODbL)</p></details>`;
+}
+document.addEventListener('toggle', e => { const b = $('poiPacks'); if (b && e.target.parentNode === b) { if (e.target.open) b.dataset.open = 1; else delete b.dataset.open; } }, true);
+document.addEventListener('change', e => { const id = e.target.dataset && e.target.dataset.pk; if (!id) return; const box = $('poiPacks');
+  const sel = new Set([...box.querySelectorAll('[data-pk]')].filter(x => x.checked).map(x => x.dataset.pk)); box.dataset.sel = JSON.stringify([...sel]); renderPacks(); });
+document.addEventListener('click', async e => { const b = e.target.closest('[data-pkgo]'); if (!b) return; const box = $('poiPacks');
+  if (b.dataset.pkgo === 'stop') { if (packDl) packDl.stop = true; return; }
+  const idx = await poiIndex(true).catch(() => null); if (!idx) return renderPacks('Der Orte-Server ist gerade nicht erreichbar.');
+  const byId = new Map(idx.regions.map(r => [r.id, r]));
+  if (b.dataset.pkgo === 'del') {
+    const c = await caches.open(PCACHE), keys = await c.keys();
+    await Promise.all(keys.filter(r => r.url.includes('/v1/poi/t/')).map(r => c.delete(r)));
+    SET.vp.packs = {}; saveSet(); delete box.dataset.sel; return renderPacks('Offline-Pakete gelöscht.');
+  }
+  const ids = [...box.querySelectorAll('[data-pk]')].filter(x => x.checked).map(x => x.dataset.pk).filter(id => byId.has(id));
+  if (!ids.length) return;
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  const keys = [...new Set(ids.flatMap(id => byId.get(id).keys))].filter(k => k in idx.size);
+  packDl = { done: 0, total: keys.length || 1, stop: false }; renderPacks();
+  let err = '';
+  try { await pool(keys, 6, async k => { if (packDl.stop) return; await poiTile(k, idx, true); packDl.done++; if (packDl.done % 20 === 0) renderPacks(); }); }
+  catch (x) { err = 'Laden unterbrochen. Nochmal tippen, dann geht es dort weiter.'; }
+  const stopped = packDl.stop; packDl = null;
+  if (!err && !stopped) { SET.vp.packs = { ...(SET.vp.packs || {}) }; ids.forEach(id => SET.vp.packs[id] = idx.built); saveSet(); delete box.dataset.sel; }
+  renderPacks(err || (stopped ? 'Abgebrochen. Schon geladene Teile bleiben.' : `Geladen: ${ids.map(id => byId.get(id).name).join(', ')}.`));
+});
 // Nach dem Anlegen einer Strecke, beim Start der App und wenn das Netz zurückkommt
 function vpStart() { if (vpOnline()) vpNeedSoon(100); else if (navigator.onLine) vpDownload(); }
 
@@ -659,6 +754,23 @@ function loadGoogleMaps(key) {
   }).catch(e => { gmapsP = null; throw e; });
   return gmapsP;
 }
+// Eigene Grundkarte (Protomaps-Vektorkacheln aus OpenStreetMap über den Dienst-Server); ersetzt Esri, geht offline aus dem Speicher
+const MAPP = () => PROXY() && PXCAP.basemap ? PROXY() : '';
+let pmP = null;
+function loadProtomaps() { if (window.protomapsL) return Promise.resolve(); if (pmP) return pmP;
+  pmP = new Promise((ok, bad) => { const js = document.createElement('script'); js.src = 'lib/protomaps-leaflet.js?v=1'; js.onload = ok; js.onerror = e => { pmP = null; bad(e); }; document.head.appendChild(js); }); return pmP; }
+async function mapInfoGet() {
+  if (navigator.onLine) try { const j = await px('/v1/map/info'); if (j && j.file) { SET.mapInfo = { file: String(j.file), maxzoom: +j.maxzoom || 14 }; saveSet(); } } catch (e) { /* letzter bekannter Stand */ }
+  return SET.mapInfo || null;
+}
+async function osmLayer(attr) {
+  if (!MAPP()) return null;
+  try { await loadProtomaps(); const info = await mapInfoGet(); if (!info) return null;
+    const dark = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches;
+    return protomapsL.leafletLayer({ url: `${MAPP()}/v1/map/{z}/{x}/{y}.mvt?v=${encodeURIComponent(info.file)}`, flavor: dark ? 'dark' : 'light', lang: 'de', maxDataZoom: info.maxzoom, maxZoom: 19,
+      attribution: 'Karte: <a href="https://protomaps.com">Protomaps</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>; ' + attr });
+  } catch (e) { return null; }
+}
 function vpInitMap() {
   if (vpMap) { vpMap.invalidateSize(); return; }
   loadLeaflet().then(async () => {
@@ -666,7 +778,10 @@ function vpInitMap() {
     vpMap = L.map('vpMap', { zoomControl: true });
     if (POS) vpMap.setView([POS.lat, POS.lon], 14); else vpFitAhead(true);
     const osmAttr = 'Orte © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Refill: <a href="https://kartevonmorgen.org/">Karte von morgen</a>';
-    const esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, crossOrigin: true, attribution: 'Karte © Esri, HERE, Garmin, © OpenStreetMap; ' + osmAttr });
+    // Offline-Karte: eigene OSM-Karte, wenn der Dienst-Server sie hat, sonst Esri
+    const osm = await osmLayer(osmAttr);
+    if (!vpMap) return;
+    const esri = osm || L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, crossOrigin: true, attribution: 'Karte © Esri, HERE, Garmin, © OpenStreetMap; ' + osmAttr });
     let goog = null;
     if (PXCAP.map && PXCAP.mapsKey && navigator.onLine && SET.mapBase !== 'esri') {
       try { await loadGoogleMaps(PXCAP.mapsKey); goog = L.gridLayer.googleMutant({ type: 'roadmap', maxZoom: 19, attribution: osmAttr }); } catch (e) { goog = null; }
@@ -674,7 +789,7 @@ function vpInitMap() {
     if (!vpMap) return;
     (goog || esri).addTo(vpMap); vpGoogle = !!goog;
     if (goog) {
-      L.control.layers({ 'Google': goog, 'Esri (offline)': esri }, null, { position: 'topright' }).addTo(vpMap);
+      L.control.layers({ 'Google': goog, [osm ? 'OpenStreetMap (offline)' : 'Esri (offline)']: esri }, null, { position: 'topright' }).addTo(vpMap);
       vpMap.on('baselayerchange', e => { vpGoogle = e.layer === goog; SET.mapBase = vpGoogle ? 'google' : 'esri'; saveSet(); vpMap.closePopup(); });
     }
     vpRouteAll = L.polyline(routePts(0, R.total), { color: '#d7193c', weight: 3, opacity: .55 }).addTo(vpMap);
@@ -873,7 +988,7 @@ $('qSet').addEventListener('change', e => { const k = e.target.dataset.qk; if (!
   SET.qHide = SET.qHide.filter(x => x !== k); if (!e.target.checked) SET.qHide.push(k); saveSet(); buildGrid(); });
 function renderProxy(msg) {
   $('proxyIn').value = SET.proxy || '';
-  $('proxyInfo').textContent = msg || (PROXY() ? `Dienst-Server ${PROXY()}${SET.proxy ? '' : ' (fest eingestellt)'}. Wetter: ${PXCAP.weather ? 'Apple WeatherKit' : 'Open-Meteo'}. Orte und Ortssuche: ${PXCAP.places ? 'Geoapify' : 'Overpass und Nominatim'}. Karte: ${PXCAP.map ? 'Google' : 'Esri'}${PXCAP.hours ? ', Öffnungszeiten von Google beim Antippen' : ''}.` : 'Kein Dienst-Server: Wetter von Open-Meteo, Orte von Overpass, Ortssuche von Nominatim (nur für private Nutzung).');
+  $('proxyInfo').textContent = msg || (PROXY() ? `Dienst-Server ${PROXY()}${SET.proxy ? '' : ' (fest eingestellt)'}. Wetter: ${PXCAP.weather ? 'Apple WeatherKit' : 'Open-Meteo'}. Orte und Ortssuche: ${PXCAP.places ? 'Geoapify' : 'Overpass und Nominatim'}${PXCAP.poi ? ', Verpflegungsorte in Europa aus eigenen Orte-Kacheln' : ''}. Karte: ${PXCAP.map ? 'Google' : PXCAP.basemap ? 'eigene OpenStreetMap-Karte' : 'Esri'}${PXCAP.map && PXCAP.basemap ? ', offline die eigene OpenStreetMap-Karte' : ''}${PXCAP.hours ? ', Öffnungszeiten von Google beim Antippen' : ''}.` : 'Kein Dienst-Server: Wetter von Open-Meteo, Orte von Overpass, Ortssuche von Nominatim (nur für private Nutzung).');
 }
 $('proxySave').addEventListener('click', async () => {
   const v = $('proxyIn').value.trim().replace(/\/+$/, '');
@@ -882,13 +997,14 @@ $('proxySave').addEventListener('click', async () => {
   if (!v) return renderProxy();
   renderProxy('Prüfe …');
   try { const c = await pxPing();
-    renderProxy(`Verbunden. Wetter: ${c.weather ? 'Apple WeatherKit' : 'weiter Open-Meteo (kein WeatherKit-Schlüssel)'}. Orte und Ortssuche: ${c.places ? 'Geoapify' : 'weiter Overpass und Nominatim (kein Geoapify-Schlüssel)'}. Karte: ${c.map ? 'Google' : 'Esri'}. Öffnungszeiten von Google: ${c.hours ? 'ja' : 'nein'}.`); vpReset(); }
+    renderProxy(`Verbunden. Wetter: ${c.weather ? 'Apple WeatherKit' : 'weiter Open-Meteo (kein WeatherKit-Schlüssel)'}. Orte und Ortssuche: ${c.places ? 'Geoapify' : 'weiter Overpass und Nominatim (kein Geoapify-Schlüssel)'}. Eigene Orte-Kacheln: ${c.poi ? 'ja' : 'nein'}. Karte: ${c.map ? 'Google' : c.basemap ? 'eigene OpenStreetMap-Karte' : 'Esri'}${c.map && c.basemap ? ', offline die eigene OpenStreetMap-Karte' : ''}. Öffnungszeiten von Google: ${c.hours ? 'ja' : 'nein'}.`); vpReset(); }
   catch (e) { PXCAP = { weather: false, places: false, map: false, hours: false, mapsKey: '' }; renderProxy(`Nicht erreichbar (${e.message}). Bis das klappt, nutzt die App die freien Dienste.`); }
 });
 $('proxyOff').addEventListener('click', () => { SET.proxy = ''; saveSet(); WIND = null; pxPing().catch(() => {}).then(() => renderProxy()); });
 // Beim Start: zuletzt bekannte Fähigkeiten nehmen und mit Netz neu fragen
 if (SET.pxCap && PROXY()) PXCAP = SET.pxCap;
-if (PROXY() && navigator.onLine) pxPing().catch(() => {});
+// vpDownload wartet darauf, damit schon der erste Abruf weiß, ob es eigene Orte-Kacheln gibt
+const pxStart = PROXY() && navigator.onLine ? pxPing().catch(() => {}) : null;
 $('qAll').addEventListener('click', () => { SET.qHide = []; saveSet(); buildGrid(); renderQSet(); });
 $('routeList').addEventListener('change', async e => { if (e.target.name !== 'ract') return; const r = await dbGet(e.target.value); if (r) { if (dl && dl.running) dl.running = false; useRoute(r); vpReset(); buildTabs(); renderAll(); renderSettings(); maybeDownload(); } });
 $('routeList').addEventListener('click', async e => {
@@ -920,11 +1036,12 @@ function renderRouteSet() {
     <div class="fld"><span>Schlaf- und Essensstopps (Art, Ort und Standzeit in Stunden, 0,5 = 30 min)</span></div><div id="rsStops" data-notes="1"></div>
     ${R.timed && R.allStops.length ? `<p class="hint">${R.allStops.map(s => `${s.type === 'food' ? '🍴 ' : ''}${esc(s.name)}: an ${C.fmtT(s.arr)}, ab ${C.fmtT(s.dep)}`).join(' · ')}</p>` : ''}
     <label class="fld"><span>Notiz zur letzten Etappe (optional)</span><input id="rsFinNote" value="${esc(ROUTE.finishNote || '')}"></label>
-    <div class="fld"><span>Verpflegungsorte</span></div><div id="poiStatus"></div></div>`;
+    <div class="fld"><span>Verpflegungsorte</span></div><div id="poiStatus"></div><div id="poiPacks"></div></div>`;
   const upd = () => { ROUTE.name = $('rsName').value.trim() || ROUTE.name; ROUTE.tz = $('rsTz').value; C.setTZ(ROUTE.tz);
     ROUTE.start = $('rsStart').value ? C.zonedToMs($('rsStart').value) : null; ROUTE.finish = $('rsFin').value ? C.zonedToMs($('rsFin').value) : null; ROUTE.cutoff = $('rsCut').value ? C.zonedToMs($('rsCut').value) : null;
     ROUTE.draft = $('rsDraft').checked; ROUTE.finishNote = $('rsFinNote').value; rebuildR(); };
   ['rsName', 'rsStart', 'rsFin', 'rsTz', 'rsCut', 'rsDraft', 'rsFinNote'].forEach(id => $(id).addEventListener('change', () => { upd(); renderRouteSet(); }));
+  renderPacks();
   ROUTE.stops = ROUTE.stops || [];
   stopEditor($('rsStops'), ROUTE.stops, R, full => { saveRoute(); if (full) { R = C.Route(ROUTE); render(); } });
   vpStatus();

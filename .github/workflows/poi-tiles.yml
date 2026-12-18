@@ -1,0 +1,63 @@
+# Baut einmal pro Woche die Orte-Kacheln (Verpflegungsorte) aus OpenStreetMap und lädt sie nach Cloudflare R2.
+# Der Worker (proxy/) liefert sie unter /v1/poi/ aus. Einrichtung: proxy/README.md, Abschnitt „Eigene Orte-Kacheln“.
+# Zugangsdaten nur als Repository-Secrets: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY; Bucket-Name als Variable R2_BUCKET.
+name: Orte-Kacheln bauen
+
+on:
+  schedule:
+    - cron: '17 2 * * 2'   # dienstags 02:17 UTC; Geofabrik hat die Extrakte vom Vortag dann fertig
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Nur diese Regionen (Geofabrik-IDs, mit Komma), leer = ganz Europa'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: poi-tiles
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: osmium installieren
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+      - name: Kacheln bauen
+        env:
+          POI_ONLY: ${{ github.event.inputs.only }}
+          WORK: ${{ runner.temp }}/work
+          OUT: ${{ runner.temp }}/out
+        run: tools/poi/build.sh
+      - name: Nach Cloudflare R2 hochladen
+        if: ${{ vars.R2_BUCKET != '' }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          BUCKET: ${{ vars.R2_BUCKET }}
+          OUT: ${{ runner.temp }}/out
+        run: |
+          # Ein Teil-Lauf (nur einzelne Regionen) landet zum Testen unter poi-test/, damit die Kacheln an den Grenzen vollständig bleiben
+          if [ -z "${{ github.event.inputs.only }}" ]; then P=poi; else P=poi-test; fi
+          aws s3 sync "$OUT/t" "s3://$BUCKET/$P/t" --endpoint-url "$ENDPOINT" --content-type application/json --only-show-errors --delete
+          aws s3 cp "$OUT/index.json" "s3://$BUCKET/$P/index.json" --endpoint-url "$ENDPOINT" --content-type application/json --only-show-errors
+          echo "Hochgeladen nach $P/: $(ls "$OUT/t" | wc -l) Kacheln" >> "$GITHUB_STEP_SUMMARY"
+      - name: Ohne R2 als Artefakt behalten
+        if: ${{ vars.R2_BUCKET == '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: poi-tiles
+          path: ${{ runner.temp }}/out
+          retention-days: 7

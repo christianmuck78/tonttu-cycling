@@ -1,7 +1,8 @@
 // node --test proxy/worker.test.mjs   (ohne Netz: Geoapify und WeatherKit werden nachgebildet)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { featToEl, hourlyToOM, wkToken } from './worker.js';
+import worker, { featToEl, hourlyToOM, wkToken, tileId } from './worker.js';
+import { gzipSync } from 'node:zlib';
 
 const ORIGIN = 'https://christianmuck78.github.io';
 const call = (path, env, init = {}) => worker.fetch(new Request('https://proxy.test' + path, { headers: { Origin: ORIGIN, ...(init.headers || {}) }, ...init }), env, {});
@@ -11,7 +12,7 @@ const ok = j => new Response(JSON.stringify(j), { status: 200 });
 
 test('ping zeigt, was eingerichtet ist', async () => {
   const r = await call('/v1/ping', ENV); assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { ok: true, weather: false, places: true, map: false, hours: false, mapsKey: '' });
+  assert.deepEqual(await r.json(), { ok: true, weather: false, places: true, map: false, hours: false, poi: false, basemap: false, mapsKey: '' });
   assert.equal(r.headers.get('Access-Control-Allow-Origin'), ORIGIN);
 });
 
@@ -103,4 +104,59 @@ test('ping meldet Google-Karte und Schlüssel', async () => {
   const r = await call('/v1/ping', { ...ENV, GOOGLE_MAPS_BROWSER_KEY: 'browser', GOOGLE_PLACES_KEY: 'srv' });
   const j = await r.json(); assert.equal(j.map, true); assert.equal(j.hours, true); assert.equal(j.mapsKey, 'browser');
   assert.ok(!JSON.stringify(j).includes('srv'));
+});
+
+test('Orte-Kacheln aus R2', async () => {
+  const files = { 'poi/index.json': '{"v":1}', 'poi/t/192_46.json': '[["n1",48.1,11.5,0,"","",""]]' }, asked = [];
+  const env = { ...ENV, POI: { get: async k => { asked.push(k); return files[k] ? { body: files[k] } : null; } } };
+  const ctx = { waitUntil() {} }, get = p => worker.fetch(new Request('https://proxy.test' + p, { headers: { Origin: ORIGIN } }), env, ctx);
+  assert.equal((await (await get('/v1/ping')).json()).poi, true);
+  let r = await get('/v1/poi/t/192_46.json?b=2026'); assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), [['n1', 48.1, 11.5, 0, '', '', '']]);
+  assert.match(r.headers.get('Cache-Control'), /immutable/); assert.equal(r.headers.get('Access-Control-Allow-Origin'), ORIGIN);
+  r = await get('/v1/poi/t/-3_-12.json'); assert.equal(r.status, 200); assert.deepEqual(await r.json(), []);
+  r = await get('/v1/poi/index.json'); assert.deepEqual(await r.json(), { v: 1 });
+  assert.equal((await get('/v1/poi/../secret')).status, 404);
+  assert.equal((await get('/v1/poi/t/abc.json')).status, 404);
+  assert.ok(asked.every(k => k.startsWith('poi/')));
+  delete files['poi/index.json']; assert.equal((await get('/v1/poi/index.json')).status, 404);
+  assert.equal((await call('/v1/poi/index.json', ENV)).status, 501);
+});
+
+test('Grundkarte: Hilbert-IDs wie in der PMTiles-Spezifikation', () => {
+  assert.deepEqual([[0, 0, 0], [1, 0, 0], [1, 0, 1], [1, 1, 1], [1, 1, 0], [2, 0, 0]].map(a => tileId(...a)), [0, 1, 2, 3, 4, 5]);
+});
+
+// kleines PMTiles-v3-Archiv: Kopf, gzip-Wurzelverzeichnis, Kacheldaten
+function pmArchive(tiles) { // tiles: [[id, Text]], nach id sortiert
+  const vint = n => { const o = []; while (n >= 128) { o.push((n % 128) | 128); n = Math.floor(n / 128); } o.push(n); return o; };
+  const data = tiles.map(([, t]) => gzipSync(Buffer.from(t)));
+  let off = 0; const offs = data.map(d => { const o = off; off += d.length; return o; });
+  const dir = [...vint(tiles.length)]; let last = 0;
+  tiles.forEach(([id]) => { dir.push(...vint(id - last)); last = id; });
+  tiles.forEach(() => dir.push(...vint(1))); data.forEach(d => dir.push(...vint(d.length))); offs.forEach(o => dir.push(...vint(o + 1)));
+  const root = gzipSync(Buffer.from(dir)), h = Buffer.alloc(127);
+  h.write('PMTiles', 0); h.writeUInt8(3, 7);
+  const set = (o, v) => h.writeBigUInt64LE(BigInt(v), o);
+  set(8, 127); set(16, root.length); set(24, 127 + root.length); set(32, 0); set(40, 127 + root.length); set(48, 0); set(56, 127 + root.length); set(64, off);
+  h.writeUInt8(1, 96); h.writeUInt8(2, 97); h.writeUInt8(2, 98); h.writeUInt8(1, 99); h.writeUInt8(0, 100); h.writeUInt8(2, 101);
+  return Buffer.concat([h, root, ...data]);
+}
+test('Grundkarte: Kacheln aus der PMTiles-Datei in R2', async () => {
+  const pm = pmArchive([[tileId(0, 0, 0), 'welt'], [tileId(1, 1, 0), 'nordost'], [tileId(2, 2, 1), 'mitte']]);
+  const files = { 'map/current.json': JSON.stringify({ file: 'europe-1.pmtiles', built: '1', maxzoom: 2 }) };
+  const env = { ...ENV, MAP: { get: async (k, o) => {
+    if (k === 'map/europe-1.pmtiles') { const b = pm.subarray(o.range.offset, o.range.offset + o.range.length); return { arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }; }
+    return files[k] ? { json: async () => JSON.parse(files[k]) } : null; } } };
+  const get = p => worker.fetch(new Request('https://proxy.test' + p, { headers: { Origin: ORIGIN } }), env, { waitUntil() {} });
+  assert.equal((await (await get('/v1/ping')).json()).basemap, true);
+  assert.equal((await (await get('/v1/map/info')).json()).file, 'europe-1.pmtiles');
+  let r = await get('/v1/map/1/1/0.mvt?v=europe-1.pmtiles'); assert.equal(r.status, 200); assert.equal(await r.text(), 'nordost');
+  assert.match(r.headers.get('Cache-Control'), /immutable/); assert.equal(r.headers.get('Access-Control-Allow-Origin'), ORIGIN);
+  assert.equal(await (await get('/v1/map/2/2/1.mvt')).text(), 'mitte');
+  r = await get('/v1/map/2/0/3.mvt'); assert.equal(r.status, 200); assert.equal((await r.arrayBuffer()).byteLength, 0); // keine Kachel: leer
+  assert.equal((await get('/v1/map/9/0/0.mvt')).status, 200);
+  assert.equal((await get('/v1/map/1/5/0.mvt')).status, 404);
+  assert.equal((await get('/v1/map/x/0/0.mvt')).status, 404);
+  assert.equal((await call('/v1/map/info', ENV)).status, 501);
 });
