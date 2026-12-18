@@ -406,13 +406,17 @@ async function hours(url, env) {
 //   POST /v1/stripe/webhook                          -> Stripe-Ereignisse: Zahlung -> Code + E-Mail, Erstattung/Rückbuchung -> Code sperren
 //   Verwaltung, mit Kopfzeile Authorization: Bearer <ADMIN_TOKEN>:
 //   GET  /v1/admin/codes                    -> { codes: [{ code, s, note, email, made, bound, moves }] }
-//   POST /v1/admin/codes { n, note, email } -> { codes: ["ABCD-EFGH-JKLM", …], mailed } (mit email: Codes gehen per E-Mail raus)
-//   POST /v1/admin/import { codes, note }   -> { added, skipped } vorhandene Codes übernehmen (z. B. die Testcodes)
+//   POST /v1/admin/codes { n, note, email, days } -> { codes: ["ABCD-EFGH-JKLM", …], mailed } (mit email: Codes gehen per E-Mail raus)
+//   POST /v1/admin/import { codes, note, days }   -> { added, skipped } vorhandene Codes übernehmen (z. B. die Testcodes)
+//   days > 0 = Testcode: läuft so viele Tage ab der ersten Freischaltung (exp), danach reason 'expired'.
+//   Freigeben setzt die Laufzeit nicht zurück.
 //   POST /v1/admin/release { code }         -> Code wieder frei für ein neues Gerät (Gerätewechsel)
 //   POST /v1/admin/revoke { code }          -> Code gesperrt (z. B. nach Erstattung)
 
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // ohne 0/O und 1/I, damit niemand sich vertippt
-const MAX_SKEW = 10 * 60 * 1000;
+const MAX_SKEW = 10 * 60 * 1000, DAY = 864e5;
+const cleanDays = d => Math.min(365, Math.max(0, parseInt(d, 10) || 0));
+const expired = rec => !!rec.exp && Date.now() > rec.exp;
 const enc = s => new TextEncoder().encode(s);
 const unb64u = s => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
@@ -447,7 +451,7 @@ const kvKey = code => 'c:' + normCode(code);
 async function load(env, code) { const v = await env.LICENSES.get(kvKey(code)); return v ? JSON.parse(v) : null; }
 async function store(env, rec) {
   // Metadaten fürs Auflisten, ohne jeden Eintrag einzeln zu lesen
-  await env.LICENSES.put(kvKey(rec.code), JSON.stringify(rec), { metadata: { s: rec.s, note: rec.note || '', email: rec.email || '', made: rec.made, bound: rec.bound || 0, moves: rec.moves || 0, src: rec.src || '' } });
+  await env.LICENSES.put(kvKey(rec.code), JSON.stringify(rec), { metadata: { s: rec.s, note: rec.note || '', email: rec.email || '', made: rec.made, bound: rec.bound || 0, moves: rec.moves || 0, src: rec.src || '', days: rec.days || 0, exp: rec.exp || 0 } });
 }
 
 async function activate(b, env) {
@@ -459,12 +463,14 @@ async function activate(b, env) {
   const rec = await load(env, code);
   if (!rec) return { ok: false, reason: 'unknown' };
   if (rec.s === 'off') return { ok: false, reason: 'revoked' };
+  if (expired(rec)) return { ok: false, reason: 'expired' };
   const dev = await devId(pub);
-  if (rec.s === 'bound') return rec.dev === dev ? { ok: true, code: fmtCode(code), dev } : { ok: false, reason: 'other-device' };
+  if (rec.s === 'bound') return rec.dev === dev ? { ok: true, code: fmtCode(code), dev, exp: rec.exp || 0 } : { ok: false, reason: 'other-device' };
   Object.assign(rec, { s: 'bound', dev, pub, bound: Date.now() });
+  if (rec.days > 0 && !rec.exp) rec.exp = rec.bound + rec.days * DAY; // Testzeit läuft ab der ersten Freischaltung
   if (mailOk(b.email) && !rec.email) { rec.email = normMail(b.email); await addMail(env, rec.email, rec.code); }
   await store(env, rec);
-  return { ok: true, code: fmtCode(code), dev };
+  return { ok: true, code: fmtCode(code), dev, exp: rec.exp || 0 };
 }
 
 async function check(b, env) {
@@ -474,7 +480,8 @@ async function check(b, env) {
   if (rec.s !== 'bound') return { ok: false, reason: 'released' };
   if (!fresh(b.ts)) return { ok: false, reason: 'clock' };
   if (!(await verify(rec.pub, signText('check', code, b.ts), b.sig))) return { ok: false, reason: 'other-device' };
-  return { ok: true };
+  if (expired(rec)) return { ok: false, reason: 'expired' };
+  return { ok: true, exp: rec.exp || 0 };
 }
 
 function same(a, b) { // Vergleich in fester Zeit
@@ -494,17 +501,17 @@ async function admin(req, path, env) {
   }
   const b = await req.json().catch(() => ({}));
   if (path === '/v1/admin/codes' && req.method === 'POST') {
-    const n = Math.min(100, Math.max(1, parseInt(b.n, 10) || 1)), note = String(b.note || '').slice(0, 120), email = mailOk(b.email) ? normMail(b.email) : '', codes = [];
-    for (let i = 0; i < n; i++) codes.push((await mkCode(env, { note, email, src: 'admin' })).code);
+    const n = Math.min(100, Math.max(1, parseInt(b.n, 10) || 1)), note = String(b.note || '').slice(0, 120), email = mailOk(b.email) ? normMail(b.email) : '', days = cleanDays(b.days), codes = [];
+    for (let i = 0; i < n; i++) codes.push((await mkCode(env, { note, email, src: 'admin', ...(days ? { days } : {}) })).code);
     const mailed = email ? await sendCodes(env, email, codes) : false;
     return { codes, mailed };
   }
   if (path === '/v1/admin/import' && req.method === 'POST') {
-    const note = String(b.note || '').slice(0, 120), list = Array.isArray(b.codes) ? b.codes.slice(0, 500) : [];
+    const note = String(b.note || '').slice(0, 120), days = cleanDays(b.days), list = Array.isArray(b.codes) ? b.codes.slice(0, 500) : [];
     const added = [], skipped = [];
     for (const raw of list) { const c = normCode(raw);
       if (c.length !== 12 || [...c].some(x => !ABC.includes(x)) || await load(env, c)) { skipped.push(String(raw).slice(0, 20)); continue; }
-      await store(env, { code: fmtCode(c), s: 'new', note, made: Date.now(), moves: 0, src: 'import' }); added.push(fmtCode(c)); }
+      await store(env, { code: fmtCode(c), s: 'new', note, made: Date.now(), moves: 0, src: 'import', ...(days ? { days } : {}) }); added.push(fmtCode(c)); }
     return { added, skipped };
   }
   const rec = await load(env, b.code);

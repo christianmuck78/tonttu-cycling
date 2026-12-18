@@ -91,6 +91,30 @@ test('Testcodes übernehmen: neue werden angelegt, doppelte und ungültige über
   const b = await device(); assert.equal((await b.activate(e, 'D9VX-R9NM-7AWW')).j.reason, 'other-device');
 });
 
+test('Testcode: 14 Tage ab der ersten Freischaltung, danach abgelaufen; Freigeben verlängert nicht', async () => {
+  const e = env(), real = Date.now, at = d => { Date.now = () => real() + d * 864e5; };
+  try {
+    const [code] = (await call(e, '/v1/admin/codes', { n: 1, days: 14 }, adm)).j.codes;
+    const [full] = (await call(e, '/v1/admin/codes', { n: 1 }, adm)).j.codes;
+    await call(e, '/v1/admin/import', { codes: ['D9VX-R9NM-7AWW'], days: '14' }, adm);
+    let l = (await call(e, '/v1/admin/codes', undefined, adm)).j.codes;
+    assert.deepEqual(l.map(c => c.days).sort(), [0, 14, 14]); assert.ok(l.every(c => !c.exp), 'Laufzeit beginnt erst beim Freischalten');
+    at(5); const a = await device(), r = await a.activate(e, code);
+    assert.equal(r.j.ok, true); assert.ok(Math.abs(r.j.exp - (Date.now() + 14 * 864e5)) < 5000);
+    assert.equal((await a.activate(e, full)).j.exp, 0, 'Vollversion ohne Ablauf');
+    at(18); assert.equal((await a.check(e, code)).j.ok, true);
+    at(19.1); assert.deepEqual((await a.check(e, code)).j, { ok: false, reason: 'expired' });
+    assert.deepEqual((await a.activate(e, code)).j, { ok: false, reason: 'expired' });
+    await call(e, '/v1/admin/release', { code }, adm);
+    const b = await device(); assert.deepEqual((await b.activate(e, code)).j, { ok: false, reason: 'expired' });
+    assert.equal((await a.activate(e, 'D9VX-R9NM-7AWW')).j.ok, true, 'neuer Testcode auf demselben Gerät');
+    assert.equal((await a.check(e, full)).j.ok, true);
+    l = (await call(e, '/v1/admin/codes', undefined, adm)).j.codes; assert.ok(l.find(c => c.code === code).exp > 0);
+    assert.equal((await call(e, '/v1/admin/codes', { n: 1, days: 9999 }, adm)).status, 200);
+    l = (await call(e, '/v1/admin/codes', undefined, adm)).j.codes; assert.ok(l.every(c => c.days <= 365));
+  } finally { Date.now = real; }
+});
+
 test('ohne KV: 501, privater Schlüssel im JWK wird abgelehnt', async () => {
   assert.equal((await call({ ALLOWED_ORIGINS: ORIGIN }, '/v1/license/check', { code: 'x' })).status, 501);
   const e = env(), [code] = (await call(e, '/v1/admin/codes', { n: 1 }, adm)).j.codes;
