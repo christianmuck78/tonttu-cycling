@@ -219,5 +219,5 @@ Andere Adresse: Text-Variable `NOTIFY_TO` im Cloudflare-Dashboard setzen; `off` 
    (Settings › Secrets and variables › Actions › New repository secret).
 3. Actions › „Worker bereitstellen“ › Run workflow. Der Lauf setzt den Schlüssel als Secret im Worker.
 
-Absender ist `Tonttu Cycling <hallo@tonttu.cc>`, Antworten gehen an christianmuck@gmail.com (Standard im Code).
+Absender ist `Tonttu Cycling <hello@tonttu.cc>`, Antworten gehen an christianmuck@gmail.com (Standard im Code).
 Im Cloudflare-Dashboard lassen sich beide mit den Text-Variablen `MAIL_FROM` und `REPLY_TO` überschreiben.

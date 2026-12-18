@@ -286,7 +286,7 @@ test('Mail-Standardwerte: Absender tonttu.cc, Antworten an Christian', async () 
   try {
     const e = { ...envS() }; delete e.MAIL_FROM;
     assert.equal((await call(e, '/v1/admin/welcome', { email: 'x@example.org', name: 'Ben' }, adm)).j.ok, true);
-    assert.equal(m.sent[0].from, 'Tonttu Cycling <hallo@tonttu.cc>'); assert.equal(m.sent[0].reply_to, 'christianmuck@gmail.com');
+    assert.equal(m.sent[0].from, 'Tonttu Cycling <hello@tonttu.cc>'); assert.equal(m.sent[0].reply_to, 'christianmuck@gmail.com');
     await call({ ...e, REPLY_TO: 'off' }, '/v1/admin/welcome', { email: 'x@example.org' }, adm); assert.equal(m.sent[1].reply_to, undefined);
   } finally { m.done(); }
 });

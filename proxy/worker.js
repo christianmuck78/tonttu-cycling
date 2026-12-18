@@ -396,7 +396,7 @@ async function hours(url, env) {
 //   LICENSE_REQUIRED   "1" = App zeigt die Einstiegsseite mit Codeeingabe; sonst bleibt alles frei
 //   STRIPE_WEBHOOK_SECRET  Secret des Stripe-Webhooks (whsec_…): nach jeder Zahlung entsteht ein Code
 //   RESEND_KEY, MAIL_FROM  Versand der E-Mails über Resend (RESEND_KEY kommt als GitHub-Secret über die Bereitstellung;
-//                          MAIL_FROM Standard "Tonttu Cycling <hallo@tonttu.cc>", Domain muss bei Resend bestätigt sein)
+//                          MAIL_FROM Standard "Tonttu Cycling <hello@tonttu.cc>", Domain muss bei Resend bestätigt sein)
 //   APP_URL                Adresse der App für den Link in der E-Mail (optional)
 //   WELCOME                "off" = keine Willkommens-Mail mit Anleitung nach der ersten Freischaltung
 //   GUIDE_URL              Anleitung als PDF für den Anhang (Standard: APP_URL + anleitung/Tonttu-Cycling-Anleitung-DE-EN.pdf)
@@ -608,7 +608,7 @@ async function sendCodes(env, to, codes, name) {
   return r.ok;
 }
 // Standardwerte hier im Code, weil die automatische Bereitstellung nur den Code hochlädt; im Dashboard überschreibbar
-const mailFrom = env => env.MAIL_FROM || 'Tonttu Cycling <hallo@tonttu.cc>';
+const mailFrom = env => env.MAIL_FROM || 'Tonttu Cycling <hello@tonttu.cc>';
 const replyTo = env => { const r = env.REPLY_TO === undefined ? 'christianmuck@gmail.com' : String(env.REPLY_TO).trim(); return mailOk(r) ? { reply_to: r } : {}; };
 
 // ---------- Willkommens-Mail mit Anleitung ----------
