@@ -252,3 +252,13 @@ test('Anrede der Willkommens-Mail: Vorname locker, Vor- und Nachname formeller',
   assert.match(welcomeText('', 'https://x/a.pdf').text, /^Hi,\n/);
   assert.match(welcomeText('Anna Berg', 'https://x/a.pdf').text, /\nHello Anna Berg,\n/);
 });
+
+test('Willkommens-Mail als Test über die Verwaltung, markiert die Adresse nicht', async () => {
+  const m = mailMock();
+  try {
+    const e = envS();
+    assert.equal((await call(e, '/v1/admin/welcome', { email: 'x@example.org', name: 'Christian' })).status, 401);
+    assert.equal((await call(e, '/v1/admin/welcome', { email: 'x@example.org', name: 'Christian' }, adm)).j.ok, true);
+    assert.match(m.sent[0].text, /^Hi Christian,\n/); assert.equal(await e.LICENSES.get('w:x@example.org'), null);
+  } finally { m.done(); }
+});

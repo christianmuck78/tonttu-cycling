@@ -189,3 +189,5 @@ eine erneute Freischaltung mit derselben Adresse schicken keine zweite Mail.
 - Optional: `REPLY_TO` = Adresse für Antworten (die Mail sagt „antworte einfach“), `GUIDE_URL` = andere Adresse für das PDF,
   `WELCOME` = `off` schaltet die Mail ab.
 - Neue Fassung der Anleitung: PDF unter demselben Namen in `anleitung/` ersetzen. Resend holt die Datei beim Versand selbst ab.
+- Testmail: `curl -X POST <Worker-Adresse>/v1/admin/welcome -H "Authorization: Bearer <ADMIN_TOKEN>" -H "Content-Type: application/json" -d '{"email":"du@example.org","name":"Christian"}'`
+  (zählt nicht als „bekommen“, die echte Mail nach der Freischaltung kommt trotzdem).

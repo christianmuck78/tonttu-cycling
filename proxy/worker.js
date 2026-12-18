@@ -410,6 +410,7 @@ async function hours(url, env) {
 //   POST /v1/stripe/webhook                          -> Stripe-Ereignisse: Zahlung -> Code + E-Mail, Erstattung/Rückbuchung -> Code sperren
 //   Verwaltung, mit Kopfzeile Authorization: Bearer <ADMIN_TOKEN>:
 //   GET  /v1/admin/codes                    -> { codes: [{ code, s, note, email, name, made, bound, moves }] }
+//   POST /v1/admin/welcome { email, name }   -> { ok } Willkommens-Mail als Test schicken
 //   POST /v1/admin/codes { n, note, email, name, days } -> { codes: ["ABCD-EFGH-JKLM", …], mailed } (mit email: Codes gehen per E-Mail raus, mit name: „Hallo Name,“)
 //   POST /v1/admin/import { codes, note, days }   -> { added, skipped } vorhandene Codes übernehmen (z. B. die Testcodes)
 //   days > 0 = Testcode: läuft so viele Tage ab der ersten Freischaltung (exp), danach reason 'expired'.
@@ -519,6 +520,11 @@ async function admin(req, path, env) {
       if (c.length !== 12 || [...c].some(x => !ABC.includes(x)) || await load(env, c)) { skipped.push(String(raw).slice(0, 20)); continue; }
       await store(env, { code: fmtCode(c), s: 'new', note, made: Date.now(), moves: 0, src: 'import', ...(days ? { days } : {}) }); added.push(fmtCode(c)); }
     return { added, skipped };
+  }
+  if (path === '/v1/admin/welcome' && req.method === 'POST') { // Testversand der Willkommens-Mail, ohne die Adresse als „bekommen“ zu markieren
+    if (!mailOk(b.email)) throw bad('E-Mail fehlt');
+    if (!env.RESEND_KEY || !env.MAIL_FROM) throw bad('RESEND_KEY und MAIL_FROM fehlen', 501);
+    return { ok: await sendWelcome(env, normMail(b.email), cleanName(b.name)) };
   }
   const rec = await load(env, b.code);
   if (!rec) throw bad('Code unbekannt', 404);
