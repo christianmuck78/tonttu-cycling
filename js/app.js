@@ -27,9 +27,9 @@ const PLP = () => PROXY() && PXCAP.places ? PROXY() : '';
 // Eigene Orte-Kacheln (vorab aus OpenStreetMap gebaut, im Worker aus R2): schnell und auch kommerziell erlaubt
 const POIP = () => PROXY() && PXCAP.poi && typeof caches !== 'undefined' ? PROXY() : '';
 async function pxPing() { if (!PROXY()) { PXCAP = { weather: false, places: false, map: false, hours: false, mapsKey: '' }; return PXCAP; }
-  const j = await px('/v1/ping'); PXCAP = { weather: !!j.weather, places: !!j.places, map: !!j.map, hours: !!j.hours, poi: !!j.poi, basemap: !!j.basemap, mapsKey: String(j.mapsKey || '') }; SET.pxCap = PXCAP; saveSet(); PIDX = null; return PXCAP; }
+  const j = await px('/v1/ping'); PXCAP = { weather: !!j.weather, wsrc: String(j.wsrc || (j.weather ? 'wk' : '')), places: !!j.places, map: !!j.map, hours: !!j.hours, poi: !!j.poi, basemap: !!j.basemap, mapsKey: String(j.mapsKey || '') }; SET.pxCap = PXCAP; saveSet(); PIDX = null; return PXCAP; }
 const WX_DAYS = () => WXP() ? 10 : 16;
-const WX_SRC = () => WXP() ? { text: 'Wetterdaten:  Weather · Datenquellen', href: 'https://developer.apple.com/weatherkit/data-source-attribution/' } : null;
+const WX_SRC = () => !WXP() ? null : PXCAP.wsrc === 'met' ? { text: 'Wetterdaten: MET Norway (CC BY 4.0)', href: 'https://api.met.no/' } : { text: 'Wetterdaten:  Weather · Datenquellen', href: 'https://developer.apple.com/weatherkit/data-source-attribution/' };
 
 let dbP = null;
 function db() {
@@ -227,7 +227,7 @@ async function windFetch(plan, times, signal) {
   if (!navigator.onLine) throw new Error('offline');
   const t0 = Math.min(Date.now(), ...times) - H, t1 = Math.max(Date.now() + 24 * H, ...times) + 2 * H;
   const lats = plan.samples.map(s => s.lat.toFixed(3)).join(','), lons = plan.samples.map(s => s.lon.toFixed(3)).join(',');
-  // Mit Dienst-Server: gleiche Antwortform wie Open-Meteo, Daten von Apple WeatherKit
+  // Mit Dienst-Server: gleiche Antwortform wie Open-Meteo, Daten von MET Norway (oder Apple WeatherKit)
   const url = WXP() ? `${WXP()}/v1/wind?lat=${lats}&lon=${lons}&start=${Math.floor(t0 / 1000)}&end=${Math.ceil((t1 + H) / 1000)}`
     : `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}` +
     `&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kmh&timeformat=unixtime&timezone=GMT&start_hour=${isoHour(t0)}&end_hour=${isoHour(t1 + H)}`;
@@ -997,7 +997,7 @@ $('proxySave').addEventListener('click', async () => {
   if (!v) return renderProxy();
   renderProxy('Prüfe …');
   try { const c = await pxPing();
-    renderProxy(`Verbunden. Wetter: ${c.weather ? 'Apple WeatherKit' : 'weiter Open-Meteo (kein WeatherKit-Schlüssel)'}. Orte und Ortssuche: ${c.places ? 'Geoapify' : 'weiter Overpass und Nominatim (kein Geoapify-Schlüssel)'}. Eigene Orte-Kacheln: ${c.poi ? 'ja' : 'nein'}. Karte: ${c.map ? 'Google' : c.basemap ? 'eigene OpenStreetMap-Karte' : 'Esri'}${c.map && c.basemap ? ', offline die eigene OpenStreetMap-Karte' : ''}. Öffnungszeiten von Google: ${c.hours ? 'ja' : 'nein'}.`); vpReset(); }
+    renderProxy(`Verbunden. Wetter: ${c.weather ? (c.wsrc === 'met' ? 'MET Norway' : 'Apple WeatherKit') : 'weiter Open-Meteo'}. Orte und Ortssuche: ${c.places ? 'Geoapify' : 'weiter Overpass und Nominatim (kein Geoapify-Schlüssel)'}. Eigene Orte-Kacheln: ${c.poi ? 'ja' : 'nein'}. Karte: ${c.map ? 'Google' : c.basemap ? 'eigene OpenStreetMap-Karte' : 'Esri'}${c.map && c.basemap ? ', offline die eigene OpenStreetMap-Karte' : ''}. Öffnungszeiten von Google: ${c.hours ? 'ja' : 'nein'}.`); vpReset(); }
   catch (e) { PXCAP = { weather: false, places: false, map: false, hours: false, mapsKey: '' }; renderProxy(`Nicht erreichbar (${e.message}). Bis das klappt, nutzt die App die freien Dienste.`); }
 });
 $('proxyOff').addEventListener('click', () => { SET.proxy = ''; saveSet(); WIND = null; pxPing().catch(() => {}).then(() => renderProxy()); });

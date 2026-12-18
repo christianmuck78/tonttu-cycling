@@ -35,6 +35,19 @@ Im Repo stehen keine Schlüssel. Sie liegen nur als Secrets im Worker.
 
 Mit der Kommandozeile geht es auch: `npx wrangler deploy` und `npx wrangler secret put GEOAPIFY_KEY` in diesem Ordner.
 
+## Wetter: MET Norway (Standard)
+
+Ohne weitere Einrichtung holt der Worker das Wetter vom norwegischen Wetterdienst (api.met.no, Locationforecast 2.0):
+kostenlos, auch für Bezahl-Apps, Lizenz CC BY 4.0 mit Hinweis „MET Norway“ (steht in der App). Vorhersage 10 Tage, ganz Europa.
+Böen liefert MET nur im Norden und für 60 Stunden; wo sie fehlen, erwähnt die App keine Böen.
+
+MET verlangt einen Server dazwischen, einen User-Agent mit Kontakt und Zwischenspeichern. Das macht der Worker:
+Koordinaten auf 2 Nachkommastellen (gut 1 km), Vorhersage je Punkt im Cloudflare-Cache bis zur „Expires“-Zeit von MET,
+danach Nachfrage mit If-Modified-Since. Fahrer in derselben Gegend teilen sich so die Abrufe.
+
+- Optional: Text-Variable `MET_CONTACT` = deine Support-E-Mail oder Website (sonst steht die GitHub-Adresse im User-Agent).
+- Mit WeatherKit-Schlüsseln (unten) nimmt der Worker stattdessen Apple. `WEATHER` = `off` schaltet das Wetter über den Worker ab.
+
 ## Google-Karte und Öffnungszeiten einschalten
 
 1. https://console.cloud.google.com: neues Projekt anlegen (z. B. „Tonttu“). Google verlangt ein Abrechnungskonto mit Kreditkarte,
@@ -117,3 +130,43 @@ Jede Kachel ist eine Anfrage an den Worker; der Gratis-Tarif hat 100.000 am Tag.
 2. Actions › „Grundkarte laden“ › Run workflow (dauert etwa 30 bis 90 Minuten). Danach läuft er monatlich von selbst.
 3. Worker: zweite Bindung › R2-Bucket, Variablenname `MAP`, Bucket `tonttu-poi`; neuen `worker.js` bereitstellen.
 4. In der App ⚙ › Dienste „Übernehmen und prüfen“: „Karte: eigene OpenStreetMap-Karte“.
+
+## Freischaltcodes (Einstiegsseite)
+
+### Testphase: feste Codeliste, ohne Server
+
+Solange `js/test-codes.js` Einträge hat, prüft die App Codes nur gegen diese Liste. Kein Cloudflare, kein Stripe, keine Bindung ans Gerät.
+Im Repo stehen nur Prüfsummen, die Codes selbst nicht (das Repo ist öffentlich).
+
+- Neue Codes: `node tools/codes/make-test-codes.mjs 10`. Das Skript gibt die Codes aus und trägt ihre Prüfsummen ein. Die Ausgabe aufheben.
+- Code sperren: seine Zeile in `js/test-codes.js` löschen. Die App fragt beim nächsten Start wieder nach einem Code.
+- Testphase beenden: die Liste leeren. Dann gilt der Weg über den Dienst-Server unten.
+
+### Verkauf: Codes über den Dienst-Server
+
+Wer Tonttu ohne Store verkauft, gibt jedem Käufer einen Freischaltcode. Beim ersten Start erzeugt die App im Browser einen
+eigenen Geräteschlüssel (ECDSA, der private Teil ist nicht auslesbar). Der Worker bindet den Code beim Freischalten an diesen
+Schlüssel; derselbe Code funktioniert danach auf keinem anderen Gerät. Alle drei Tage gleicht die App das ab, wenn sie Netz hat.
+Ohne Netz startet eine freigeschaltete App immer.
+
+Die Einstiegsseite zeigt zuerst die Installationsanleitung (iPhone oder Android), dann die Codeeingabe. Auf dem iPhone erst in
+der installierten App freischalten: Safari und das Symbol auf dem Home-Bildschirm haben getrennte Speicher.
+
+Kosten: Cloudflare KV ist im Gratis-Tarif bis 100.000 Lese- und 1.000 Schreibzugriffe am Tag frei. Jede Freischaltung ist ein Schreibzugriff.
+
+1. **KV-Namespace:** Cloudflare-Dashboard › Storage & Databases › KV › Namespace erstellen, Name `tonttu-licenses`.
+2. **Worker:** Einstellungen › Bindungen › Bindung hinzufügen › KV-Namespace, Variablenname `LICENSES`, Namespace `tonttu-licenses`.
+   (Mit Kommandozeile: die drei Zeilen am Ende von `wrangler.toml` einkommentieren und die ID eintragen.)
+3. **Admin-Schlüssel:** Geheimnis `ADMIN_TOKEN` = ein langes zufälliges Passwort (z. B. aus dem Passwort-Manager). Nur du kennst es.
+4. Den neuen `worker.js` einfügen und bereitstellen. Bis hierhin ändert sich für Nutzer nichts.
+5. **Codes anlegen:** `https://christianmuck78.github.io/tonttu-cycling/admin.html` öffnen, Worker-Adresse und Admin-Schlüssel eingeben.
+   Dort Codes erzeugen, ansehen, für einen Gerätewechsel freigeben oder sperren.
+6. **Einschalten:** Text-Variable `LICENSE_REQUIRED` = `1`. Ab dann zeigt die App allen ohne Freischaltung die Einstiegsseite.
+   Zum Ausschalten die Variable löschen oder auf `0` setzen.
+
+Optional in `js/config.js`: `const TONTTU_BUY_URL = 'https://buy.stripe.com/…';` (Knopf „Code kaufen“) und
+`const TONTTU_CONTACT = 'support@…';` (Kontakt für einen Gerätewechsel).
+
+Gerätewechsel: In `admin.html` beim Code „Freigeben“ tippen, der Käufer gibt denselben Code auf dem neuen Gerät ein.
+Das alte Gerät fragt beim nächsten Abgleich wieder nach einem Code. Dasselbe gilt, wenn Safari die Daten der App gelöscht hat.
+Später kann der Stripe-Kauf die Codes automatisch erzeugen und per E-Mail schicken; dafür kommt ein Webhook dazu.

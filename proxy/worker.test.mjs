@@ -1,7 +1,7 @@
 // node --test proxy/worker.test.mjs   (ohne Netz: Geoapify und WeatherKit werden nachgebildet)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { featToEl, hourlyToOM, wkToken, tileId } from './worker.js';
+import worker, { featToEl, hourlyToOM, wkToken, tileId, metToOM, metNow } from './worker.js';
 import { gzipSync } from 'node:zlib';
 
 const ORIGIN = 'https://christianmuck78.github.io';
@@ -12,7 +12,7 @@ const ok = j => new Response(JSON.stringify(j), { status: 200 });
 
 test('ping zeigt, was eingerichtet ist', async () => {
   const r = await call('/v1/ping', ENV); assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { ok: true, weather: false, places: true, map: false, hours: false, poi: false, basemap: false, mapsKey: '' });
+  assert.deepEqual(await r.json(), { ok: true, weather: true, wsrc: 'met', places: true, map: false, hours: false, poi: false, basemap: false, license: false, mapsKey: '' });
   assert.equal(r.headers.get('Access-Control-Allow-Origin'), ORIGIN);
 });
 
@@ -21,8 +21,9 @@ test('fremde Herkunft wird abgewiesen', async () => {
   assert.equal(r.status, 403);
 });
 
-test('ohne WeatherKit-Schlüssel kein Wetter', async () => {
-  const r = await call('/v1/wind?lat=50&lon=10&start=1&end=2', ENV); assert.equal(r.status, 501);
+test('Wetter abschaltbar mit WEATHER=off', async () => {
+  const r = await call('/v1/wind?lat=50&lon=10&start=1&end=2', { ...ENV, WEATHER: 'off' }); assert.equal(r.status, 501);
+  assert.equal((await (await call('/v1/ping', { ...ENV, WEATHER: 'off' })).json()).weather, false);
 });
 
 test('Orte: Geoapify-Antwort wird zu Overpass-Elementen', async () => {
@@ -159,4 +160,42 @@ test('Grundkarte: Kacheln aus der PMTiles-Datei in R2', async () => {
   assert.equal((await get('/v1/map/1/5/0.mvt')).status, 404);
   assert.equal((await get('/v1/map/x/0/0.mvt')).status, 404);
   assert.equal((await call('/v1/map/info', ENV)).status, 501);
+});
+
+// ---------- MET Norway ----------
+const MET = { properties: { timeseries: [
+  { time: '2026-12-18T10:00:00Z', data: { instant: { details: { air_temperature: 3.2, wind_speed: 5, wind_from_direction: 250, wind_speed_of_gust: 9 } } } },
+  { time: '2026-12-18T11:00:00Z', data: { instant: { details: { air_temperature: 3.8, wind_speed: 6, wind_from_direction: 260 } } } },
+  { time: '2026-12-18T12:00:00Z', data: { instant: { details: { air_temperature: 4.1, wind_speed: 7, wind_from_direction: 270 } } } },
+  { time: '2026-12-21T18:00:00Z', data: { instant: { details: { air_temperature: 1, wind_speed: 2, wind_from_direction: 90 } } } },
+] } };
+const T0 = Date.parse('2026-12-18T10:00:00Z') / 1000;
+
+test('MET: Zeitreihe wird zur Open-Meteo-Form (km/h), fehlende Böen = Mittelwind', () => {
+  const h = metToOM(MET).hourly;
+  assert.deepEqual(h.time.slice(0, 2), [T0, T0 + 3600]);
+  assert.deepEqual(h.wind_speed_10m.slice(0, 3), [18, 21.6, 25.2]);
+  assert.deepEqual(h.wind_gusts_10m.slice(0, 2), [32.4, 21.6]);
+  assert.deepEqual(h.wind_direction_10m.slice(0, 3), [250, 260, 270]);
+  // Zeitfenster: je ein Wert davor und danach bleibt für die Interpolation
+  assert.deepEqual(metToOM(MET, T0 + 3600, T0 + 3600).hourly.time, [T0, T0 + 3600, T0 + 7200]);
+});
+
+test('MET: Temperatur zur nächsten vollen Stunde, nichts bei alter Vorhersage', () => {
+  assert.equal(metNow(MET, Date.parse('2026-12-18T11:20:00Z')), 3.8);
+  assert.equal(metNow(MET, Date.parse('2026-12-25T11:20:00Z')), null);
+});
+
+test('MET: Worker fragt mit User-Agent und gerundeten Koordinaten, ohne Schlüssel', async () => {
+  const m = mockFetch((u, i) => { m.ua = i.headers['User-Agent']; return new Response(JSON.stringify(MET), { status: 200, headers: { Expires: new Date(Date.now() + 3600e3).toUTCString() } }); });
+  try {
+    const r = await call(`/v1/wind?lat=50.1234,48.5&lon=10.9876,11&start=${T0}&end=${T0 + 7200}`, ENV);
+    assert.equal(r.status, 200);
+    const j = await r.json(); assert.equal(j.length, 2); assert.equal(j[0].hourly.wind_speed_10m[0], 18);
+    assert.deepEqual(m.seen, ['https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=50.12&lon=10.99', 'https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=48.50&lon=11.00']);
+    assert.match(m.ua, /^tonttu-cycling\/1\.0 https:\/\/github\.com\//);
+    const t = await call('/v1/temp?latitude=50&longitude=10', { ...ENV, MET_CONTACT: 'info@example.org' });
+    assert.equal(t.status, 200); assert.ok('temperature_2m' in (await t.json()).current);
+    assert.equal(m.ua, 'tonttu-cycling/1.0 info@example.org');
+  } finally { m.done(); }
 });
