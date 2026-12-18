@@ -35,9 +35,10 @@ header{background:var(--road);color:var(--roadink);padding-top:max(14px,env(safe
 .top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .top h1{font-size:20px;font-weight:600;letter-spacing:.01em;color:#c9cdd1}
 #clock{font-size:15px;color:#c9cdd1}
-.stat{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:12px;margin-top:6px}
+.stat{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 40px;gap:12px;margin-top:6px}
+.stat>div{container-type:inline-size;min-width:0}
 .stat .lab{font-size:14px;color:#aab0b6}
-.stat .num{font-size:clamp(34px,9.5vw,50px);white-space:nowrap}
+.stat .num{font-size:clamp(26px,9.5vw,50px);font-size:min(50px,25cqi);white-space:nowrap;overflow:hidden}
 #delta.late{color:#ff6b80}#delta.early{color:#7ee2a5}
 #stale{font-size:14px;color:#ffb3bf}
 .gpsrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:15px;color:#c9cdd1}
@@ -178,7 +179,7 @@ nav.tabs button.gear{flex:0 0 48px;font-size:20px}
 .drop input{display:none}
 .found{background:var(--card);border-radius:10px;padding:10px 12px;margin-top:8px}
 
-#shareBtn{align-self:end;justify-self:end;width:40px;height:40px;min-height:40px;padding:0;margin:0 0 4px;border:0;border-radius:8px;background:none;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}
+#shareBtn{position:relative;z-index:2;align-self:end;justify-self:end;width:40px;height:40px;min-height:40px;padding:0;margin:0 0 4px;border:0;border-radius:8px;background:none;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}
 #shareBtn svg{width:30px;height:30px}
 #shareBtn:active{background:#3a4046}
 
