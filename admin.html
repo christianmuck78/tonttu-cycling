@@ -57,6 +57,15 @@
    <p class="hint" id="impOut"></p>
   </details>
 
+  <details class="box" id="wel">
+   <summary>Willkommens-Mail testen</summary>
+   <p class="hint">Schickt die Willkommens-Mail mit Anleitung an diese Adresse. Ein Vorname gibt den lockeren Text, Vor- und Nachname den formelleren.</p>
+   <div class="two"><div><label for="welName">Name</label><input id="welName" type="text" maxlength="40" value="Christian"></div>
+    <div><label for="welMail">E-Mail</label><input id="welMail" type="email"></div></div>
+   <div class="row"><button type="button" class="main" id="welGo">Testmail schicken</button></div>
+   <p class="hint" id="welOut"></p>
+  </details>
+
   <h2 class="sec">Alle Codes</h2>
   <div class="two"><div><input id="q" type="text" placeholder="Suchen nach Code, Name, E-Mail oder Notiz" aria-label="Suchen"></div>
    <div><select id="kind" aria-label="Art"><option value="">Alle Codes</option><option value="t">Nur Testcodes</option><option value="v">Nur Vollversionen</option></select></div></div>
@@ -108,6 +117,9 @@
     if (b.dataset.a === 'revoke' && !confirm(`Code ${b.dataset.c} sperren?`)) return;
     try { await api('/v1/admin/' + b.dataset.a, { code: b.dataset.c }); await load(); } catch (x) { $('mErr').textContent = x.message; } });
   $('q').addEventListener('input', render); $('kind').addEventListener('change', render);
+  $('welGo').addEventListener('click', async () => { $('welOut').textContent = 'Schicke …';
+    try { const j = await api('/v1/admin/welcome', { email: $('welMail').value, name: $('welName').value }); $('welOut').textContent = j.ok ? 'Verschickt.' : 'Resend hat den Versand abgelehnt.'; }
+    catch (e) { $('welOut').textContent = e.message; } });
   $('impGo').addEventListener('click', async () => {
     const codes = [...new Set(($('impList').value.toUpperCase().match(/(?<![A-Z0-9-])[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}(?![A-Z0-9-])/g) || []))];
     if (!codes.length) { $('impOut').textContent = 'Keine Codes gefunden.'; return; }
