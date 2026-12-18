@@ -224,10 +224,10 @@ test('Willkommens-Mail: einmal pro Adresse nach der ersten Freischaltung, mit An
     await a.activate(e, c1, Date.now(), 'ben@example.org', 'Ben'); // erneut (z. B. Umstieg): keine zweite Mail
     const b = await device(); await b.activate(e, c2, Date.now(), 'ben@example.org', 'Ben'); // anderer Code, gleiche Adresse
     assert.equal(m.sent.length, 1);
-    // Testphase ohne Bindung, Vor- und Nachname: formeller
+    // Testphase ohne Bindung; auch mit Vor- und Nachname derselbe lockere Text
     const [c3] = (await call(e, '/v1/admin/codes', { n: 1 }, adm)).j.codes;
     await call(e, '/v1/license/mail', { code: c3, email: 'anna@example.org', name: 'Anna Berg' });
-    assert.equal(m.sent.length, 2); assert.match(m.sent[1].text, /^Hallo Anna Berg,\n/); assert.match(m.sent[1].subject, /deine Anleitung/);
+    assert.equal(m.sent.length, 2); assert.match(m.sent[1].text, /^Hi Anna Berg,\n/); assert.match(m.sent[1].subject, /^Willkommen bei Tonttu Cycling, Anna Berg!/);
     // abgeschaltet
     const [c4] = (await call(e, '/v1/admin/codes', { n: 1 }, adm)).j.codes;
     await call({ ...e, WELCOME: 'off' }, '/v1/license/mail', { code: c4, email: 'cora@example.org', name: 'Cora' });
@@ -246,11 +246,10 @@ test('Willkommens-Mail: Versandfehler stört die Freischaltung nicht, nächster 
   } finally { globalThis.fetch = orig; }
 });
 
-test('Anrede der Willkommens-Mail: Vorname locker, Vor- und Nachname formeller', async () => {
-  const { welcomeText, formalName } = await import('./worker.js');
-  assert.equal(formalName('Ben'), false); assert.equal(formalName('Anna Berg'), true); assert.equal(formalName(' Ben  '), false);
-  assert.match(welcomeText('', 'https://x/a.pdf').text, /^Hi,\n/);
-  assert.match(welcomeText('Anna Berg', 'https://x/a.pdf').text, /\nHello Anna Berg,\n/);
+test('Anrede der Willkommens-Mail: immer locker', async () => {
+  const { welcomeText } = await import('./worker.js');
+  assert.match(welcomeText('', 'https://x/a.pdf').text, /^Hi,\n/); assert.equal(welcomeText('', 'x').subject, 'Willkommen bei Tonttu Cycling! 🚴 / Welcome!');
+  assert.match(welcomeText('Anna Berg', 'https://x/a.pdf').text, /\n---\n\nHi Anna Berg,\n\ngreat to have/);
 });
 
 test('Willkommens-Mail als Test über die Verwaltung, markiert die Adresse nicht', async () => {

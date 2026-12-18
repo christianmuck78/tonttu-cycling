@@ -181,8 +181,7 @@ Später kann der Stripe-Kauf die Codes automatisch erzeugen und per E-Mail schic
 
 Nach der ersten Freischaltung (oder wenn die App in der Testphase E-Mail und Name meldet) schickt der Worker einmal pro
 E-Mail-Adresse eine Willkommens-Mail auf Deutsch und Englisch, mit der Anleitung `anleitung/Tonttu-Cycling-Anleitung-DE-EN.pdf`
-als Anhang und als Link. Die Anrede richtet sich nach dem Namen aus „Wie darf ich dich nennen?“: nur ein Wort (Vorname) gibt
-„Hi Ben“, Vor- und Nachname gibt den etwas formelleren Text mit „Hallo Anna Berg“. Ein zweiter Code, ein Gerätewechsel oder
+als Anhang und als Link. Es ist immer derselbe lockere Text, angesprochen mit dem Namen aus „Wie darf ich dich nennen?“ („Hi Ben“). Ein zweiter Code, ein Gerätewechsel oder
 eine erneute Freischaltung mit derselben Adresse schicken keine zweite Mail.
 
 - Braucht dieselben Secrets wie die Code-Mails: `RESEND_KEY` und `MAIL_FROM` (Absender auf einer bei Resend bestätigten Domain).

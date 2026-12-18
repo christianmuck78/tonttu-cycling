@@ -609,13 +609,12 @@ const replyTo = env => mailOk(env.REPLY_TO) ? { reply_to: String(env.REPLY_TO).t
 // ---------- Willkommens-Mail mit Anleitung ----------
 // Geht einmal pro E-Mail-Adresse raus, sobald ein Code zum ersten Mal mit dieser Adresse freigeschaltet
 // (oder in der Testphase gemeldet) wird. Die Anleitung hängt als PDF an; Resend holt sie selbst von GUIDE_URL.
-// Anrede: nur ein Wort (meist der Vorname) -> locker, Vor- und Nachname -> etwas formeller, beides mit „du“.
+// Immer derselbe lockere Text, mit dem Namen aus „Wie darf ich dich nennen?“ in der Anrede („Hi Ben,“).
 const GUIDE_FILE = 'Tonttu-Cycling-Anleitung-DE-EN.pdf';
 const guideUrl = env => env.GUIDE_URL || (env.APP_URL || 'https://christianmuck78.github.io/tonttu-cycling/').replace(/\/?$/, '/') + 'anleitung/' + GUIDE_FILE;
-export const formalName = name => cleanName(name).split(' ').filter(w => /\p{L}/u.test(w)).length > 1;
 export function welcomeText(name, guide) {
   const n = cleanName(name), sp = n ? ' ' + n : '';
-  if (!formalName(n)) return { subject: `Willkommen bei Tonttu Cycling${n ? ', ' + n : ''}! 🚴 / Welcome!`, text: `Hi${sp},
+  return { subject: `Willkommen bei Tonttu Cycling${n ? ', ' + n : ''}! 🚴 / Welcome!`, text: `Hi${sp},
 
 schön, dass du dabei bist! Im Anhang findest du unsere Anleitung als PDF. Darin steht, wie du Tonttu einrichtest, was du in den Einstellungen alles anpassen kannst und wie dir Overview, Burn it! und Refill im Rennen helfen. Deutsch zuerst, Englisch ab Seite 13.
 
@@ -639,29 +638,6 @@ Our tip: rehearse your next race once in test mode (⚙ › Testmodus), then tap
 Questions or ideas? Just reply to this email.
 
 Strong legs and have fun!
-Your Tonttu Cycling team
-
-The guide is also available here: ${guide}` };
-  return { subject: 'Willkommen bei Tonttu Cycling: deine Anleitung / Welcome: your guide', text: `Hallo${sp},
-
-vielen Dank, dass du Tonttu Cycling nutzt. Im Anhang findest du unsere Anleitung als PDF. Sie beschreibt die Einrichtung, alle Einstellungsmöglichkeiten und die wichtigsten Funktionen auf den Seiten Overview, Burn it! und Refill. Die deutsche Fassung beginnt auf Seite 1, die englische auf Seite 13.
-
-Bei Fragen antworte einfach auf diese E-Mail, wir helfen dir gerne weiter.
-
-Viele Grüße und eine gute Fahrt
-Dein Tonttu-Cycling-Team
-
-Die Anleitung gibt es auch hier: ${guide}
-
----
-
-Hello${sp},
-
-thank you for using Tonttu Cycling. Attached is our guide as a PDF. It covers setup, all settings and the key features on the Overview, Burn it! and Refill screens. The English version starts on page 13.
-
-If you have any questions, simply reply to this email and we will be happy to help.
-
-Best regards and a good ride
 Your Tonttu Cycling team
 
 The guide is also available here: ${guide}` };
