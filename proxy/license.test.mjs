@@ -20,7 +20,7 @@ async function device() {
   const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
   const { kty, crv, x, y } = await crypto.subtle.exportKey('jwk', k.publicKey);
   const sign = async t => b64u(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, k.privateKey, new TextEncoder().encode(t)));
-  return { pub: { kty, crv, x, y }, _key: async () => k.privateKey, async activate(e, code, ts = Date.now()) { return call(e, '/v1/license/activate', { code, pub: this.pub, ts, sig: await sign(signText('activate', code, ts)) }); },
+  return { pub: { kty, crv, x, y }, _key: async () => k.privateKey, async activate(e, code, ts = Date.now(), email = 'Max@Example.org') { return call(e, '/v1/license/activate', { code, email, pub: this.pub, ts, sig: await sign(signText('activate', code, ts)) }); },
     async check(e, code, ts = Date.now()) { return call(e, '/v1/license/check', { code, ts, sig: await sign(signText('check', code, ts)) }); } };
 }
 
@@ -54,7 +54,7 @@ test('Code wird an das erste Gerät gebunden, zweites Gerät abgewiesen', async 
   assert.deepEqual((await b.activate(e, code)).j, { ok: false, reason: 'other-device' });
   assert.equal((await a.check(e, code)).j.ok, true);
   assert.deepEqual((await b.check(e, code)).j, { ok: false, reason: 'other-device' });
-  const l = await call(e, '/v1/admin/codes', undefined, adm); assert.equal(l.j.codes[0].s, 'bound');
+  const l = await call(e, '/v1/admin/codes', undefined, adm); assert.equal(l.j.codes[0].s, 'bound'); assert.equal(l.j.codes[0].email, 'max@example.org');
 });
 
 test('Gerätewechsel: freigeben, dann neues Gerät; altes Gerät verliert die Freischaltung', async () => {

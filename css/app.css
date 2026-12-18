@@ -202,3 +202,6 @@ nav.tabs button.gear{flex:0 0 48px;font-size:20px}
 .licDone{font-weight:600;color:var(--ok)}
 #licCode{margin-top:8px;border-top:1px solid var(--line);padding-top:4px}
 #licInst[hidden]+#licCode{border-top:0;margin-top:0}
+input[type=email]{min-height:48px;border:2px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);font-size:16px;width:100%}
+input[type=email]:focus{border-color:var(--red);outline:0}
+#licInst[hidden]+#licCode h3{display:none}

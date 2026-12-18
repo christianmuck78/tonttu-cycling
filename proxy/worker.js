@@ -399,13 +399,13 @@ async function hours(url, env) {
 //   APP_URL                Adresse der App für den Link in der E-Mail (optional)
 //
 // Wege:
-//   POST /v1/license/activate { code, pub, ts, sig } -> { ok, code, dev } | { ok:false, reason }
+//   POST /v1/license/activate { code, email, pub, ts, sig } -> { ok, code, dev } | { ok:false, reason } (E-Mail landet beim Code)
 //   POST /v1/license/check    { code, ts, sig }      -> { ok } | { ok:false, reason }
 //   POST /v1/license/claim    { pub, ts, sig }       -> { ok, code } wenn für dieses Gerät bezahlt wurde (Stripe client_reference_id)
 //   POST /v1/license/resend   { email }              -> { ok } schickt die Codes zu dieser Adresse nochmal (höchstens alle 10 Minuten)
 //   POST /v1/stripe/webhook                          -> Stripe-Ereignisse: Zahlung -> Code + E-Mail, Erstattung/Rückbuchung -> Code sperren
 //   Verwaltung, mit Kopfzeile Authorization: Bearer <ADMIN_TOKEN>:
-//   GET  /v1/admin/codes                    -> { codes: [{ code, s, note, made, bound, moves }] }
+//   GET  /v1/admin/codes                    -> { codes: [{ code, s, note, email, made, bound, moves }] }
 //   POST /v1/admin/codes { n, note, email } -> { codes: ["ABCD-EFGH-JKLM", …], mailed } (mit email: Codes gehen per E-Mail raus)
 //   POST /v1/admin/release { code }         -> Code wieder frei für ein neues Gerät (Gerätewechsel)
 //   POST /v1/admin/revoke { code }          -> Code gesperrt (z. B. nach Erstattung)
@@ -461,6 +461,7 @@ async function activate(b, env) {
   const dev = await devId(pub);
   if (rec.s === 'bound') return rec.dev === dev ? { ok: true, code: fmtCode(code), dev } : { ok: false, reason: 'other-device' };
   Object.assign(rec, { s: 'bound', dev, pub, bound: Date.now() });
+  if (mailOk(b.email) && !rec.email) { rec.email = normMail(b.email); await addMail(env, rec.email, rec.code); }
   await store(env, rec);
   return { ok: true, code: fmtCode(code), dev };
 }
@@ -526,10 +527,11 @@ async function mkCode(env, extra) {
   let code; do code = newCode(); while (await load(env, code));
   const rec = { code, s: 'new', made: Date.now(), moves: 0, ...extra };
   await store(env, rec);
-  if (rec.email) { const k = 'e:' + rec.email, l = JSON.parse((await env.LICENSES.get(k)) || '[]'); l.push(code); await env.LICENSES.put(k, JSON.stringify(l.slice(-20))); }
+  if (rec.email) await addMail(env, rec.email, code);
   if (rec.devWant) await env.LICENSES.put('d:' + rec.devWant, code, { expirationTtl: 30 * 86400 });
   return rec;
 }
+async function addMail(env, email, code) { const k = 'e:' + email, l = JSON.parse((await env.LICENSES.get(k)) || '[]'); if (!l.includes(code)) { l.push(code); await env.LICENSES.put(k, JSON.stringify(l.slice(-20))); } }
 async function sendCodes(env, to, codes) {
   if (!env.RESEND_KEY || !env.MAIL_FROM || !codes.length) return false;
   const one = codes.length === 1, app = env.APP_URL || 'https://christianmuck78.github.io/tonttu-cycling/';
