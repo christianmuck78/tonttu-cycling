@@ -130,7 +130,7 @@ const stripeReq = (e, ev, secret = WH, t = Math.floor(Date.now() / 1000)) => {
   return worker.fetch(new Request('https://proxy.test/v1/stripe/webhook', { method: 'POST', headers: { 'Stripe-Signature': `t=${t},v1=${sig}`, 'Content-Type': 'application/json' }, body }), e, {}).then(async r => ({ status: r.status, j: await r.json() }));
 };
 function mailMock() { const orig = globalThis.fetch, sent = []; globalThis.fetch = async (u, i) => { if (String(u).startsWith('https://api.resend.com/')) { sent.push(JSON.parse(i.body)); return new Response('{}', { status: 200 }); } return orig(u, i); }; return { sent, done: () => { globalThis.fetch = orig; } }; }
-const envS = () => ({ ...env(), STRIPE_WEBHOOK_SECRET: WH, RESEND_KEY: 're_x', MAIL_FROM: 'Tonttu <codes@example.org>' });
+const envS = () => ({ ...env(), STRIPE_WEBHOOK_SECRET: WH, RESEND_KEY: 're_x', MAIL_FROM: 'Tonttu <codes@example.org>', NOTIFY_TO: '' });
 
 test('Stripe: falsche Signatur wird abgewiesen', async () => {
   const e = envS();
@@ -208,4 +208,75 @@ test('Name: beim Freischalten, nachgetragen, in der Testphase und als Anrede in 
   assert.equal((await rec('YHPE-TAWU-5GLM')).name, 'Ben');
   assert.match(codesText(['ABCD-EFGH-JKLM'], 'Ben', 'https://x'), /^Hallo Ben,\n/);
   assert.match(codesText(['ABCD-EFGH-JKLM'], '', 'https://x'), /^Hallo,\n/);
+});
+
+test('Willkommens-Mail: einmal pro Adresse nach der ersten Freischaltung, mit Anleitung als Anhang', async () => {
+  const m = mailMock();
+  try {
+    const e = { ...envS(), APP_URL: 'https://app.example/tonttu', REPLY_TO: 'hilfe@example.org' }, [c1, c2] = (await call(e, '/v1/admin/codes', { n: 2 }, adm)).j.codes;
+    const a = await device();
+    assert.equal((await a.activate(e, c1, Date.now(), 'Ben@Example.org', 'Ben')).j.ok, true);
+    assert.equal(m.sent.length, 1);
+    const w = m.sent[0];
+    assert.deepEqual(w.to, ['ben@example.org']); assert.equal(w.reply_to, 'hilfe@example.org');
+    assert.match(w.subject, /^Willkommen bei Tonttu Cycling, Ben!/); assert.match(w.text, /^Hi Ben,\n/);
+    assert.deepEqual(w.attachments, [{ filename: 'Tonttu-Cycling-Anleitung-DE-EN.pdf', path: 'https://app.example/tonttu/anleitung/Tonttu-Cycling-Anleitung-DE-EN.pdf' }]);
+    await a.activate(e, c1, Date.now(), 'ben@example.org', 'Ben'); // erneut (z. B. Umstieg): keine zweite Mail
+    const b = await device(); await b.activate(e, c2, Date.now(), 'ben@example.org', 'Ben'); // anderer Code, gleiche Adresse
+    assert.equal(m.sent.length, 1);
+    // Testphase ohne Bindung; auch mit Vor- und Nachname derselbe lockere Text
+    const [c3] = (await call(e, '/v1/admin/codes', { n: 1 }, adm)).j.codes;
+    await call(e, '/v1/license/mail', { code: c3, email: 'anna@example.org', name: 'Anna Berg' });
+    assert.equal(m.sent.length, 2); assert.match(m.sent[1].text, /^Hi Anna Berg,\n/); assert.match(m.sent[1].subject, /^Willkommen bei Tonttu Cycling, Anna Berg!/);
+    // abgeschaltet
+    const [c4] = (await call(e, '/v1/admin/codes', { n: 1 }, adm)).j.codes;
+    await call({ ...e, WELCOME: 'off' }, '/v1/license/mail', { code: c4, email: 'cora@example.org', name: 'Cora' });
+    assert.equal(m.sent.length, 2);
+  } finally { m.done(); }
+});
+
+test('Willkommens-Mail: Versandfehler stört die Freischaltung nicht, nächster Versuch klappt', async () => {
+  const orig = globalThis.fetch; let fail = true, n = 0;
+  globalThis.fetch = async u => { if (String(u).startsWith('https://api.resend.com/')) { n++; return new Response('{}', { status: fail ? 500 : 200 }); } return orig(u); };
+  try {
+    const e = envS(), [c] = (await call(e, '/v1/admin/codes', { n: 1 }, adm)).j.codes, a = await device();
+    assert.equal((await a.activate(e, c, Date.now(), 'dora@example.org', 'Dora')).j.ok, true);
+    fail = false; await a.activate(e, c, Date.now(), 'dora@example.org', 'Dora'); await a.activate(e, c, Date.now(), 'dora@example.org', 'Dora');
+    assert.equal(n, 2);
+  } finally { globalThis.fetch = orig; }
+});
+
+test('Anrede der Willkommens-Mail: immer locker', async () => {
+  const { welcomeText } = await import('./worker.js');
+  assert.match(welcomeText('', 'https://x/a.pdf').text, /^Hi,\n/); assert.equal(welcomeText('', 'x').subject, 'Willkommen bei Tonttu Cycling! 🚴 / Welcome!');
+  assert.match(welcomeText('Anna Berg', 'https://x/a.pdf').text, /\n---\n\nHi Anna Berg,\n\ngreat to have/);
+});
+
+test('Willkommens-Mail als Test über die Verwaltung, markiert die Adresse nicht', async () => {
+  const m = mailMock();
+  try {
+    const e = envS();
+    assert.equal((await call(e, '/v1/admin/welcome', { email: 'x@example.org', name: 'Christian' })).status, 401);
+    assert.equal((await call(e, '/v1/admin/welcome', { email: 'x@example.org', name: 'Christian' }, adm)).j.ok, true);
+    assert.match(m.sent[0].text, /^Hi Christian,\n/); assert.equal(await e.LICENSES.get('w:x@example.org'), null);
+  } finally { m.done(); }
+});
+
+test('Hinweis an den Betreiber: einmal pro Code bei der ersten Anmeldung', async () => {
+  const m = mailMock();
+  try {
+    const e = { ...envS(), NOTIFY_TO: 'chef@example.org', WELCOME: 'off' }, [c1, c2] = (await call(e, '/v1/admin/codes', { n: 2, note: 'Messe', days: 14 }, adm)).j.codes;
+    const a = await device();
+    await a.activate(e, c1, Date.now(), 'ben@example.org', 'Ben'); await a.activate(e, c1, Date.now(), 'ben@example.org', 'Ben');
+    assert.equal(m.sent.length, 1);
+    assert.deepEqual(m.sent[0].to, ['chef@example.org']); assert.equal(m.sent[0].reply_to, 'ben@example.org');
+    assert.equal(m.sent[0].subject, 'Neue Anmeldung: Ben');
+    assert.match(m.sent[0].text, new RegExp(`Code:   ${c1}`)); assert.match(m.sent[0].text, /Testcode, 14 Tage \(bis \d{4}-\d\d-\d\d\)/); assert.match(m.sent[0].text, /Notiz:  Messe/);
+    await call(e, '/v1/license/mail', { code: c2, email: 'anna@example.org', name: 'Anna' });
+    assert.equal(m.sent.length, 2); assert.equal(m.sent[1].subject, 'Neue Anmeldung: Anna');
+    const [c3] = (await call(e, '/v1/admin/codes', { n: 1 }, adm)).j.codes;
+    await (await device()).activate({ ...e, NOTIFY_TO: 'off' }, c3); assert.equal(m.sent.length, 2, 'NOTIFY_TO=off: kein Hinweis');
+    const e2 = { ...e }; delete e2.NOTIFY_TO; const [c4] = (await call(e2, '/v1/admin/codes', { n: 1 }, adm)).j.codes;
+    await (await device()).activate(e2, c4); assert.deepEqual(m.sent[2].to, ['christianmuck@gmail.com'], 'Standardadresse');
+  } finally { m.done(); }
 });

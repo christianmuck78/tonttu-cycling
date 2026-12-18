@@ -189,3 +189,25 @@ Optional in `js/config.js`: `const TONTTU_BUY_URL = 'https://buy.stripe.com/…'
 Gerätewechsel: In `admin.html` beim Code „Freigeben“ tippen, der Käufer gibt denselben Code auf dem neuen Gerät ein.
 Das alte Gerät fragt beim nächsten Abgleich wieder nach einem Code. Dasselbe gilt, wenn Safari die Daten der App gelöscht hat.
 Später kann der Stripe-Kauf die Codes automatisch erzeugen und per E-Mail schicken; dafür kommt ein Webhook dazu.
+
+### Willkommens-Mail mit Anleitung
+
+Nach der ersten Freischaltung (oder wenn die App in der Testphase E-Mail und Name meldet) schickt der Worker einmal pro
+E-Mail-Adresse eine Willkommens-Mail auf Deutsch und Englisch, mit der Anleitung `anleitung/Tonttu-Cycling-Anleitung-DE-EN.pdf`
+als Anhang und als Link. Es ist immer derselbe lockere Text, angesprochen mit dem Namen aus „Wie darf ich dich nennen?“ („Hi Ben“). Ein zweiter Code, ein Gerätewechsel oder
+eine erneute Freischaltung mit derselben Adresse schicken keine zweite Mail.
+
+- Braucht dieselben Secrets wie die Code-Mails: `RESEND_KEY` und `MAIL_FROM` (Absender auf einer bei Resend bestätigten Domain).
+- Optional: `REPLY_TO` = Adresse für Antworten (die Mail sagt „antworte einfach“), `GUIDE_URL` = andere Adresse für das PDF,
+  `WELCOME` = `off` schaltet die Mail ab.
+- Neue Fassung der Anleitung: PDF unter demselben Namen in `anleitung/` ersetzen. Resend holt die Datei beim Versand selbst ab.
+- Testmail: `curl -X POST <Worker-Adresse>/v1/admin/welcome -H "Authorization: Bearer <ADMIN_TOKEN>" -H "Content-Type: application/json" -d '{"email":"du@example.org","name":"Christian"}'`
+  (zählt nicht als „bekommen“, die echte Mail nach der Freischaltung kommt trotzdem).
+
+### Hinweis bei neuer Anmeldung
+
+Der Worker schickt bei jeder neuen Anmeldung
+mit einem Code eine kurze Mail: Name, E-Mail, Code, Art (Test oder Vollversion) und Notiz. Einmal pro Code; eine erneute
+Freischaltung auf demselben Gerät meldet nichts. „Antworten“ geht direkt an die angemeldete Person.
+Empfänger ist christianmuck@gmail.com (Standard im Code, weil die automatische Bereitstellung nur den Code hochlädt).
+Andere Adresse: Text-Variable `NOTIFY_TO` im Cloudflare-Dashboard setzen; `off` schaltet die Hinweise ab.
