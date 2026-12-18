@@ -120,6 +120,17 @@ Jede Kachel ist eine Anfrage an den Worker; der Gratis-Tarif hat 100.000 am Tag.
 
 ## Freischaltcodes (Einstiegsseite)
 
+### Testphase: feste Codeliste, ohne Server
+
+Solange `js/test-codes.js` Einträge hat, prüft die App Codes nur gegen diese Liste. Kein Cloudflare, kein Stripe, keine Bindung ans Gerät.
+Im Repo stehen nur Prüfsummen, die Codes selbst nicht (das Repo ist öffentlich).
+
+- Neue Codes: `node tools/codes/make-test-codes.mjs 10`. Das Skript gibt die Codes aus und trägt ihre Prüfsummen ein. Die Ausgabe aufheben.
+- Code sperren: seine Zeile in `js/test-codes.js` löschen. Die App fragt beim nächsten Start wieder nach einem Code.
+- Testphase beenden: die Liste leeren. Dann gilt der Weg über den Dienst-Server unten.
+
+### Verkauf: Codes über den Dienst-Server
+
 Wer Tonttu ohne Store verkauft, gibt jedem Käufer einen Freischaltcode. Beim ersten Start erzeugt die App im Browser einen
 eigenen Geräteschlüssel (ECDSA, der private Teil ist nicht auslesbar). Der Worker bindet den Code beim Freischalten an diesen
 Schlüssel; derselbe Code funktioniert danach auf keinem anderen Gerät. Alle drei Tage gleicht die App das ab, wenn sie Netz hat.

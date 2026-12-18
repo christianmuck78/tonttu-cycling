@@ -10,6 +10,9 @@
     return String(p || (typeof TONTTU_PROXY === 'string' ? TONTTU_PROXY : '')).trim().replace(/\/+$/, ''); };
   const BUY = typeof TONTTU_BUY_URL === 'string' ? TONTTU_BUY_URL : ''; // Kauf-Link (Stripe), optional in js/config.js
   const CONTACT = typeof TONTTU_CONTACT === 'string' ? TONTTU_CONTACT : ''; // E-Mail oder Link für Gerätewechsel, optional in js/config.js
+  // Testphase: Prüfsummen gültiger Codes aus js/test-codes.js. Ist die Liste nicht leer, prüft die App nur dagegen (ohne Server, ohne Gerätebindung).
+  const TEST = typeof TONTTU_TEST_CODES !== 'undefined' && Array.isArray(TONTTU_TEST_CODES) ? TONTTU_TEST_CODES : [];
+  const testHash = async c => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('tonttu-test:' + norm(c))))].map(x => x.toString(16).padStart(2, '0')).join('');
   const norm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const fmt = s => norm(s).replace(/(.{4})(?=.)/g, '$1-');
   const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -141,6 +144,10 @@
     if (code.length !== 12) return err('Der Code hat 12 Zeichen, zum Beispiel ABCD-EFGH-JKLM.');
     btn.disabled = true; btn.textContent = 'Prüfe …'; err('');
     try {
+      if (TEST.length) {
+        if (!TEST.includes(await testHash(code))) return err(WHY.unknown);
+        put({ code: fmt(code), test: true, at: Date.now() }); return hide();
+      }
       const { k, ts, sig } = await sign('activate', code);
       const j = await post('/v1/license/activate', { code, pub: k.pub, ts, sig });
       if (!j.ok) return err(WHY[j.reason] || 'Die Freischaltung hat nicht geklappt.');
@@ -160,6 +167,11 @@
 
   async function start() {
     const l = get();
+    if (TEST.length) { // Testphase: gültig, solange der Code in der Liste steht
+      if (l && l.test && TEST.includes(await testHash(l.code))) return;
+      if (l) put(null);
+      return show(l && l.test ? 'Dieser Testcode gilt nicht mehr.' : '');
+    }
     if (!l && localStorage.getItem(REQ) === '1') show();
     if (!proxy() || !navigator.onLine) return;
     let on;
