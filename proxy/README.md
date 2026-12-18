@@ -138,7 +138,10 @@ Jede Kachel ist eine Anfrage an den Worker; der Gratis-Tarif hat 100.000 am Tag.
 Solange `js/test-codes.js` Einträge hat, prüft die App Codes nur gegen diese Liste. Kein Cloudflare, kein Stripe, keine Bindung ans Gerät.
 Im Repo stehen nur Prüfsummen, die Codes selbst nicht (das Repo ist öffentlich).
 
-- Neue Codes: `node tools/codes/make-test-codes.mjs 10`. Das Skript gibt die Codes aus und trägt ihre Prüfsummen ein. Die Ausgabe aufheben.
+- Neue Codes: `node tools/codes/make-test-codes.mjs 10` (Testcodes, 14 Tage) oder `… 10 --voll` (Vollversion) oder `… 10 --tage 30`.
+  Das Skript gibt die Codes aus und trägt ihre Prüfsummen ein. Die Ausgabe aufheben.
+- Testcodes laufen 14 Tage ab der Eingabe auf dem Gerät. Danach zeigt die App „Testzeitraum abgelaufen“; derselbe Code noch einmal
+  eingegeben gibt weitere 14 Tage. Ohne Server ist das nicht ans Gerät gebunden, eine Neuinstallation setzt es zurück.
 - Code sperren: seine Zeile in `js/test-codes.js` löschen. Die App fragt beim nächsten Start wieder nach einem Code.
 - Testphase beenden: die Liste leeren. Dann gilt der Weg über den Dienst-Server unten.
 
@@ -153,6 +156,9 @@ Die Einstiegsseite zeigt zuerst die Installationsanleitung (iPhone oder Android)
 der installierten App freischalten: Safari und das Symbol auf dem Home-Bildschirm haben getrennte Speicher.
 
 Kosten: Cloudflare KV ist im Gratis-Tarif bis 100.000 Lese- und 1.000 Schreibzugriffe am Tag frei. Jede Freischaltung ist ein Schreibzugriff.
+
+Testcodes über den Server: In `admin.html` beim Erzeugen oder Übernehmen „Testcode, 14 Tage“ wählen. Die Laufzeit beginnt mit
+der ersten Freischaltung; danach gilt der Code nicht mehr (auch nicht nach „Freigeben“), ein neuer Code ist nötig.
 
 1. **KV-Namespace:** Cloudflare-Dashboard › Storage & Databases › KV › Namespace erstellen, Name `tonttu-licenses`.
 2. **Worker:** Einstellungen › Bindungen › Bindung hinzufügen › KV-Namespace, Variablenname `LICENSES`, Namespace `tonttu-licenses`.
