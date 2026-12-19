@@ -135,7 +135,7 @@ const notStarted = () => R && R.timed && now() < ROUTE.start - H && !SET.test.on
 function render() {
   if (!ROUTE) return;
   const n = now(), rc = race();
-  $('title').textContent = `${ROUTE.name} · Tonttu`;
+  $('title').textContent = ROUTE.name;
   document.title = `${ROUTE.name} · Tonttu Cycling`;
   $('clock').textContent = C.fmtT(n) + (SET.test.on ? ' (Test)' : '');
   $('kmBig').textContent = rc.km == null ? `${C.DU()} –` : `${C.DU()} ${C.kmi(rc.km)}`;
