@@ -250,7 +250,9 @@ input[type=email]:focus{border-color:var(--red);outline:0}
 
 /* Look der Website (web/index.html): Nachtblau, Fotos als Hintergrund, Buttons angehoben */
 header{background:linear-gradient(180deg,rgba(6,13,31,.62) 0%,rgba(6,13,31,.8) 45%,rgba(6,13,31,.94) 100%),url(../img/abend.jpg) center 62%/cover #060d1f}
-#prof{filter:drop-shadow(0 2px 6px rgba(0,0,0,.35))}
+/* Höhenprofil auf leicht verschwommenem Foto (Milchglas wie der Kopf der Website) */
+.profbox{margin-top:8px;padding:6px 10px 4px;border-radius:16px;background:rgba(6,13,31,.28);border:1px solid rgba(255,255,255,.14);-webkit-backdrop-filter:blur(10px) saturate(1.1);backdrop-filter:blur(10px) saturate(1.1);box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.profbox #prof{margin-top:0;filter:drop-shadow(0 2px 6px rgba(0,0,0,.35))}
 /* angehobene Buttons und Karten */
 .row button,#grid button,#packGrid button,.chips button,.maprow button,#mic,#send,.licBuy,.kmrow button,.cards li button,.stop .sh button,#packEdit .pe button,.wizhead button{box-shadow:inset 0 0 0 1px var(--edge),0 1px 2px var(--sh),0 6px 16px var(--sh);transition:transform .12s,box-shadow .12s}
 .row button:active,#grid button:active,#packGrid button:active,.chips button:active,.maprow button:active,#mic:active,#send:active,.kmrow button:active{transform:translateY(1px);box-shadow:inset 0 0 0 1px var(--edge),0 1px 3px var(--sh)}
