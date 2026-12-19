@@ -107,7 +107,8 @@ test('Testcode: 14 Tage ab der ersten Freischaltung, danach abgelaufen; Freigebe
     assert.deepEqual((await a.activate(e, code)).j, { ok: false, reason: 'expired' });
     await call(e, '/v1/admin/release', { code }, adm);
     const b = await device(); assert.deepEqual((await b.activate(e, code)).j, { ok: false, reason: 'expired' });
-    assert.equal((await a.activate(e, 'D9VX-R9NM-7AWW')).j.ok, true, 'neuer Testcode auf demselben Gerät');
+    assert.deepEqual((await a.activate(e, 'D9VX-R9NM-7AWW')).j, { ok: false, reason: 'trial-used' }, 'kein zweiter Testcode auf demselben Gerät');
+    assert.equal((await (await device()).activate(e, 'D9VX-R9NM-7AWW')).j.ok, true, 'auf einem anderen Gerät schon');
     assert.equal((await a.check(e, full)).j.ok, true);
     l = (await call(e, '/v1/admin/codes', undefined, adm)).j.codes; assert.ok(l.find(c => c.code === code).exp > 0);
     assert.equal((await call(e, '/v1/admin/codes', { n: 1, days: 9999 }, adm)).status, 200);
@@ -333,4 +334,15 @@ test('Testcode von der Landingpage: einer je Adresse, gleicher Code nochmal, Tag
     assert.deepEqual(await site({ first: 'Drei', last: 'D', email: 'drei@example.org' }), { ok: false, reason: 'limit' });
     const d = await device(); assert.equal((await d.activate(e, code.code)).j.ok, true, 'Code lässt sich freischalten');
   } finally { m.done(); }
+});
+
+test('Ein Testcode je Gerät, Vollversion geht immer', async () => {
+  const e = env(), d = await device(), d2 = await device();
+  const mk = async days => (await call(e, '/v1/admin/codes', { n: 1, ...(days ? { days } : {}) }, adm)).j.codes[0];
+  const t1 = await mk(14), t2 = await mk(14), full = await mk(0);
+  assert.equal((await d.activate(e, t1)).j.ok, true);
+  assert.equal((await d.activate(e, t1)).j.ok, true, 'gleicher Code nochmal geht');
+  assert.deepEqual((await d.activate(e, t2)).j, { ok: false, reason: 'trial-used' });
+  assert.equal((await d2.activate(e, t2)).j.ok, true, 'anderes Gerät darf testen');
+  assert.equal((await d.activate(e, full)).j.ok, true, 'Vollversion geht auf dem Testgerät');
 });
