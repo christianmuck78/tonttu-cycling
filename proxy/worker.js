@@ -827,8 +827,9 @@ async function moveStart(b, env, req) {
     if (!(await verify(rec.pub, signText('move', code, b.ts), b.sig))) return { ok: false, reason: 'other-device' };
     lic = code;
   }
-  let move;
-  do { move = newCode().slice(0, 9); } while (await env.LICENSES.get(moveKey(move)));
+  // Kein Vorab-Lesen, ob es den Code schon gibt: KV merkt sich „nicht da“ bis zu einer Minute am Standort,
+  // dann fände das Einlösen kurz danach den Code nicht. Bei 32^8 Möglichkeiten und 7 Tagen Laufzeit ist eine Dopplung ausgeschlossen.
+  const move = newCode().slice(0, 9);
   await env.LICENSES.put(moveKey(move), JSON.stringify({ data: b.data, lic, at: Date.now() }), { expirationTtl: MOVE_TTL });
   return { ok: true, move };
 }
