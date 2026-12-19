@@ -317,7 +317,7 @@ test('Testcode von der Landingpage: einer je Adresse, gleicher Code nochmal, Tag
   const site = (b) => worker.fetch(new Request('https://proxy.test/v1/license/trial', { method: 'POST', headers: { Origin: 'https://tonttu.cc', 'Content-Type': 'application/json' }, body: JSON.stringify(b) }), e, {}).then(r => r.json());
   try {
     assert.deepEqual(await site({ first: 'Malte', last: 'Muster', email: 'Malte@Example.org' }), { ok: true });
-    assert.equal(m.sent.length, 1); assert.equal(m.sent[0].to[0], 'malte@example.org'); assert.match(m.sent[0].text, /Hallo Malte/);
+    assert.equal(m.sent.length, 1); assert.equal(m.sent[0].to[0], 'malte@example.org'); assert.match(m.sent[0].text, /Hallo Malte/); assert.match(m.sent[0].subject, /Testcode/); assert.match(m.sent[0].text, /Probe fahren/);
     const code = (await call(e, '/v1/admin/codes', undefined, adm)).j.codes[0];
     assert.equal(code.days, 14); assert.equal(code.src, 'web'); assert.equal(code.name, 'Malte Muster');
     assert.deepEqual(await site({ first: 'Malte', last: 'Muster', email: 'malte@example.org' }), { ok: true });

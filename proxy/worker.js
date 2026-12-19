@@ -604,14 +604,35 @@ Ein Code gilt für ein Gerät. Bekommst du ein neues Handy, antworte einfach auf
 Gute Fahrt!
 Tonttu Cycling`;
 }
-async function sendCodes(env, to, codes, name) {
+// Testcode von der Landingpage
+export function trialText(code, name, app) {
+  const n = cleanName(name);
+  return `Hallo${n ? ' ' + n : ''},
+
+wir freuen uns, dass du mit Tonttu Probe fahren willst! Dein Testcode:
+
+    ${code}
+
+Er gilt 14 Tage ab der Freischaltung, mit allen Funktionen.
+
+So geht es los:
+1. Öffne ${app} auf deinem Handy und installiere Tonttu
+   (iPhone: Safari › Teilen › Zum Home-Bildschirm, Android: Chrome › ⋮ › App installieren).
+2. Öffne Tonttu über das neue Symbol und gib den Code ein.
+
+Wir wünschen dir viel Spaß beim Ausprobieren und hoffen, dass Tonttu dich überzeugt.
+
+Gute Fahrt!
+Tonttu Cycling`;
+}
+async function sendCodes(env, to, codes, name, isTrial) {
   if (!env.RESEND_KEY || !codes.length) return false;
   const one = codes.length === 1, app = env.APP_URL || 'https://christianmuck78.github.io/tonttu-cycling/';
-  const text = codesText(codes, name, app);
+  const text = isTrial ? trialText(codes[0], name, app) : codesText(codes, name, app);
   const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const html = `<div style="font:16px/1.5 system-ui,sans-serif;max-width:520px">${esc(text).replace(/^ {4}(.+)$/gm, '<div style="font:700 22px ui-monospace,Menlo,monospace;letter-spacing:.06em;margin:6px 0">$1</div>').replace(/\n/g, '<br>')}</div>`;
   const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: mailFrom(env), to: [to], ...replyTo(env), subject: one ? 'Dein Freischaltcode für Tonttu Cycling' : 'Deine Freischaltcodes für Tonttu Cycling', text, html }) });
+    body: JSON.stringify({ from: mailFrom(env), to: [to], ...replyTo(env), subject: isTrial ? 'Dein Testcode für Tonttu Cycling' : one ? 'Dein Freischaltcode für Tonttu Cycling' : 'Deine Freischaltcodes für Tonttu Cycling', text, html }) });
   return r.ok;
 }
 // Standardwerte hier im Code, weil die automatische Bereitstellung nur den Code hochlädt; im Dashboard überschreibbar
@@ -728,7 +749,7 @@ async function trial(b, env) {
   const had = await env.LICENSES.get(tk), old = had ? await load(env, had) : null;
   if (old && old.s !== 'off' && !expired(old)) {
     await env.LICENSES.put(lock, '1', { expirationTtl: 600 });
-    return (await sendCodes(env, email, [fmtCode(old.code)], first)) ? { ok: true } : { ok: false, reason: 'mail' };
+    return (await sendCodes(env, email, [fmtCode(old.code)], first, true)) ? { ok: true } : { ok: false, reason: 'mail' };
   }
   if (old) return { ok: false, reason: 'used' }; // Testzeit schon genutzt
   const day = 'q:' + new Date().toISOString().slice(0, 10), n = parseInt(await env.LICENSES.get(day), 10) || 0;
@@ -737,7 +758,7 @@ async function trial(b, env) {
   const rec = await mkCode(env, { email, name, days: 14, src: 'web', note: 'Testcode Website', ...(cleanLang(b.lang) ? { lang: cleanLang(b.lang) } : {}) });
   await env.LICENSES.put(tk, rec.code);
   await env.LICENSES.put(lock, '1', { expirationTtl: 600 });
-  const sent = await sendCodes(env, email, [rec.code], first);
+  const sent = await sendCodes(env, email, [rec.code], first, true);
   return sent ? { ok: true } : { ok: false, reason: 'mail' };
 }
 
