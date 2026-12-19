@@ -29,7 +29,7 @@ Im Repo stehen keine Schlüssel. Sie liegen nur als Secrets im Worker.
    Danach „Code bearbeiten“, den Inhalt von `worker.js` einfügen, bereitstellen.
 3. Im Worker unter Einstellungen › Variablen und Geheimnisse:
    - Geheimnis `GEOAPIFY_KEY` = Schlüssel aus Schritt 1
-   - Text `ALLOWED_ORIGINS` = `https://christianmuck78.github.io,capacitor://localhost,https://localhost`
+   - Text `ALLOWED_ORIGINS` = `https://app.tonttu.cc,https://christianmuck78.github.io,capacitor://localhost,https://localhost`
 4. Die Adresse des Workers (`https://tonttu-proxy.<name>.workers.dev`) in der App unter
    ⚙ › Dienste eintragen und „Übernehmen und prüfen“ tippen. Für alle Nutzer fest einstellen: in `js/config.js`.
 
@@ -67,7 +67,7 @@ danach Nachfrage mit If-Modified-Since. Fahrer in derselben Gegend teilen sich s
    auch wenn alles im Gratis-Kontingent bleibt.
 2. Unter „APIs und Dienste › Bibliothek“ zwei APIs aktivieren: **Maps JavaScript API** und **Places API (New)**.
 3. Unter „APIs und Dienste › Anmeldedaten“ zwei API-Schlüssel anlegen:
-   - **Karten-Schlüssel:** Anwendungsbeschränkung „Websites“ mit `https://christianmuck78.github.io/*`,
+   - **Karten-Schlüssel:** Anwendungsbeschränkung „Websites“ mit `https://app.tonttu.cc/*` und (für die Umzugszeit) `https://christianmuck78.github.io/*`,
      API-Beschränkung nur „Maps JavaScript API“. Im Worker als Geheimnis `GOOGLE_MAPS_BROWSER_KEY`.
      Dieser Schlüssel landet zwangsläufig im Browser; die Beschränkung auf die Adresse schützt ihn.
    - **Orte-Schlüssel:** keine Anwendungsbeschränkung, API-Beschränkung nur „Places API (New)“.
@@ -178,7 +178,7 @@ der ersten Freischaltung; danach gilt der Code nicht mehr (auch nicht nach „Fr
    (Mit Kommandozeile: die drei Zeilen am Ende von `wrangler.toml` einkommentieren und die ID eintragen.)
 3. **Admin-Schlüssel:** Geheimnis `ADMIN_TOKEN` = ein langes zufälliges Passwort (z. B. aus dem Passwort-Manager). Nur du kennst es.
 4. Den neuen `worker.js` einfügen und bereitstellen. Bis hierhin ändert sich für Nutzer nichts.
-5. **Codes anlegen:** `https://christianmuck78.github.io/tonttu-cycling/admin.html` öffnen, Worker-Adresse und Admin-Schlüssel eingeben.
+5. **Codes anlegen:** `https://app.tonttu.cc/admin.html` öffnen, Worker-Adresse und Admin-Schlüssel eingeben.
    Dort Codes erzeugen, ansehen, für einen Gerätewechsel freigeben oder sperren.
 6. **Einschalten:** Text-Variable `LICENSE_REQUIRED` = `1`. Ab dann zeigt die App allen ohne Freischaltung die Einstiegsseite.
    Zum Ausschalten die Variable löschen oder auf `0` setzen.

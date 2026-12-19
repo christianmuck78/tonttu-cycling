@@ -6,7 +6,7 @@ import worker, { newCode, normCode, signText, devId, codesText } from './worker.
 const ORIGIN = 'https://christianmuck78.github.io';
 function kv() {
   const m = new Map();
-  return { m, async get(k) { return m.has(k) ? m.get(k).v : null; }, async put(k, v, o = {}) { m.set(k, { v, meta: o.metadata }); },
+  return { m, async get(k) { return m.has(k) ? m.get(k).v : null; }, async put(k, v, o = {}) { m.set(k, { v, meta: o.metadata }); }, async delete(k) { m.delete(k); },
     async list({ prefix }) { return { keys: [...m].filter(([k]) => k.startsWith(prefix)).map(([name, x]) => ({ name, metadata: x.meta })), list_complete: true }; } };
 }
 const env = () => ({ ALLOWED_ORIGINS: ORIGIN, LICENSES: kv(), ADMIN_TOKEN: 'geheim', LICENSE_REQUIRED: '1' });
@@ -21,7 +21,9 @@ async function device() {
   const { kty, crv, x, y } = await crypto.subtle.exportKey('jwk', k.publicKey);
   const sign = async t => b64u(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, k.privateKey, new TextEncoder().encode(t)));
   return { pub: { kty, crv, x, y }, _key: async () => k.privateKey, async activate(e, code, ts = Date.now(), email = 'Max@Example.org', name) { return call(e, '/v1/license/activate', { code, email, name, pub: this.pub, ts, sig: await sign(signText('activate', code, ts)) }); },
-    async check(e, code, ts = Date.now()) { return call(e, '/v1/license/check', { code, ts, sig: await sign(signText('check', code, ts)) }); } };
+    async check(e, code, ts = Date.now()) { return call(e, '/v1/license/check', { code, ts, sig: await sign(signText('check', code, ts)) }); },
+    async moveStart(e, data, code, ts = Date.now()) { return call(e, '/v1/license/move/start', code ? { data, code, ts, sig: await sign(signText('move', code, ts)) } : { data }); },
+    async moveClaim(e, move, ts = Date.now()) { return call(e, '/v1/license/move/claim', { move, pub: this.pub, ts, sig: await sign(signText('moveclaim', move, ts)) }); } };
 }
 
 test('Codes: 12 Zeichen ohne 0/O/1/I, Eingabe tolerant', () => {
@@ -333,4 +335,55 @@ test('Testcode von der Landingpage: einer je Adresse, gleicher Code nochmal, Tag
     assert.deepEqual(await site({ first: 'Drei', last: 'D', email: 'drei@example.org' }), { ok: false, reason: 'limit' });
     const d = await device(); assert.equal((await d.activate(e, code.code)).j.ok, true, 'Code lässt sich freischalten');
   } finally { m.done(); }
+});
+
+test('Umzug: Daten und gebundener Code ziehen einmal auf das neue Gerät', async () => {
+  const e = env();
+  const [code] = (await call(e, '/v1/admin/codes', { n: 1 }, adm)).j.codes;
+  const alt = await device(), neu = await device(), fremd = await device();
+  assert.equal((await alt.activate(e, code)).j.ok, true);
+  assert.equal((await neu.activate(e, code)).j.reason, 'other-device');
+  // fremdes Gerät kann den Code nicht mitnehmen
+  assert.equal((await fremd.moveStart(e, '{"x":1}', code)).j.reason, 'other-device');
+  const s = await alt.moveStart(e, '{"routes":[1,2]}', code);
+  assert.equal(s.j.ok, true); assert.match(s.j.move, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+  const c = await neu.moveClaim(e, s.j.move.toLowerCase());
+  assert.equal(c.j.ok, true); assert.equal(c.j.data, '{"routes":[1,2]}'); assert.equal(c.j.license.code, code);
+  assert.equal((await neu.check(e, code)).j.ok, true);
+  assert.equal((await alt.check(e, code)).j.reason, 'other-device');
+  // nur einmal einlösbar
+  assert.equal((await fremd.moveClaim(e, s.j.move)).j.reason, 'unknown');
+  const list = (await call(e, '/v1/admin/codes', undefined, adm)).j.codes;
+  assert.equal(list[0].moves, 1);
+});
+
+test('Umzug ohne gebundenen Code nimmt nur die Daten mit', async () => {
+  const e = env(), a = await device(), b = await device();
+  const s = await a.moveStart(e, '{"ls":{}}');
+  const c = await b.moveClaim(e, s.j.move);
+  assert.equal(c.j.ok, true); assert.equal(c.j.license, null);
+  assert.equal((await a.moveStart(e, '')).j.reason, 'data');
+  assert.equal((await b.moveClaim(e, 'ABCD')).j.reason, 'unknown');
+});
+
+test('Umzugsmail: je Adresse einmal, nur gültige Codes, zweiter Versand überspringt', async () => {
+  const e = env(); e.RESEND_KEY = 'k'; const sentBodies = [];
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (u, o) => { sentBodies.push({ u: String(u), b: JSON.parse(o.body) }); return new Response('{}', { status: 200 }); };
+  try {
+    await call(e, '/v1/admin/codes', { n: 2, email: 'a@example.org', name: 'Anna' }, adm);
+    await call(e, '/v1/admin/codes', { n: 1, email: 'b@example.org' }, adm);
+    const [off] = (await call(e, '/v1/admin/codes', { n: 1, email: 'c@example.org' }, adm)).j.codes;
+    await call(e, '/v1/admin/revoke', { code: off }, adm);
+    sentBodies.length = 0;
+    const dry = (await call(e, '/v1/admin/move-mail', {}, adm)).j;
+    assert.equal(dry.count, 2); assert.deepEqual(dry.to.map(x => x.email), ['a@example.org', 'b@example.org']);
+    assert.equal(sentBodies.length, 0);
+    const r = (await call(e, '/v1/admin/move-mail', { send: true }, adm)).j;
+    assert.deepEqual(r, { sent: 2, skipped: 0, failed: 0 });
+    assert.match(sentBodies[0].u, /batch$/); assert.equal(sentBodies[0].b.length, 2);
+    assert.match(sentBodies[0].b[0].text, /Hallo Anna,[\s\S]*app\.tonttu\.cc[\s\S]*Umzugscode/);
+    assert.deepEqual((await call(e, '/v1/admin/move-mail', { send: true }, adm)).j, { sent: 0, skipped: 2, failed: 0 });
+    assert.equal((await call(e, '/v1/admin/move-mail', { send: true }, {})).status, 401);
+  } finally { globalThis.fetch = orig; }
 });

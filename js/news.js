@@ -5,6 +5,10 @@
 // Reine Fehlerbehebungen ohne spürbaren Nutzen und interne Umbauten gehören nicht hinein.
 'use strict';
 window.TONTTU_NEWS = [
+  { d: '2026-12-19', t: 'Neue Adresse und Umzugscode', en: 'New address and move code', items: [
+    ['app.tonttu.cc', 'Tonttu wohnt jetzt unter app.tonttu.cc. Mit einem Umzugscode nimmst du Freischaltung, Einstellungen und Strecken in einem Schritt mit.', 'app.tonttu.cc', 'Tonttu now lives at app.tonttu.cc. With a move code you take your activation, settings and routes along in one step.'],
+    ['Neues Handy ohne Nachfragen', 'In ⚙ Einstellungen › Weiteres › Umzug erstellst du einen Umzugscode und gibst ihn auf dem neuen Gerät ein. Der Code gilt 7 Tage und nur einmal.', 'New phone, no need to ask', 'In ⚙ Settings › More › Move you create a move code and enter it on the new device. The code is valid for 7 days and only once.'],
+  ] },
   { d: '2026-12-19', t: 'Tonttu spricht Englisch', en: 'Tonttu speaks English', items: [
     ['Deutsch oder Englisch', 'Tonttu nimmt die Sprache deines Handys. Umstellen kannst du sie in ⚙ Einstellungen › Allgemein › Sprache.', 'German or English', 'Tonttu uses your phone’s language. You can switch it in ⚙ Settings › General › Language.'],
     ['Ansagen und Spracheingabe', 'Antworten, Ansagen und die Stimme folgen der Sprache. Fragen per Sprache gehen auf Deutsch und Englisch.', 'Announcements and voice input', 'Answers, announcements and the voice follow the language. Voice questions work in German and English.'],
