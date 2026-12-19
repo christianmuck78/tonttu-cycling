@@ -91,7 +91,7 @@
 
   // ---------- Oberfläche ----------
   let dlg = null;
-  function open(mode) {
+  function open(mode, pre) {
     close();
     dlg = document.createElement('div'); dlg.id = 'mv'; dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.setAttribute('aria-labelledby', 'mvT');
     dlg.innerHTML = `<div class="wrap"><div class="mvHead"><button type="button" id="mvX" aria-label="${TX('Schließen', 'Close')}">×</button></div>${mode === 'claim' ? claimHtml() : startHtml()}</div>`;
@@ -99,6 +99,7 @@
     dlg.querySelector('#mvX').onclick = close;
     dlg.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
     (mode === 'claim' ? wireClaim : wireStart)();
+    if (mode === 'claim' && pre) { const i = dlg.querySelector('#mvIn'); i.value = fmt(pre).slice(0, 9); dlg.querySelector('#mvF').requestSubmit(); return; }
     setTimeout(() => { const f = dlg && dlg.querySelector('input, .main'); if (f) f.focus(); }, 50);
   }
   function close() { if (dlg) { dlg.remove(); dlg = null; if (!document.getElementById('lic') || document.getElementById('lic').hidden) document.documentElement.style.overflow = ''; } }

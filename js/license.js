@@ -208,6 +208,8 @@ ${TX(`
 
   async function activate(input, mailIn, nameIn) {
     const code = norm(input), email = String(mailIn || '').trim().toLowerCase(), name = cleanName(nameIn), btn = gate.querySelector('#licGo');
+    // Umzugscode (8 Zeichen) im Feld für den Freischaltcode: gleich als Umzug übernehmen
+    if (code.length === 8 && window.TonttuMove) return TonttuMove.open('claim', code);
     if (!name) { gate.querySelector('#licName').focus(); return err(TX('Bitte sag mir, wie ich dich nennen darf.', 'Please tell me what to call you.')); }
     // Testphase: ohne Server käme die Adresse nirgends an, darum dort ohne E-Mail
     if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) { gate.querySelector('#licMail').focus(); return err(TX('Bitte gib deine E-Mail-Adresse ein.', 'Please enter your email address.')); }
