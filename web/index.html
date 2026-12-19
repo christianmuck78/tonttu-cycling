@@ -311,7 +311,7 @@ document.getElementById('testForm').addEventListener('submit',e=>{
   const v=fV.value.trim(),n=fN.value.trim();if(!v||!n)return;
   const name=v+' '+n;
   const sub='Testcode für Tonttu Cycling: '+name;
-  const body='Hallo,\n\nich bin '+name+' und hätte Lust, mit Tonttu mal Probe zu fahren. Schickt ihr mir einen Testcode?\n\nViele Grüße\n'+v;
+  const body='Hallo,\n\nich bin '+name+' und hätte Lust, mit Tonttu Probe zu fahren. Schickt mir bitte einen Testcode.\n\nViele Grüße\n'+v;
   window.__mail='mailto:hello@tonttu.cc?subject='+encodeURIComponent(sub)+'&body='+encodeURIComponent(body);
   location.href=window.__mail;
   dlg.close();
