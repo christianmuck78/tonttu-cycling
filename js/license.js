@@ -78,6 +78,7 @@
     unknown: TX('Diesen Code gibt es nicht. Bitte prüf die Schreibweise.', 'This code does not exist. Please check the spelling.'),
     'other-device': TX('Dieser Code ist schon auf einem anderen Gerät freigeschaltet. Für ein neues Gerät melde dich bitte bei uns.', 'This code is already activated on another device. For a new device, please get in touch with us.'),
     revoked: TX('Dieser Code ist gesperrt.', 'This code has been blocked.'),
+    'trial-used': TX('Auf diesem Gerät lief schon ein Test. Mit der Vollversion geht es weiter.', 'A trial has already run on this device. Continue with the full version.'),
     released: TX('Dein Code wurde für ein neues Gerät freigegeben. Ist das hier dein neues Gerät, gib den Code einfach nochmal ein.', 'Your code has been released for a new device. If this is your new device, just enter the code again.'),
     clock: TX('Die Uhrzeit auf deinem Gerät weicht stark ab. Stell sie bitte auf automatisch und versuch es nochmal.', 'The time on your device is far off. Please set it to automatic and try again.'),
     signature: TX('Die Freischaltung hat nicht geklappt. Bitte versuch es nochmal.', 'Activation did not work. Please try again.'),

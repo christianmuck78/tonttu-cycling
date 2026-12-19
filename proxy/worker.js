@@ -419,6 +419,7 @@ async function hours(url, env) {
 //   POST /v1/admin/codes { n, note, email, name, days } -> { codes: ["ABCD-EFGH-JKLM", …], mailed } (mit email: Codes gehen per E-Mail raus, mit name: „Hallo Name,“)
 //   POST /v1/admin/import { codes, note, days }   -> { added, skipped } vorhandene Codes übernehmen (z. B. die Testcodes)
 //   days > 0 = Testcode: läuft so viele Tage ab der ersten Freischaltung (exp), danach reason 'expired'.
+//   Je Gerät nur ein Testcode: ein weiterer Testcode auf demselben Gerät -> reason 'trial-used'.
 //   Freigeben setzt die Laufzeit nicht zurück.
 //   POST /v1/admin/release { code }         -> Code wieder frei für ein neues Gerät (Gerätewechsel)
 //   POST /v1/admin/revoke { code }          -> Code gesperrt (z. B. nach Erstattung)
@@ -477,7 +478,11 @@ async function activate(b, env, ctx) {
   const dev = await devId(pub);
   if (rec.s === 'bound' && rec.dev !== dev) return { ok: false, reason: 'other-device' };
   if (rec.s === 'bound') { await setMail(env, rec, b.email, true, b.name, b.lang); await welcome(env, rec, ctx); return { ok: true, code: fmtCode(code), dev, exp: rec.exp || 0 }; } // E-Mail nachtragen
+  // Ein Testcode je Gerät: ein zweiter Testcode auf demselben Gerät (anderer Code) wird abgelehnt
+  const dk = 'dt:' + dev;
+  if (rec.days > 0) { const had = await env.LICENSES.get(dk); if (had && had !== normCode(code)) return { ok: false, reason: 'trial-used' }; }
   Object.assign(rec, { s: 'bound', dev, pub, bound: Date.now() });
+  if (rec.days > 0) await env.LICENSES.put(dk, normCode(code));
   if (rec.days > 0 && !rec.exp) rec.exp = rec.bound + rec.days * DAY; // Testzeit läuft ab der ersten Freischaltung
   await setMail(env, rec, b.email, false, b.name, b.lang);
   await store(env, rec);
