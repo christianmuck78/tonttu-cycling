@@ -62,6 +62,7 @@
    <p class="hint">Schickt die Willkommens-Mail mit Anleitung an diese Adresse.</p>
    <div class="two"><div><label for="welName">Name</label><input id="welName" type="text" maxlength="40" value="Christian"></div>
     <div><label for="welMail">E-Mail</label><input id="welMail" type="email"></div></div>
+   <div style="margin-top:8px"><label for="welLang">Sprache</label><select id="welLang"><option value="de">Deutsch</option><option value="en">Englisch</option><option value="">Beide (wie ältere App-Versionen)</option></select></div>
    <div class="row"><button type="button" class="main" id="welGo">Testmail schicken</button></div>
    <p class="hint" id="welOut"></p>
   </details>
@@ -101,7 +102,7 @@
     const rows = all.filter(c => (!k || (k === 't') === !!c.days)).filter(c => !q || c.code.replace(/-/g, '').includes(q) || (String(c.note || '') + ' ' + String(c.email || '') + ' ' + String(c.name || '')).toUpperCase().includes(q));
     const n = s => all.filter(c => c.s === s).length;
     $('sum').textContent = `${all.length} Codes: ${n('bound')} auf einem Gerät, ${n('new')} frei, ${n('off')} gesperrt. ${all.filter(c => c.days).length} davon Testcodes, ${all.filter(over).length} abgelaufen.`;
-    $('list').innerHTML = rows.map(c => `<tr><td class="code">${c.code}</td><td><span class="st ${c.s}">${ST[c.s] || c.s}</span>${c.moves ? ` <span class="hint">${c.moves}× gewechselt</span>` : ''}<br><span class="hint${over(c) ? ' late' : ''}">${art(c)}</span></td><td>${c.name ? `<b>${esc(c.name)}</b><br>` : ''}${esc(c.email)}</td><td class="hideS">${esc(c.note)}</td><td class="hideS">${fmtD(c.made)}</td>
+    $('list').innerHTML = rows.map(c => `<tr><td class="code">${c.code}</td><td><span class="st ${c.s}">${ST[c.s] || c.s}</span>${c.moves ? ` <span class="hint">${c.moves}× gewechselt</span>` : ''}<br><span class="hint${over(c) ? ' late' : ''}">${art(c)}</span></td><td>${c.name ? `<b>${esc(c.name)}</b>${c.lang ? ` <span class="hint">${c.lang.toUpperCase()}</span>` : ''}<br>` : ''}${esc(c.email)}</td><td class="hideS">${esc(c.note)}</td><td class="hideS">${fmtD(c.made)}</td>
       <td style="white-space:nowrap">${c.s === 'bound' ? `<button type="button" data-a="release" data-c="${c.code}">Freigeben</button> ` : ''}${c.s !== 'off' ? `<button type="button" data-a="revoke" data-c="${c.code}">Sperren</button>` : `<button type="button" data-a="release" data-c="${c.code}">Entsperren</button>`}</td></tr>`).join('');
   }
   async function load() { $('mErr').textContent = ''; all = (await api('/v1/admin/codes')).codes; render(); }
@@ -118,7 +119,7 @@
     try { await api('/v1/admin/' + b.dataset.a, { code: b.dataset.c }); await load(); } catch (x) { $('mErr').textContent = x.message; } });
   $('q').addEventListener('input', render); $('kind').addEventListener('change', render);
   $('welGo').addEventListener('click', async () => { $('welOut').textContent = 'Schicke …';
-    try { const j = await api('/v1/admin/welcome', { email: $('welMail').value, name: $('welName').value }); $('welOut').textContent = j.ok ? 'Verschickt.' : 'Resend hat den Versand abgelehnt.'; }
+    try { const j = await api('/v1/admin/welcome', { email: $('welMail').value, name: $('welName').value, lang: $('welLang').value }); $('welOut').textContent = j.ok ? 'Verschickt.' : 'Resend hat den Versand abgelehnt.'; }
     catch (e) { $('welOut').textContent = e.message; } });
   $('impGo').addEventListener('click', async () => {
     const codes = [...new Set(($('impList').value.toUpperCase().match(/(?<![A-Z0-9-])[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}(?![A-Z0-9-])/g) || []))];
@@ -126,7 +127,7 @@
     try { const j = await api('/v1/admin/import', { codes, note: $('impNote').value, days: +$('impDays').value });
       $('impOut').textContent = `${j.added.length} übernommen${j.skipped.length ? `, ${j.skipped.length} übersprungen (schon vorhanden oder ungültig)` : ''}.`; await load(); }
     catch (x) { $('impOut').textContent = x.message; } });
-  $('csv').addEventListener('click', () => { const t = ['Code;Stand;Art;Name;E-Mail;Notiz;Erstellt'].concat(all.map(c => [c.code, ST[c.s] || c.s, art(c), String(c.name || '').replace(/;/g, ','), c.email || '', String(c.note || '').replace(/;/g, ','), fmtD(c.made)].join(';'))).join('\n');
+  $('csv').addEventListener('click', () => { const t = ['Code;Stand;Art;Name;E-Mail;Sprache;Notiz;Erstellt'].concat(all.map(c => [c.code, ST[c.s] || c.s, art(c), String(c.name || '').replace(/;/g, ','), c.email || '', c.lang || '', String(c.note || '').replace(/;/g, ','), fmtD(c.made)].join(';'))).join('\n');
     navigator.clipboard.writeText(t).then(() => { $('csv').textContent = 'Kopiert'; setTimeout(() => { $('csv').textContent = 'Liste kopieren (Code, Stand, Name, E-Mail, Notiz)'; }, 1500); }); });
   if (S.getItem('tonttu-admin-tok') && base()) load().then(() => { $('login').hidden = true; $('main').hidden = false; }).catch(() => {});
 })();

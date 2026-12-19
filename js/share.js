@@ -1,6 +1,7 @@
 // Teilen: Bild der Gesamtstrecke mit eigener Position, Text mit Karten-Link, optional die Strecke als GPX.
 // Kein Server: alles entsteht auf dem Handy und geht über das Teilen-Menü (WhatsApp, E-Mail …).
 const SHARE = (() => {
+  const TX = window.TX || (d => d), EN = !!(window.I18N && I18N.en);
   const TILE = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/';
   const FONT = "Figtree,Arial,sans-serif", FONT2 = FONT;
   const W = 1080, HH = 1350, TOP = 190, MAPH = 790, PROFY = TOP + MAPH, PROFH = 230;
@@ -28,7 +29,7 @@ const SHARE = (() => {
     try {
       await loadPm();
       const ws = 256 * 2 ** z, lon = cx / ws * 360 - 180, lat = Math.atan(Math.sinh(Math.PI - 2 * Math.PI * cy / ws)) * 180 / Math.PI;
-      const st = new protomapsL.Static({ url: map.url, flavor: 'light', lang: 'de', maxDataZoom: map.maxzoom || 14 });
+      const st = new protomapsL.Static({ url: map.url, flavor: 'light', lang: EN ? 'en' : 'de', maxDataZoom: map.maxzoom || 14 });
       const off = document.createElement('canvas'); off.width = W; off.height = MAPH;
       await Promise.race([st.drawContext(off.getContext('2d'), W, MAPH, { x: lon, y: lat }, z + Math.log2(sc)), new Promise((_, bad) => setTimeout(() => bad(new Error('timeout')), 12000))]);
       g.drawImage(off, 0, TOP); return true;
@@ -103,7 +104,7 @@ const SHARE = (() => {
     const ele = o.ele, n = ele.length, es = o.eleStep || o.kmStep, top = PROFY + 46, bot = PROFY + PROFH - 34, L0 = 40, L1 = W - 40;
     let e0 = 1e9, e1 = -1e9; ele.forEach(e => { e0 = Math.min(e0, e); e1 = Math.max(e1, e); }); e0 = Math.max(0, e0 - 50); if (e1 - e0 < 100) e1 = e0 + 100;
     const X = km => L0 + km / o.total * (L1 - L0), Y = e => top + (bot - top) * (1 - (e - e0) / (e1 - e0));
-    g.fillStyle = '#c9cdd1'; g.font = `600 26px ${FONT}`; g.fillText('Höhenprofil', L0, PROFY + 32);
+    g.fillStyle = '#c9cdd1'; g.font = `600 26px ${FONT}`; g.fillText(TX('Höhenprofil', 'Elevation profile'), L0, PROFY + 32);
     const st = Math.max(1, Math.floor(n / 1500));
     const prof = () => { g.beginPath(); g.moveTo(L0, bot); for (let i = 0; i < n; i += st) g.lineTo(X(i * es), Y(ele[i])); g.lineTo(X(o.total), Y(ele[n - 1])); g.lineTo(L1, bot); g.closePath(); };
     prof(); g.fillStyle = '#3a4046'; g.fill();
@@ -125,7 +126,7 @@ const SHARE = (() => {
     return cv;
   }
 
-  const toBlob = cv => new Promise((ok, bad) => { try { cv.toBlob(b => b ? ok(b) : bad(new Error('Bild leer')), 'image/png'); } catch (e) { bad(e); } });
+  const toBlob = cv => new Promise((ok, bad) => { try { cv.toBlob(b => b ? ok(b) : bad(new Error(TX('Bild leer', 'Image empty'))), 'image/png'); } catch (e) { bad(e); } });
   async function image(o) {
     if (o.tiles !== false && navigator.onLine !== false) { try { return await toBlob(await draw(o, true)); } catch (e) { /* Kartenbilder nicht nutzbar: ohne Karte */ } }
     return toBlob(await draw(o, false));
@@ -162,11 +163,11 @@ const SHARE = (() => {
   function el() {
     if (box) return box; css();
     box = document.createElement('div'); box.id = 'shareDlg'; box.hidden = true; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-labelledby', 'shT');
-    box.innerHTML = `<div class="sh"><h2><span id="shT">Standort teilen</span><button type="button" class="x" id="shX" aria-label="Schließen">×</button></h2>
-<div id="shImg" class="ph">Bild der Strecke entsteht …</div>
-<textarea id="shTxt" aria-label="Text zum Teilen"></textarea>
-<label><input type="checkbox" id="shPic" checked> Bild der Gesamtstrecke mit Position</label>
-<label><input type="checkbox" id="shGpx"> Strecke als GPX-Datei (zum Öffnen in komoot, Garmin …)</label>
+    box.innerHTML = `<div class="sh"><h2><span id="shT">${TX('Standort teilen', 'Share location')}</span><button type="button" class="x" id="shX" aria-label="${TX('Schließen', 'Close')}">×</button></h2>
+<div id="shImg" class="ph">${TX('Bild der Strecke entsteht …', 'Creating route image …')}</div>
+<textarea id="shTxt" aria-label="${TX('Text zum Teilen', 'Text to share')}"></textarea>
+<label><input type="checkbox" id="shPic" checked> ${TX('Bild der Gesamtstrecke mit Position', 'Image of the whole route with position')}</label>
+<label><input type="checkbox" id="shGpx"> ${TX('Strecke als GPX-Datei (zum Öffnen in komoot, Garmin …)', 'Route as GPX file (to open in komoot, Garmin …)')}</label>
 <div class="btns" id="shBtns"></div>
 <p class="hint" id="shHint"></p></div>`;
     document.body.appendChild(box);
@@ -181,32 +182,32 @@ const SHARE = (() => {
   async function doShare(withFiles) {
     const text = $('shTxt').value, can = f => f.length && navigator.canShare && navigator.canShare({ files: f });
     let f = withFiles ? files() : [], note = '';
-    if (f.length && !can(f)) { const img = f.filter(x => x.type === 'image/png'); if (img.length < f.length) note = 'Die GPX-Datei lässt sich auf diesem Handy nicht über das Teilen-Menü schicken. Mit „Speichern“ sichern und selbst anhängen.'; f = can(img) ? img : []; }
-    if (withFiles && !f.length && $('shPic').checked) note = note || 'Dieses Gerät kann hier keine Bilder teilen. Mit „Speichern“ sichern und selbst anhängen.';
+    if (f.length && !can(f)) { const img = f.filter(x => x.type === 'image/png'); if (img.length < f.length) note = TX('Die GPX-Datei lässt sich auf diesem Handy nicht über das Teilen-Menü schicken. Mit „Speichern“ sichern und selbst anhängen.', 'This phone can’t send the GPX file via the share menu. Save it with “Save” and attach it yourself.'); f = can(img) ? img : []; }
+    if (withFiles && !f.length && $('shPic').checked) note = note || TX('Dieses Gerät kann hier keine Bilder teilen. Mit „Speichern“ sichern und selbst anhängen.', 'This device can’t share images here. Save it with “Save” and attach it yourself.');
     $('shHint').textContent = note || $('shHint').textContent;
     try { await navigator.share(f.length ? { files: f, text, title: cur.title } : { text, title: cur.title }); }
-    catch (e) { if (e && e.name !== 'AbortError') $('shHint').textContent = 'Teilen ging nicht: ' + (e.message || e); }
+    catch (e) { if (e && e.name !== 'AbortError') $('shHint').textContent = TX('Teilen ging nicht: ', 'Sharing failed: ') + (e.message || e); }
   }
   function buttons() {
     const b = $('shBtns'), canShare = !!navigator.share, t = encodeURIComponent($('shTxt').value);
     b.innerHTML = canShare
-      ? `<button type="button" class="main" id="shGo">Teilen …</button><button type="button" id="shText">Nur Text</button><button type="button" id="shCopy">Kopieren</button><button type="button" id="shSave">Speichern</button>`
-      : `<a class="main" id="shWa" href="https://wa.me/?text=${t}" target="_blank" rel="noopener">WhatsApp</a><a id="shMail" href="mailto:?subject=${encodeURIComponent(cur.title)}&body=${t}">E-Mail</a><button type="button" id="shCopy">Kopieren</button><button type="button" id="shSave">Speichern</button>`;
+      ? `<button type="button" class="main" id="shGo">${TX('Teilen …', 'Share …')}</button><button type="button" id="shText">${TX('Nur Text', 'Text only')}</button><button type="button" id="shCopy">${TX('Kopieren', 'Copy')}</button><button type="button" id="shSave">${TX('Speichern', 'Save')}</button>`
+      : `<a class="main" id="shWa" href="https://wa.me/?text=${t}" target="_blank" rel="noopener">WhatsApp</a><a id="shMail" href="mailto:?subject=${encodeURIComponent(cur.title)}&body=${t}">${TX('E-Mail', 'Email')}</a><button type="button" id="shCopy">${TX('Kopieren', 'Copy')}</button><button type="button" id="shSave">${TX('Speichern', 'Save')}</button>`;
     if (canShare) { $('shGo').onclick = () => doShare(true); $('shText').onclick = () => doShare(false); }
-    $('shCopy').onclick = async () => { try { await navigator.clipboard.writeText($('shTxt').value); $('shHint').textContent = 'Text kopiert.'; } catch (e) { $('shTxt').select(); $('shHint').textContent = 'Text markiert, jetzt kopieren.'; } };
+    $('shCopy').onclick = async () => { try { await navigator.clipboard.writeText($('shTxt').value); $('shHint').textContent = TX('Text kopiert.', 'Text copied.'); } catch (e) { $('shTxt').select(); $('shHint').textContent = TX('Text markiert, jetzt kopieren.', 'Text selected, now copy it.'); } };
     $('shSave').onclick = () => { if (cur.png && $('shPic').checked) save(cur.png, cur.base + '.png'); if ($('shGpx').checked) save(cur.gpx(), cur.gbase + '.gpx'); };
   }
   // o: { title, text, img: {…für image()}, gpxName, gpxPts: () => [[lat,lon,ele]] }
   async function open(o) {
     el(); cur = { title: o.title, base: fileName(o.title), gbase: fileName(o.gpxName || o.title), creator: o.creator, png: null, gpx: () => gpx(o.gpxName || o.title, o.gpxPts()) };
-    $('shTxt').value = o.text; $('shHint').textContent = navigator.share ? 'Ein Schnappschuss von jetzt. Für einen neuen Stand einfach nochmal teilen. Kommt bei WhatsApp nur das Bild an, „Nur Text“ für den Karten-Link hinterherschicken.' : 'Ein Schnappschuss von jetzt. Das Bild mit „Speichern“ sichern und anhängen.';
-    $('shImg').outerHTML = '<div id="shImg" class="ph">Bild der Strecke entsteht …</div>';
+    $('shTxt').value = o.text; $('shHint').textContent = navigator.share ? TX('Ein Schnappschuss von jetzt. Für einen neuen Stand einfach nochmal teilen. Kommt bei WhatsApp nur das Bild an, „Nur Text“ für den Karten-Link hinterherschicken.', 'A snapshot of right now. Share again for an update. If WhatsApp only receives the image, send “Text only” afterwards for the map link.') : TX('Ein Schnappschuss von jetzt. Das Bild mit „Speichern“ sichern und anhängen.', 'A snapshot of right now. Save the image with “Save” and attach it.');
+    $('shImg').outerHTML = `<div id="shImg" class="ph">${TX('Bild der Strecke entsteht …', 'Creating route image …')}</div>`;
     $('shTxt').oninput = () => { if (!navigator.share) buttons(); };
     buttons(); box.hidden = false;
     const mine = cur;
     try { const png = await image(o.img); if (cur !== mine) return; cur.png = png; if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(png);
-      $('shImg').outerHTML = `<img id="shImg" src="${url}" alt="Gesamtstrecke mit Position und Höhenprofil">`; }
-    catch (e) { if (cur === mine) { $('shImg').textContent = 'Bild ging nicht, der Text lässt sich trotzdem teilen.'; $('shPic').checked = false; } }
+      $('shImg').outerHTML = `<img id="shImg" src="${url}" alt="${TX('Gesamtstrecke mit Position und Höhenprofil', 'Whole route with position and elevation profile')}">`; }
+    catch (e) { if (cur === mine) { $('shImg').textContent = TX('Bild ging nicht, der Text lässt sich trotzdem teilen.', 'The image didn’t work, you can still share the text.'); $('shPic').checked = false; } }
   }
   return { open, image, gpx };
 })();

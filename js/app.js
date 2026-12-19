@@ -4,7 +4,9 @@
 const C = window.CORE, { H, MIN, STEP } = C;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const num = s => String(+(+s).toFixed(2)).replace('.', ',');
+// Sprache (js/i18n.js): TX('Deutsch', 'English'), Datums- und Zahlenformat
+const TX = window.TX || (d => d), EN = !!(window.I18N && I18N.en), LOC = (window.I18N && I18N.LOC) || 'de-DE';
+const num = s => String(+(+s).toFixed(2)).replace('.', EN ? '.' : ',');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const debounce = (f, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => f(...a), ms); }; };
 
@@ -29,7 +31,7 @@ const POIP = () => PROXY() && PXCAP.poi && typeof caches !== 'undefined' ? PROXY
 async function pxPing() { if (!PROXY()) { PXCAP = { weather: false, places: false, map: false, hours: false, mapsKey: '' }; return PXCAP; }
   const j = await px('/v1/ping'); PXCAP = { weather: !!j.weather, wsrc: String(j.wsrc || (j.weather ? 'wk' : '')), places: !!j.places, map: !!j.map, hours: !!j.hours, poi: !!j.poi, basemap: !!j.basemap, mapsKey: String(j.mapsKey || '') }; SET.pxCap = PXCAP; saveSet(); PIDX = null; return PXCAP; }
 const WX_DAYS = () => WXP() ? 10 : 16;
-const WX_SRC = () => !WXP() ? null : PXCAP.wsrc === 'met' ? { text: 'Wetterdaten: MET Norway (CC BY 4.0)', href: 'https://api.met.no/' } : { text: 'Wetterdaten:  Weather · Datenquellen', href: 'https://developer.apple.com/weatherkit/data-source-attribution/' };
+const WX_SRC = () => !WXP() ? null : PXCAP.wsrc === 'met' ? { text: TX('Wetterdaten: MET Norway (CC BY 4.0)', 'Weather data: MET Norway (CC BY 4.0)'), href: 'https://api.met.no/' } : { text: TX('Wetterdaten:  Weather · Datenquellen', 'Weather data:  Weather · data sources'), href: 'https://developer.apple.com/weatherkit/data-source-attribution/' };
 
 let dbP = null;
 function db() {
@@ -83,7 +85,7 @@ const riderById = id => SET.riders.find(r => r.id === id);
 function buildTabs() {
   const t = [['race', 'Overview'], ...SET.riders.map(r => ['r:' + r.id, 'Burn it!']), ['vp', 'Refill'], ['set', '⚙']];
   if (!t.some(x => x[0] === SET.tab)) SET.tab = 'race';
-  $('tabs').innerHTML = t.map(([k, l]) => `<button type="button" role="tab" data-tab="${esc(k)}" aria-selected="${SET.tab === k}"${k === 'set' ? ' class="gear" aria-label="Einstellungen"' : ''}>${esc(l)}</button>`).join('');
+  $('tabs').innerHTML = t.map(([k, l]) => `<button type="button" role="tab" data-tab="${esc(k)}" aria-selected="${SET.tab === k}"${k === 'set' ? ` class="gear" aria-label="${TX('Einstellungen', 'Settings')}"` : ''}>${esc(l)}</button>`).join('');
 }
 $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.tab); });
 function setTab(t) {
@@ -97,7 +99,15 @@ function setTab(t) {
 }
 
 // ---------- Kopf ----------
-const QS = [
+const QS = EN ? [
+  ['motiv', 'Motivate me!', 'when the going gets tough'],
+  ['plan', 'How am I doing vs. plan?', 'ahead or behind'], ['puffer', 'Buffer to target time', 'forecast vs. plan'], ['cutoff', 'Buffer to cutoff', 'forecast vs. time limit'],
+  ['schlaf', 'To the sleep stop', 'km, elevation, arrival'], ['essen', 'To the food stop', 'time, km, elevation'], ['verlegen', 'Stop earlier or later?', 'with alternative km'],
+  ['anstieg', 'Next climb', 'when, how high'], ['hm10', 'Elevation next 10 km', 'up, down, steepest bit'],
+  ['ziel', 'To the finish', 'remaining and arrival'], ['licht', 'When does it get dark?', 'or light again'],
+  ['wind', 'Wind on the route', 'next 10, 50, 100 km'],
+  ['vp', 'Next refill', 'based on your selection'], ['etappe', 'Stage notes', 'your notes'],
+] : [
   ['motiv', 'Motivier mich!', 'wenn es gerade zäh ist'],
   ['plan', 'Wie liege ich zum Plan?', 'Vorsprung oder Rückstand'], ['puffer', 'Puffer zur Zielzeit', 'Prognose gegen Plan'], ['cutoff', 'Puffer zum Cutoff', 'Prognose gegen Zeitlimit'],
   ['schlaf', 'Bis zum Schlafstopp', 'km, hm, Ankunft'], ['essen', 'Bis zum Essensstopp', 'Zeit, km, hm'], ['verlegen', 'Stopp früher oder später?', 'mit Ausweich-km'],
@@ -112,7 +122,7 @@ function buildGrid() {
   // Motivation steht breit oben; bei ungerader Zahl der übrigen Fragen wird die letzte breit
   const odd = vis.filter(([k]) => k !== 'motiv').length % 2 === 1;
   $('grid').innerHTML = vis.map(([k, a, b], i) => `<button type="button" data-q="${k}"${odd && i === vis.length - 1 ? ' class="wide"' : ''}>${a}<small>${b}</small></button>`).join('')
-    || '<p class="hint">Alle Fragen sind ausgeblendet. Unter Einstellungen › Fragen auf der Hauptseite wieder einschalten, sprechen oder tippen geht trotzdem.</p>';
+    || `<p class="hint">${TX('Alle Fragen sind ausgeblendet. Unter Einstellungen › Fragen auf der Hauptseite wieder einschalten, sprechen oder tippen geht trotzdem.', 'All questions are hidden. Switch them back on under Settings › Questions on the main page; speaking or typing still works.')}</p>`;
 }
 buildGrid();
 $('grid').addEventListener('click', e => { const b = e.target.closest('button'); if (b) ask(b.dataset.q); });
@@ -130,12 +140,12 @@ function render() {
   if (!R.timed) el.textContent = '–';
   else if (rc.km == null || notStarted()) el.textContent = notStarted() ? 'Start ' + C.fmtClock(ROUTE.start) : '–';
   else { const sit = R.situation(n, rc.km, rc.arrivals, rc.kmT), d = sit.atStop >= 0 && !sit.overdue ? sit.arrLate : sit.delta;
-    el.textContent = Math.abs(d) < 5 * MIN ? 'im Plan' : (d > 0 ? '+' : '−') + C.hhmm(d) + ' h';
+    el.textContent = Math.abs(d) < 5 * MIN ? TX('im Plan', 'on plan') : (d > 0 ? '+' : '−') + C.hhmm(d) + ' h';
     el.classList.add(d > 5 * MIN ? 'late' : d < -5 * MIN ? 'early' : 'x'); }
   const age = rc.kmT ? n - rc.kmT : 0;
-  $('stale').textContent = rc.km != null && age > 30 * MIN && !notStarted() ? `Position von ${C.fmtClock(rc.kmT)}, vor ${C.dur(age)}.` + (SET.gps ? ' GPS wartet auf Empfang.' : ' GPS einschalten oder km sagen.') : '';
+  $('stale').textContent = rc.km != null && age > 30 * MIN && !notStarted() ? TX(`Position von ${C.fmtClock(rc.kmT)}, vor ${C.dur(age)}.`, `Position from ${C.fmtClock(rc.kmT)}, ${C.dur(age)} ago.`) + (SET.gps ? TX(' GPS wartet auf Empfang.', ' GPS is waiting for a signal.') : TX(' GPS einschalten oder km sagen.', ' Switch on GPS or say the km.')) : '';
   $('tempNow').textContent = rc.temps.length ? `${Math.round(rc.temps[rc.temps.length - 1].T)} °C` : '';
-  $('banner').textContent = SET.test.on ? 'Testmodus: Uhrzeit ist vorgegeben' : '';
+  $('banner').textContent = SET.test.on ? TX('Testmodus: Uhrzeit ist vorgegeben', 'Test mode: the time is set by hand') : '';
   $('testOn').checked = !!SET.test.on;
   if (!$('testT').value || (SET.test.on && document.activeElement !== $('testT'))) $('testT').value = C.msToZoned(SET.test.on ? n : (ROUTE.start || n));
   $('planKm').disabled = !R.timed;
@@ -176,8 +186,8 @@ function drawProfile() {
     if (vis(pk)) planM = `<line x1="${px}" x2="${px}" y1="${top + 8}" y2="${h - bot}" stroke="#8fd3ff" stroke-width="2" stroke-dasharray="4 3"/><circle cx="${px}" cy="${y(R.eleAt(pk))}" r="4.5" fill="none" stroke="#8fd3ff" stroke-width="2"/><text x="${right ? px + 5 : px - 5}" y="${top + 6}" fill="#8fd3ff" font-size="11" font-weight="600" text-anchor="${right ? 'start' : 'end'}">Plan km ${C.kmi(pk)}</text>`;
   }
   const axis = PZ ? `<text x="0" y="${h - 1}" fill="#aab0b6" font-size="11">km ${C.kmi(v0)}</text><text x="${w}" y="${h - 1}" fill="#aab0b6" font-size="11" text-anchor="end">km ${C.kmi(v1)}</text>` +
-      `<g data-reset style="cursor:pointer"><rect x="${w / 2 - 65}" y="${h - 16}" width="130" height="16" fill="transparent"/><text x="${w / 2}" y="${h - 1}" fill="#fff" font-size="11" font-weight="600" text-anchor="middle">✕ ganze Strecke</text></g>`
-    : `<text x="0" y="${h - 1}" fill="#aab0b6" font-size="11">0</text><text x="${w}" y="${h - 1}" fill="#aab0b6" font-size="11" text-anchor="end">${C.kmi(tot)} km · ${C.kmi(R.ascAt(tot))} hm</text>`;
+      `<g data-reset style="cursor:pointer"><rect x="${w / 2 - 65}" y="${h - 16}" width="130" height="16" fill="transparent"/><text x="${w / 2}" y="${h - 1}" fill="#fff" font-size="11" font-weight="600" text-anchor="middle">${TX('✕ ganze Strecke', '✕ whole route')}</text></g>`
+    : `<text x="0" y="${h - 1}" fill="#aab0b6" font-size="11">0</text><text x="${w}" y="${h - 1}" fill="#aab0b6" font-size="11" text-anchor="end">${C.kmi(tot)} km · ${C.kmi(R.ascAt(tot))} ${TX('hm', 'm↑')}</text>`;
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
   svg.innerHTML = `<defs><clipPath id="done"><rect x="0" y="0" width="${Math.max(0, x(k))}" height="${h}"/></clipPath></defs><path d="${p}" fill="#3a4046"/><path d="${p}" fill="#d7193c" clip-path="url(#done)"/>${stops}${planM}` +
     (race().km != null && vis(k) ? `<line x1="${x(k)}" x2="${x(k)}" y1="${top - 4}" y2="${h - bot}" stroke="#fff" stroke-width="2"/><circle cx="${x(k)}" cy="${y(R.eleAt(k))}" r="5" fill="#fff"/>` : '') + axis;
@@ -225,7 +235,7 @@ function drawProfile() {
 
 // ---------- Fragen ----------
 // Uhrzeiten in Ansagen mit „Uhr“ (bei Spannen wie „14:30–16:30“ nur am Ende)
-const withUhr = s => (typeof s === 'string' ? s.replace(/(\d{1,2}:\d{2})(?!\d|\s?Uhr|\s?[–-]\s?\d)/g, '$1 Uhr') : s);
+const withUhr = s => (typeof s === 'string' && !EN ? s.replace(/(\d{1,2}:\d{2})(?!\d|\s?Uhr|\s?[–-]\s?\d)/g, '$1 Uhr') : s);
 function show(a) {
   a = { ...a, lines: a.lines.map(withUhr), speak: withName(withUhr(a.speak), a.title) };
   $('ans').hidden = false; $('ansT').textContent = a.title; $('ansBig').textContent = a.big; $('ansBig').classList.toggle('long', String(a.big || '').length > 16);
@@ -238,8 +248,8 @@ const state = () => ({ now: now(), km: race().km ?? 0, kmT: race().kmT, arrivals
 function ask(q) {
   document.querySelectorAll('#grid button').forEach(b => b.classList.toggle('sel', b.dataset.q === q));
   if (q === 'vp') return vpCommand('nächste verpflegung', true);
-  if (race().km == null && q !== 'licht') return show({ title: 'Erst die Position', big: 'km?', lines: ['Oben „GPS an“ tippen oder den Kilometer sagen, z. B. „km 470“.'], speak: 'Schalte das GPS ein oder sag den Kilometer.' });
-  if (notStarted() && ['plan', 'puffer', 'cutoff', 'schlaf', 'essen', 'verlegen'].includes(q)) return show({ title: 'Noch vor dem Start', big: C.fmtT(ROUTE.start), lines: [`Start ist ${C.fmtDate(ROUTE.start)}. Bis dahin kannst du alles im Testmodus ausprobieren (Einstellungen).`], speak: `Start ist ${C.fmtT(ROUTE.start)}.` });
+  if (race().km == null && q !== 'licht') return show({ title: TX('Erst die Position', 'Position first'), big: 'km?', lines: [TX('Oben „GPS an“ tippen oder den Kilometer sagen, z. B. „km 470“.', 'Tap “GPS on” at the top or say the kilometre, e.g. “km 470”.')], speak: TX('Schalte das GPS ein oder sag den Kilometer.', 'Switch on GPS or tell me the kilometre.') });
+  if (notStarted() && ['plan', 'puffer', 'cutoff', 'schlaf', 'essen', 'verlegen'].includes(q)) return show({ title: TX('Noch vor dem Start', 'Before the start'), big: C.fmtT(ROUTE.start), lines: [TX(`Start ist ${C.fmtDate(ROUTE.start)}. Bis dahin kannst du alles im Testmodus ausprobieren (Einstellungen).`, `The start is ${C.fmtDate(ROUTE.start)}. Until then you can try everything in test mode (settings).`)], speak: TX(`Start ist ${C.fmtT(ROUTE.start)}.`, `The start is ${C.fmtT(ROUTE.start)}.`) });
   if (q === 'wind') return windAsk();
   if (q === 'motiv') return motivAsk();
   show(C.answer(R, q, state()));
@@ -260,10 +270,10 @@ function run(text) {
   const c = C.parseCommand(text);
   if (c.type !== 'km' && c.type !== 'menu' && foodCommand(text)) return;
   if (c.type === 'km') { setKm(c.km); const extra = R.timed && !notStarted() ? ' ' + C.answer(R, 'plan', state()).lines[0] : '';
-    show({ title: 'Kilometer gesetzt', big: 'km ' + C.kmi(race().km), lines: [`Position km ${C.kmf(race().km)} um ${C.fmtClock(race().kmT)}.${extra}`], speak: `Kilometer ${C.kmi(race().km)}.${extra}` }); }
-  else if (c.type === 'menu') { $('grid').scrollIntoView({ block: 'start' }); say('Wähle eine Frage aus der Liste.'); }
+    show({ title: TX('Kilometer gesetzt', 'Kilometre set'), big: 'km ' + C.kmi(race().km), lines: [TX(`Position km ${C.kmf(race().km)} um ${C.fmtClock(race().kmT)}.${extra}`, `Position km ${C.kmf(race().km)} at ${C.fmtClock(race().kmT)}.${extra}`)], speak: TX(`Kilometer ${C.kmi(race().km)}.${extra}`, `Kilometre ${C.kmi(race().km)}.${extra}`) }); }
+  else if (c.type === 'menu') { $('grid').scrollIntoView({ block: 'start' }); say(TX('Wähle eine Frage aus der Liste.', 'Pick a question from the list.')); }
   else if (c.type === 'q') ask(c.q);
-  else show({ title: 'Nicht verstanden', big: '?', lines: [`„${c.text}“ kenne ich nicht.`, 'Sag zum Beispiel: Motivation, Plan, Puffer, Cutoff, Schlafstopp, früher schlafen, Anstieg, Wind, Ziel, dunkel, nächste Bäckerei, km 812 oder „2 Gels“.'], speak: 'Das habe ich nicht verstanden.' });
+  else show({ title: TX('Nicht verstanden', 'Not understood'), big: '?', lines: [TX(`„${c.text}“ kenne ich nicht.`, `I don’t know “${c.text}”.`), TX('Sag zum Beispiel: Motivation, Plan, Puffer, Cutoff, Schlafstopp, früher schlafen, Anstieg, Wind, Ziel, dunkel, nächste Bäckerei, km 812 oder „2 Gels“.', 'Say for example: motivation, plan, buffer, cutoff, sleep stop, sleep earlier, climb, wind, finish, dark, next bakery, km 812 or “2 gels”.')], speak: TX('Das habe ich nicht verstanden.', 'Sorry, I didn’t get that.') });
 }
 $('askForm').addEventListener('submit', e => { e.preventDefault(); run($('q').value); });
 $('again').addEventListener('click', () => { const t = SET.tts; SET.tts = true; say(lastSpeak); SET.tts = t; });
@@ -275,7 +285,7 @@ if (SR) {
   const mic = $('mic'); mic.hidden = false; let rec = null;
   mic.addEventListener('click', () => {
     if (rec) { rec.stop(); return; }
-    rec = new SR(); rec.lang = 'de-DE'; rec.interimResults = false; rec.maxAlternatives = 1;
+    rec = new SR(); rec.lang = EN ? 'en-GB' : 'de-DE'; rec.interimResults = false; rec.maxAlternatives = 1;
     rec.onresult = e => { const t = e.results[0][0].transcript; $('q').value = t; run(t); };
     rec.onend = () => { mic.classList.remove('on'); rec = null; };
     rec.onerror = () => { mic.classList.remove('on'); rec = null; };
@@ -313,19 +323,20 @@ async function windAsk() {
   if (!plan.sections.length) return show(C.windAnswer(R, st, plan, []));
   // Testmodus: Wind von jetzt, so als würdest du gerade an dieser Stelle fahren
   const shift = SET.test.on ? Date.now() - st.now : 0, times = plan.samples.map(s => s.t + shift);
-  const note = shift && Math.abs(shift) > 30 * MIN ? 'Testmodus: Vorhersage für die echte Uhrzeit, so als würdest du jetzt an dieser Stelle fahren.' : '';
-  if (Math.max(...times) > Date.now() + (WX_DAYS() - 0.5) * 24 * H) { const l = `Eine Windvorhersage gibt es nur für die nächsten ${WX_DAYS()} Tage.` + ' Probier es im Testmodus aus, dann gilt die echte Uhrzeit.'; return show({ title: 'Wind auf der Strecke', big: '–', lines: [l], speak: l }); }
+  const note = shift && Math.abs(shift) > 30 * MIN ? TX('Testmodus: Vorhersage für die echte Uhrzeit, so als würdest du jetzt an dieser Stelle fahren.', 'Test mode: forecast for the real time, as if you were riding at this point right now.') : '';
+  const WT = TX('Wind auf der Strecke', 'Wind on the route');
+  if (Math.max(...times) > Date.now() + (WX_DAYS() - 0.5) * 24 * H) { const l = TX(`Eine Windvorhersage gibt es nur für die nächsten ${WX_DAYS()} Tage. Probier es im Testmodus aus, dann gilt die echte Uhrzeit.`, `A wind forecast is only available for the next ${WX_DAYS()} days. Try it in test mode, then the real time applies.`); return show({ title: WT, big: '–', lines: [l], speak: l }); }
   const fresh = WIND && Date.now() - WIND.at < 30 * MIN ? windFromCache(plan, times) : null;
   const wa = (...a) => ({ ...C.windAnswer(...a), src: WX_SRC() });
   if (fresh) return show(wa(R, st, plan, fresh, note));
-  show({ title: 'Wind auf der Strecke', big: '…', lines: ['Hole die Windvorhersage …'], speak: '' });
+  show({ title: WT, big: '…', lines: [TX('Hole die Windvorhersage …', 'Fetching the wind forecast …')], speak: '' });
   try {
     show(wa(R, st, plan, await windFetch(plan, times), note));
   } catch (e) {
     const old = windFromCache(plan, times);
-    if (old) return show(wa(R, st, plan, old, [note, `Kein Netz: Vorhersage von ${C.fmtClock(WIND.at)}.`].filter(Boolean).join(' ')));
-    const l = navigator.onLine ? 'Die Windvorhersage ist gerade nicht zu erreichen. Bitte gleich noch einmal.' : 'Für die Windvorhersage brauche ich Netz.';
-    show({ title: 'Wind auf der Strecke', big: '–', lines: [l], speak: l });
+    if (old) return show(wa(R, st, plan, old, [note, TX(`Kein Netz: Vorhersage von ${C.fmtClock(WIND.at)}.`, `No connection: forecast from ${C.fmtClock(WIND.at)}.`)].filter(Boolean).join(' ')));
+    const l = navigator.onLine ? TX('Die Windvorhersage ist gerade nicht zu erreichen. Bitte gleich noch einmal.', 'The wind forecast can’t be reached right now. Please try again shortly.') : TX('Für die Windvorhersage brauche ich Netz.', 'I need a connection for the wind forecast.');
+    show({ title: WT, big: '–', lines: [l], speak: l });
   }
 }
 
@@ -341,7 +352,7 @@ async function motivAsk() {
     if (plan.sections.length && Math.max(...times) < Date.now() + (WX_DAYS() - 0.5) * 24 * H) {
       let wx = WIND && Date.now() - WIND.at < 30 * MIN ? windFromCache(plan, times) : null;
       if (!wx && navigator.onLine) {
-        show({ title: 'Motivation', big: '…', lines: ['Moment …'], speak: '' });
+        show({ title: 'Motivation', big: '…', lines: [TX('Moment …', 'One moment …')], speak: '' });
         const ac = new AbortController(), to = setTimeout(() => ac.abort(), 4000);
         try { wx = await windFetch(plan, times, ac.signal); } catch (e) { wx = null; } finally { clearTimeout(to); }
       }
@@ -364,22 +375,22 @@ async function fetchTemp(lat, lon) {
     if (typeof T === 'number' && rc.km != null) { rc.temps = rc.temps.filter(x => x.km < rc.km - 0.5); rc.temps.push({ km: rc.km, T, t: Date.now() }); rc.temps = rc.temps.slice(-400); saveRoute(); render(); } } catch (e) { lastTemp = 0; }
 }
 function gpsOn(on) {
-  SET.gps = on; saveSet(); $('gpsBtn').classList.toggle('on', on); $('gpsBtn').textContent = on ? 'GPS aus' : 'GPS an';
+  SET.gps = on; saveSet(); $('gpsBtn').classList.toggle('on', on); $('gpsBtn').textContent = on ? TX('GPS aus', 'GPS off') : TX('GPS an', 'GPS on');
   if (watch != null) { navigator.geolocation.clearWatch(watch); watch = null; }
   if (!on) { $('gpsInfo').textContent = ''; return; }
-  if (!navigator.geolocation) { $('gpsInfo').textContent = 'GPS gibt es hier nicht.'; return; }
-  $('gpsInfo').textContent = 'suche GPS …';
+  if (!navigator.geolocation) { $('gpsInfo').textContent = TX('GPS gibt es hier nicht.', 'GPS is not available here.'); return; }
+  $('gpsInfo').textContent = TX('suche GPS …', 'searching for GPS …');
   watch = navigator.geolocation.watchPosition(p => {
     POS = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() }; vpShowMe();
     if (!R) return;
     const s = R.snap(POS.lat, POS.lon, race().km);
-    if (s.off) { $('gpsInfo').textContent = `${C.kmf(s.off / 1000)} km neben der Strecke, km bleibt`; return; }
-    $('gpsInfo').textContent = `GPS ${C.fmtClock(Date.now())}, ${Math.round(s.d)} m zur Strecke`;
+    if (s.off) { $('gpsInfo').textContent = TX(`${C.kmf(s.off / 1000)} km neben der Strecke, km bleibt`, `${C.kmf(s.off / 1000)} km off the route, km unchanged`); return; }
+    $('gpsInfo').textContent = TX(`GPS ${C.fmtClock(Date.now())}, ${Math.round(s.d)} m zur Strecke`, `GPS ${C.fmtClock(Date.now())}, ${Math.round(s.d)} m from route`);
     if (SET.test.on) return;
     const t = Date.now();
     if (t - lastFix > 60000 || race().km == null || Math.abs(s.km - race().km) > 2) { lastFix = t; setKm(s.km); }
     fetchTemp(POS.lat, POS.lon);
-  }, e => { $('gpsInfo').textContent = e.code === 1 ? 'GPS nicht erlaubt (Einstellungen des Handys)' : 'kein GPS-Empfang'; },
+  }, e => { $('gpsInfo').textContent = e.code === 1 ? TX('GPS nicht erlaubt (Einstellungen des Handys)', 'GPS not allowed (phone settings)') : TX('kein GPS-Empfang', 'no GPS signal'); },
   { enableHighAccuracy: false, maximumAge: 30000, timeout: 60000 });
 }
 $('gpsBtn').addEventListener('click', () => gpsOn(!SET.gps));
@@ -387,7 +398,7 @@ $('gpsBtn').addEventListener('click', () => gpsOn(!SET.gps));
 // ---------- Standort mit Strecke teilen ----------
 function shareData(gp) {
   const rc = race(), n = now(), tot = R.total, names = SET.riders.map(r => r.name).filter(Boolean);
-  const who = names.length > 2 ? names.slice(0, -1).join(', ') + ' und ' + names[names.length - 1] : names.join(' und ');
+  const und = TX(' und ', ' and '), who = names.length > 2 ? names.slice(0, -1).join(', ') + und + names[names.length - 1] : names.join(und);
   const fresh = POS && Date.now() - POS.t < 15 * MIN && !SET.test.on;
   let km = rc.km;
   if (km == null && gp) { const s = R.snap(gp.lat, gp.lon, null); if (!s.off) km = Math.round(s.km * 10) / 10; }
@@ -396,38 +407,39 @@ function shareData(gp) {
   lines.push(`📍 ${who ? who + ' · ' : ''}${ROUTE.name}`);
   if (km != null) {
     const hmLeft = R.ascAt(tot) - R.ascAt(km), pct = Math.round(km / tot * 100);
-    lines.push(`km ${C.kmi(km)} von ${C.kmi(tot)} (${pct} %), Stand ${C.fmtT(rc.km != null && rc.kmT ? rc.kmT : n)}`);
-    lines.push(`Noch ${C.kmi(tot - km)} km und ${C.hmf(hmLeft)} hm bis ins Ziel.`);
-    foot.push(`Noch ${C.kmi(tot - km)} km · ${C.hmf(hmLeft)} hm bis ins Ziel`);
-  } else lines.push(`Gesamtstrecke: ${C.kmi(tot)} km und ${C.hmf(R.ascAt(tot))} hm.`);
-  if (R.timed && before) { lines.push(`Start: ${C.fmtDate(ROUTE.start)}. Geplante Ankunft: ${C.fmtDate(ROUTE.finish)}.`); foot.push(`Start ${C.fmtDate(ROUTE.start)} · Ankunft geplant ${C.fmtDate(ROUTE.finish)}`); }
+    lines.push(TX(`km ${C.kmi(km)} von ${C.kmi(tot)} (${pct} %), Stand ${C.fmtT(rc.km != null && rc.kmT ? rc.kmT : n)}`, `km ${C.kmi(km)} of ${C.kmi(tot)} (${pct} %), as of ${C.fmtT(rc.km != null && rc.kmT ? rc.kmT : n)}`));
+    lines.push(TX(`Noch ${C.kmi(tot - km)} km und ${C.hmf(hmLeft)} hm bis ins Ziel.`, `${C.kmi(tot - km)} km and ${C.hmf(hmLeft)} m of climbing to the finish.`));
+    foot.push(TX(`Noch ${C.kmi(tot - km)} km · ${C.hmf(hmLeft)} hm bis ins Ziel`, `${C.kmi(tot - km)} km · ${C.hmf(hmLeft)} m↑ to the finish`));
+  } else lines.push(TX(`Gesamtstrecke: ${C.kmi(tot)} km und ${C.hmf(R.ascAt(tot))} hm.`, `Whole route: ${C.kmi(tot)} km and ${C.hmf(R.ascAt(tot))} m of climbing.`));
+  if (R.timed && before) { lines.push(TX(`Start: ${C.fmtDate(ROUTE.start)}. Geplante Ankunft: ${C.fmtDate(ROUTE.finish)}.`, `Start: ${C.fmtDate(ROUTE.start)}. Planned arrival: ${C.fmtDate(ROUTE.finish)}.`)); foot.push(TX(`Start ${C.fmtDate(ROUTE.start)} · Ankunft geplant ${C.fmtDate(ROUTE.finish)}`, `Start ${C.fmtDate(ROUTE.start)} · planned arrival ${C.fmtDate(ROUTE.finish)}`)); }
   else if (R.timed && km != null) {
     const sit = R.situation(n, km, rc.arrivals, rc.kmT), d = sit.delta, ni = R.nextStopIndex(km), ns = R.stops[ni];
-    const lage = sit.atStop >= 0 && !sit.overdue ? `Gerade im Schlafstopp ${sit.stop.name}, Abfahrt etwa ${C.fmtT(sit.depNew)}.` : `Lage: ${Math.abs(d) < 5 * MIN ? 'im Plan' : C.dur(d) + (d > 0 ? ' hinter dem Plan' : ' vor dem Plan')}.`;
+    const lage = sit.atStop >= 0 && !sit.overdue ? TX(`Gerade im Schlafstopp ${sit.stop.name}, Abfahrt etwa ${C.fmtT(sit.depNew)}.`, `Currently at the sleep stop ${sit.stop.name}, leaving around ${C.fmtT(sit.depNew)}.`)
+      : TX(`Lage: ${Math.abs(d) < 5 * MIN ? 'im Plan' : C.dur(d) + (d > 0 ? ' hinter dem Plan' : ' vor dem Plan')}.`, `Status: ${Math.abs(d) < 5 * MIN ? 'on plan' : C.dur(d) + (d > 0 ? ' behind plan' : ' ahead of plan')}.`);
     lines.push(lage);
-    if (ns && !(sit.atStop >= 0 && !sit.overdue)) lines.push(`Nächster Schlafstopp: ${ns.name} (km ${C.kmi(ns.km)}), Ankunft etwa ${C.fmtT(R.eta(km, d, ns.km, 0, n))}.`);
+    if (ns && !(sit.atStop >= 0 && !sit.overdue)) lines.push(TX(`Nächster Schlafstopp: ${ns.name} (km ${C.kmi(ns.km)}), Ankunft etwa ${C.fmtT(R.eta(km, d, ns.km, 0, n))}.`, `Next sleep stop: ${ns.name} (km ${C.kmi(ns.km)}), arriving around ${C.fmtT(R.eta(km, d, ns.km, 0, n))}.`));
     const fin = R.eta(km, d, tot, 0, n);
-    lines.push(`Ankunft im Ziel etwa ${C.fmtDate(fin)}.`);
-    foot.push(`Ankunft im Ziel etwa ${C.fmtDate(fin)}` + (Math.abs(d) >= 5 * MIN ? ` · ${C.dur(d)} ${d > 0 ? 'hinter' : 'vor'} Plan` : ' · im Plan'));
+    lines.push(TX(`Ankunft im Ziel etwa ${C.fmtDate(fin)}.`, `Finish around ${C.fmtDate(fin)}.`));
+    foot.push(TX(`Ankunft im Ziel etwa ${C.fmtDate(fin)}`, `Finish around ${C.fmtDate(fin)}`) + (Math.abs(d) >= 5 * MIN ? ` · ${C.dur(d)} ${d > 0 ? TX('hinter', 'behind') : TX('vor', 'ahead of')} Plan` : TX(' · im Plan', ' · on plan')));
   }
-  if (pos) lines.push(`Position auf der Karte: https://maps.google.com/?q=${pos[0].toFixed(5)},${pos[1].toFixed(5)}`);
-  lines.push(km != null ? 'Im Bild: die ganze Strecke, mein Standort (blauer Punkt) und wo ich im Höhenprofil bin.' : 'Im Bild: die ganze Strecke mit Höhenprofil.');
-  if (SET.test.on) lines.unshift('(Testmodus, keine echte Position)');
+  if (pos) lines.push(TX(`Position auf der Karte: https://maps.google.com/?q=${pos[0].toFixed(5)},${pos[1].toFixed(5)}`, `Position on the map: https://maps.google.com/?q=${pos[0].toFixed(5)},${pos[1].toFixed(5)}`));
+  lines.push(km != null ? TX('Im Bild: die ganze Strecke, mein Standort (blauer Punkt) und wo ich im Höhenprofil bin.', 'In the picture: the whole route, my location (blue dot) and where I am on the elevation profile.') : TX('Im Bild: die ganze Strecke mit Höhenprofil.', 'In the picture: the whole route with elevation profile.'));
+  if (SET.test.on) lines.unshift(TX('(Testmodus, keine echte Position)', '(test mode, not a real position)'));
   const step = Math.max(1, Math.round(R.N / 3000)), pts = [];
   for (let i = 0; i < R.N; i += step) pts.push([R.T.lat[i], R.T.lon[i]]);
   pts.push([R.T.lat[R.N - 1], R.T.lon[R.N - 1]]);
-  foot.push(`Stand ${C.fmtT(n)} · Tonttu Cycling`);
+  foot.push(TX(`Stand ${C.fmtT(n)} · Tonttu Cycling`, `As of ${C.fmtT(n)} · Tonttu Cycling`));
   return {
     title: `${ROUTE.name}${km != null ? ' · km ' + C.kmi(km) : ''}`,
     text: lines.join('\n'),
     gpxName: ROUTE.name,
     gpxPts: () => Array.from({ length: R.N }, (_, i) => [R.T.lat[i], R.T.lon[i], R.T.ele[i]]),
-    img: { title: ROUTE.name, big: km != null ? `km ${C.kmi(km)} von ${C.kmi(tot)} · ${Math.round(km / tot * 100)} %` : `${C.kmi(tot)} km · ${C.hmf(R.ascAt(tot))} hm`,
-      sub: (who ? who + ' · ' : '') + `Stand ${C.fmtT(n)}${SET.test.on ? ' (Test)' : ''}`, foot,
-      pts, kmStep: STEP * step, ele: R.T.ele, eleStep: STEP, total: tot, km, pos: km != null || pos ? pos : null, posLabel: km != null ? `km ${C.kmi(km)}` : 'hier',
+    img: { title: ROUTE.name, big: km != null ? TX(`km ${C.kmi(km)} von ${C.kmi(tot)} · ${Math.round(km / tot * 100)} %`, `km ${C.kmi(km)} of ${C.kmi(tot)} · ${Math.round(km / tot * 100)} %`) : `${C.kmi(tot)} km · ${C.hmf(R.ascAt(tot))} ${TX('hm', 'm↑')}`,
+      sub: (who ? who + ' · ' : '') + TX(`Stand ${C.fmtT(n)}`, `As of ${C.fmtT(n)}`) + (SET.test.on ? ' (Test)' : ''), foot,
+      pts, kmStep: STEP * step, ele: R.T.ele, eleStep: STEP, total: tot, km, pos: km != null || pos ? pos : null, posLabel: km != null ? `km ${C.kmi(km)}` : TX('hier', 'here'),
       stops: R.stops.map(s => { const [lat, lon] = R.posAt(s.km); return { lat, lon, km: s.km, name: s.name.split(/[ ,]/)[0] }; }),
       map: MAPP() && SET.mapInfo ? { url: `${MAPP()}/v1/map/{z}/{x}/{y}.mvt?v=${encodeURIComponent(SET.mapInfo.file)}`, maxzoom: SET.mapInfo.maxzoom } : null,
-      profRight: `${C.kmi(tot)} km · ${C.kmi(R.ascAt(tot))} hm` }
+      profRight: `${C.kmi(tot)} km · ${C.kmi(R.ascAt(tot))} ${TX('hm', 'm↑')}` }
   };
 }
 $('shareBtn').addEventListener('click', () => {
@@ -452,50 +464,52 @@ function addFood(r, items) {
 function renderRider() {
   const r = curRider(); if (!r || !ROUTE) return;
   const t = now(), rc = race(), log = foodLog(r), n = C.nutrition(R, r, rc.km, t, rc.arrivals, rc.temps, ROUTE.draft, log);
-  $('nTitle').textContent = `${r.name}: Energie-Bilanz`;
-  if (!r.weight) { $('nBig').textContent = 'Gewicht fehlt'; $('nNote').textContent = 'In den Einstellungen (⚙) beim Fahrer eintragen oder aus intervals.icu holen.'; }
-  else if (rc.km == null) { $('nBig').textContent = '–'; $('nNote').textContent = 'Im Reiter „Overview“ GPS einschalten, dann rechnet die App den Verbrauch.'; }
+  $('nTitle').textContent = `${r.name}: ${TX('Energie-Bilanz', 'energy balance')}`;
+  if (!r.weight) { $('nBig').textContent = TX('Gewicht fehlt', 'Weight missing'); $('nNote').textContent = TX('In den Einstellungen (⚙) beim Fahrer eintragen oder aus intervals.icu holen.', 'Enter it under rider in the settings (⚙) or fetch it from intervals.icu.'); }
+  else if (rc.km == null) { $('nBig').textContent = '–'; $('nNote').textContent = TX('Im Reiter „Overview“ GPS einschalten, dann rechnet die App den Verbrauch.', 'Switch on GPS in the “Overview” tab, then the app calculates what you burn.'); }
   else { $('nBig').textContent = n.deficit > 0 ? `−${C.kc(n.deficit)} kcal` : `+${C.kc(-n.deficit)} kcal`;
-    $('nNote').textContent = (n.deficit > 0 ? 'Defizit' : 'Überschuss') + ` bis km ${C.kmi(rc.km)}, grobe Schätzung` + (n.unknown ? `. ${n.unknown} Einträge ohne Kalorien zählen nicht mit.` : '.'); }
+    $('nNote').textContent = TX((n.deficit > 0 ? 'Defizit' : 'Überschuss') + ` bis km ${C.kmi(rc.km)}, grobe Schätzung` + (n.unknown ? `. ${n.unknown} Einträge ohne Kalorien zählen nicht mit.` : '.'),
+      (n.deficit > 0 ? 'Deficit' : 'Surplus') + ` up to km ${C.kmi(rc.km)}, rough estimate` + (n.unknown ? `. ${n.unknown} entries without calories are not counted.` : '.')); }
   $('nUsed').textContent = r.weight && rc.km != null ? `≈ ${C.kc(n.used)} kcal` : '–';
   $('nAte').textContent = `${C.kc(n.ate)} kcal`;
-  $('nHour').textContent = `${C.kc(n.hour)} g`; $('nHourLab').textContent = `KH letzte Stunde, Ziel ${n.khHour[0]}–${n.khHour[1]} g`;
+  $('nHour').textContent = `${C.kc(n.hour)} g`; $('nHourLab').textContent = TX(`KH letzte Stunde, Ziel ${n.khHour[0]}–${n.khHour[1]} g`, `carbs last hour, target ${n.khHour[0]}–${n.khHour[1]} g`);
   const hb = $('nHourBar'); hb.style.width = Math.min(100, n.hour / n.khHour[1] * 100) + '%'; hb.className = n.hour >= n.khHour[0] ? 'ok' : '';
-  $('nKh').textContent = `${C.kc(n.kh)} g`; $('nKhLab').textContent = n.rh ? `KH gesamt, Ziel ${C.kc(n.khTarget[0])}–${C.kc(n.khTarget[1])} g` : 'KH gesamt';
+  $('nKh').textContent = `${C.kc(n.kh)} g`; $('nKhLab').textContent = n.rh ? TX(`KH gesamt, Ziel ${C.kc(n.khTarget[0])}–${C.kc(n.khTarget[1])} g`, `carbs total, target ${C.kc(n.khTarget[0])}–${C.kc(n.khTarget[1])} g`) : TX('KH gesamt', 'carbs total');
   const kb = $('nKhBar'); kb.style.width = n.rh ? Math.min(100, n.kh / n.khTarget[1] * 100) + '%' : '0%'; kb.className = n.rh && n.kh >= n.khTarget[0] ? 'ok' : '';
   const cnt = {}; log.forEach(e => { if (t - e.t <= H) cnt[e.name] = (cnt[e.name] || 0) + (e.qty || 1); });
-  $('packGrid').innerHTML = packSorted().map(p => `<button type="button" data-id="${esc(p.id)}">${esc(p.name)}<small>${C.kc(p.kh)} g KH · ${C.kc(p.kcal)} kcal${cnt[p.name] ? ` · ${num(cnt[p.name])}× in 1 h` : ''}</small></button>`).join('') ||
-    '<p class="hint">Noch keine Buttons. Unten frei eingeben und „Als Button merken“ wählen, oder in den Einstellungen anlegen.</p>';
+  $('packGrid').innerHTML = packSorted().map(p => `<button type="button" data-id="${esc(p.id)}">${esc(p.name)}<small>${C.kc(p.kh)} g ${TX('KH', 'carbs')} · ${C.kc(p.kcal)} kcal${cnt[p.name] ? ` · ${num(cnt[p.name])}× in 1 h` : ''}</small></button>`).join('') ||
+    `<p class="hint">${TX('Noch keine Buttons. Unten frei eingeben und „Als Button merken“ wählen, oder in den Einstellungen anlegen.', 'No buttons yet. Type below and choose “Save as button”, or create them in the settings.')}</p>`;
   const last = [...log].sort((a, b) => b.t - a.t).slice(0, 40);
-  $('logList').innerHTML = last.length ? last.map(e => `<li><span class="t">${C.fmtClock(e.t)}${e.km != null ? `<br>km ${C.kmi(e.km)}` : ''}</span><span>${esc((e.qty && e.qty !== 1 ? num(e.qty) + '× ' : '') + e.name)}</span><span class="v">${e.kcal == null ? '? kcal' : C.kc(e.kcal) + ' kcal'} · ${e.kh == null ? '?' : C.kc(e.kh)} g</span><button type="button" data-del="${e.id}" aria-label="Eintrag löschen">×</button></li>`).join('') : '<li><span></span><span class="t">Noch nichts eingetragen.</span></li>';
+  $('logList').innerHTML = last.length ? last.map(e => `<li><span class="t">${C.fmtClock(e.t)}${e.km != null ? `<br>km ${C.kmi(e.km)}` : ''}</span><span>${esc((e.qty && e.qty !== 1 ? num(e.qty) + '× ' : '') + e.name)}</span><span class="v">${e.kcal == null ? '? kcal' : C.kc(e.kcal) + ' kcal'} · ${e.kh == null ? '?' : C.kc(e.kh)} g</span><button type="button" data-del="${e.id}" aria-label="${TX('Eintrag löschen', 'Delete entry')}">×</button></li>`).join('') : `<li><span></span><span class="t">${TX('Noch nichts eingetragen.', 'Nothing logged yet.')}</span></li>`;
   const m = r.model || C.MODEL_DEFAULT;
-  $('modelNote').textContent = `Verbrauch: ${m.src === 'intervals.icu' ? `kalibriert aus ${m.n} langen Fahrten in intervals.icu (Abweichung im Schnitt ${m.err} %)` : 'Standardwerte, in den Einstellungen mit intervals.icu kalibrierbar'}. Je km ${String(m.a).replace('.', ',')} kJ bei 15 °C, je Höhenmeter ${String(m.b).replace('.', ',')} kJ${ROUTE.draft ? ', Windschatten −8 %' : ''}, dazu Grundumsatz in den Schlafstopps.`;
+  $('modelNote').textContent = TX(`Verbrauch: ${m.src === 'intervals.icu' ? `kalibriert aus ${m.n} langen Fahrten in intervals.icu (Abweichung im Schnitt ${m.err} %)` : 'Standardwerte, in den Einstellungen mit intervals.icu kalibrierbar'}. Je km ${String(m.a).replace('.', ',')} kJ bei 15 °C, je Höhenmeter ${String(m.b).replace('.', ',')} kJ${ROUTE.draft ? ', Windschatten −8 %' : ''}, dazu Grundumsatz in den Schlafstopps.`,
+    `Energy use: ${m.src === 'intervals.icu' ? `calibrated from ${m.n} long rides in intervals.icu (average deviation ${m.err} %)` : 'default values, can be calibrated with intervals.icu in the settings'}. ${m.a} kJ per km at 15 °C, ${m.b} kJ per metre of climbing${ROUTE.draft ? ', drafting −8 %' : ''}, plus basal metabolism at the sleep stops.`);
 }
 // Tippen trägt ein, langes Drücken fragt nach Entfernen
 let lpTimer = null, lpFired = false;
 $('packGrid').addEventListener('pointerdown', e => { const b = e.target.closest('button'); if (!b) return; lpFired = false;
-  lpTimer = setTimeout(() => { lpFired = true; b.classList.add('del'); b.dataset.confirm = '1'; const old = b.innerHTML; b.innerHTML = 'Entfernen?<small>Nochmal tippen = ja</small>'; setTimeout(() => { if (b.isConnected && b.dataset.confirm) { delete b.dataset.confirm; b.classList.remove('del'); b.innerHTML = old; } }, 3500); }, 650); });
+  lpTimer = setTimeout(() => { lpFired = true; b.classList.add('del'); b.dataset.confirm = '1'; const old = b.innerHTML; b.innerHTML = TX('Entfernen?<small>Nochmal tippen = ja</small>', 'Remove?<small>Tap again = yes</small>'); setTimeout(() => { if (b.isConnected && b.dataset.confirm) { delete b.dataset.confirm; b.classList.remove('del'); b.innerHTML = old; } }, 3500); }, 650); });
 ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => $('packGrid').addEventListener(ev, () => clearTimeout(lpTimer)));
 $('packGrid').addEventListener('contextmenu', e => e.preventDefault());
 $('packGrid').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (lpFired) { lpFired = false; return; }
   const id = b.dataset.id, p = SET.pack.find(x => x.id === id); if (!p) return;
-  if (b.dataset.confirm) { SET.pack = SET.pack.filter(x => x.id !== id); saveSet(); renderRider(); say(`${p.name} entfernt.`); return; }
+  if (b.dataset.confirm) { SET.pack = SET.pack.filter(x => x.id !== id); saveSet(); renderRider(); say(TX(`${p.name} entfernt.`, `${p.name} removed.`)); return; }
   addFood(curRider(), [{ name: p.name, qty: 1, kcal: p.kcal, kh: p.kh, pack: p.id }]);
   const nb = $('packGrid').querySelector(`[data-id="${CSS.escape(id)}"]`); if (nb) { nb.classList.add('hit'); setTimeout(() => nb.classList.remove('hit'), 600); }
-  say(`${p.name} eingetragen.`);
+  say(TX(`${p.name} eingetragen.`, `${p.name} logged.`));
 });
 $('logList').addEventListener('click', e => { const b = e.target.closest('[data-del]'); if (!b) return; const r = curRider(); race().food[r.id] = foodLog(r).filter(x => String(x.id) !== b.dataset.del); saveRoute(); renderRider(); });
-$('logClear').addEventListener('click', e => { const b = e.target; if (b.dataset.sure) { race().food[curRider().id] = []; saveRoute(); renderRider(); b.textContent = 'Einträge dieses Fahrers löschen'; delete b.dataset.sure; }
-  else { b.dataset.sure = 1; b.textContent = 'Wirklich alle löschen?'; setTimeout(() => { if (b.dataset.sure) { delete b.dataset.sure; b.textContent = 'Einträge dieses Fahrers löschen'; } }, 4000); } });
+$('logClear').addEventListener('click', e => { const b = e.target; if (b.dataset.sure) { race().food[curRider().id] = []; saveRoute(); renderRider(); b.textContent = TX('Einträge dieses Fahrers löschen', 'Delete this rider’s entries'); delete b.dataset.sure; }
+  else { b.dataset.sure = 1; b.textContent = TX('Wirklich alle löschen?', 'Really delete all?'); setTimeout(() => { if (b.dataset.sure) { delete b.dataset.sure; b.textContent = TX('Einträge dieses Fahrers löschen', 'Delete this rider’s entries'); } }, 4000); } });
 function showPreview() {
   const box = $('preview');
   if (!pending.length) { box.textContent = ''; return; }
-  box.innerHTML = pending.map((p, i) => `<div class="pr"><span>${esc((p.qty !== 1 ? num(p.qty) + '× ' : '') + p.name)}${p.known ? '' : ' <small class="hint">unbekannt, Werte eintragen</small>'}</span>
-    <input data-pv="${i}" data-f="kcal" type="number" inputmode="decimal" placeholder="kcal" value="${p.kcal ?? ''}" aria-label="Kalorien"><input data-pv="${i}" data-f="kh" type="number" inputmode="decimal" placeholder="KH g" value="${p.kh ?? ''}" aria-label="Kohlenhydrate">
-    ${p.pack ? '' : `<label><input type="checkbox" data-keep="${i}"${p.keep ? ' checked' : ''}> Als Button merken (Werte je ${p.qty !== 1 ? 'Portion' : 'Stück'})</label>`}</div>`).join('') +
-    `<div class="row"><button type="button" class="main" id="pvOk">Für ${esc(curRider().name)} eintragen</button><button type="button" id="pvNo">Verwerfen</button></div>`;
+  box.innerHTML = pending.map((p, i) => `<div class="pr"><span>${esc((p.qty !== 1 ? num(p.qty) + '× ' : '') + p.name)}${p.known ? '' : ` <small class="hint">${TX('unbekannt, Werte eintragen', 'unknown, enter values')}</small>`}</span>
+    <input data-pv="${i}" data-f="kcal" type="number" inputmode="decimal" placeholder="kcal" value="${p.kcal ?? ''}" aria-label="${TX('Kalorien', 'Calories')}"><input data-pv="${i}" data-f="kh" type="number" inputmode="decimal" placeholder="${TX('KH g', 'carbs g')}" value="${p.kh ?? ''}" aria-label="${TX('Kohlenhydrate', 'Carbohydrates')}">
+    ${p.pack ? '' : `<label><input type="checkbox" data-keep="${i}"${p.keep ? ' checked' : ''}> ${TX(`Als Button merken (Werte je ${p.qty !== 1 ? 'Portion' : 'Stück'})`, `Save as button (values per ${p.qty !== 1 ? 'serving' : 'item'})`)}</label>`}</div>`).join('') +
+    `<div class="row"><button type="button" class="main" id="pvOk">${TX(`Für ${esc(curRider().name)} eintragen`, `Log for ${esc(curRider().name)}`)}</button><button type="button" id="pvNo">${TX('Verwerfen', 'Discard')}</button></div>`;
 }
 $('preview').addEventListener('change', e => {
   const k = e.target.dataset.keep; if (k != null) { pending[k].keep = e.target.checked; return; }
@@ -507,7 +521,7 @@ $('preview').addEventListener('click', e => {
       if (!SET.pack.some(p => C.norm(p.name) === C.norm(name))) { const np = { id: 'u-' + uid(), name, kh: Math.round((x.kh || 0) / q), kcal: Math.round(x.kcal / q) }; SET.pack.push(np); x.pack = np.id; } });
     addFood(curRider(), items);
     const k = items.reduce((a, x) => a + (x.kcal || 0), 0), g = items.reduce((a, x) => a + (x.kh || 0), 0);
-    say(`Eingetragen, etwa ${C.kc(k)} Kilokalorien und ${C.kc(g)} Gramm Kohlenhydrate.`);
+    say(TX(`Eingetragen, etwa ${C.kc(k)} Kilokalorien und ${C.kc(g)} Gramm Kohlenhydrate.`, `Logged, about ${C.kc(k)} kilocalories and ${C.kc(g)} grams of carbohydrates.`));
   }
   if (e.target.id === 'pvNo') { pending = []; $('preview').textContent = ''; }
 });
@@ -517,13 +531,14 @@ function foodCommand(text) {
   let s = C.norm(text), r = SET.tab.startsWith('r:') ? curRider() : SET.riders[0];
   for (const x of SET.riders) { const nm = C.norm(x.name || ''); if (nm && s.startsWith(nm + ' ')) { r = x; s = s.slice(nm.length).replace(/^[:,]?\s*/, ''); } }
   if (!r) return false;
-  s = s.replace(/\b(habe|hab|ich|wir|gerade|eben)\b/g, ' ').replace(/\b(gegessen|getrunken|eintragen|essen)\b\s*$/, '').trim();
-  if (!s || /^(wann|wie|was|wo|wieviel|wie viel|nächst)/.test(s)) return false;
+  s = s.replace(/\b(habe|hab|ich|wir|gerade|eben|i|we|just|have|had)\b/g, ' ').replace(/\b(gegessen|getrunken|eintragen|essen|ate|eaten|drank|drunk|log)\b\s*$/, '').trim();
+  if (!s || /^(wann|wie|was|wo|wieviel|wie viel|nächst|when|how|what|where|next)/.test(s)) return false;
   const items = C.parseFood(s, SET.pack);
   if (!items.length || !items.every(x => x.known)) return false;
   addFood(r, items);
   const k = items.reduce((a, x) => a + (x.kcal || 0), 0);
-  show({ title: 'Eingetragen', big: `+${C.kc(k)} kcal`, lines: [`${r.name}: ${items.map(x => (x.qty !== 1 ? num(x.qty) + '× ' : '') + x.name).join(', ')}. Etwa ${C.kc(k)} kcal und ${C.kc(items.reduce((a, x) => a + (x.kh || 0), 0))} g Kohlenhydrate.`], speak: `Eingetragen für ${r.name}, etwa ${C.kc(k)} Kilokalorien.` });
+  const g = C.kc(items.reduce((a, x) => a + (x.kh || 0), 0)), what = items.map(x => (x.qty !== 1 ? num(x.qty) + '× ' : '') + x.name).join(', ');
+  show({ title: TX('Eingetragen', 'Logged'), big: `+${C.kc(k)} kcal`, lines: [TX(`${r.name}: ${what}. Etwa ${C.kc(k)} kcal und ${g} g Kohlenhydrate.`, `${r.name}: ${what}. About ${C.kc(k)} kcal and ${g} g of carbohydrates.`)], speak: TX(`Eingetragen für ${r.name}, etwa ${C.kc(k)} Kilokalorien.`, `Logged for ${r.name}, about ${C.kc(k)} kilocalories.`) });
   return true;
 }
 
@@ -648,7 +663,7 @@ async function vpDownload(want) {
     if (!live()) break;
     const blocks = rest.slice(g, g + GROUP).filter(b => !done.has(b));
     if (!blocks.length) continue;
-    if (!navigator.onLine) { D.err = 'Kein Netz. Das Laden geht weiter, sobald du wieder Empfang hast und die App offen ist.'; break; }
+    if (!navigator.onLine) { D.err = TX('Kein Netz. Das Laden geht weiter, sobald du wieder Empfang hast und die App offen ist.', 'No connection. Loading continues as soon as you have signal again and the app is open.'); break; }
     try {
       const res = await ovpFetch(blocks, D.ac.signal); fails = 0; D.err = '';
       // Ortsnamen (nur Overpass) für Läden ohne Adresse, damit der Google-Maps-Link den Laden im richtigen Ort sucht
@@ -658,8 +673,8 @@ async function vpDownload(want) {
       await commit(blocks);
     } catch (e) {
       if (!live()) break;
-      fails++; D.err = 'OpenStreetMap ist gerade überlastet, ich versuche es weiter …'; vpStatus();
-      if (fails >= (want ? 3 : 6)) { D.err = want ? 'OpenStreetMap antwortet nicht. Ich versuche es beim nächsten Verschieben der Karte wieder.' : 'OpenStreetMap antwortet nicht. „Weiter laden“ tippen oder später nochmal.'; break; }
+      fails++; D.err = TX('OpenStreetMap ist gerade überlastet, ich versuche es weiter …', 'OpenStreetMap is overloaded right now, I’ll keep trying …'); vpStatus();
+      if (fails >= (want ? 3 : 6)) { D.err = want ? TX('OpenStreetMap antwortet nicht. Ich versuche es beim nächsten Verschieben der Karte wieder.', 'OpenStreetMap is not responding. I’ll try again the next time you move the map.') : TX('OpenStreetMap antwortet nicht. „Weiter laden“ tippen oder später nochmal.', 'OpenStreetMap is not responding. Tap “Continue loading” or try again later.'); break; }
       await new Promise(r => { const t = setTimeout(r, 15000 * fails); D.ac.signal.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); }); g -= GROUP;
     }
   }
@@ -675,19 +690,20 @@ function vpStatus() {
   const doneN = p ? p.done.length : 0, complete = p && doneN >= NB;
   let html = '';
   if (vpOnline()) {
-    if (d && d.running) html = `<p class="hint"><b>Lade Orte für diesen Abschnitt …</b>${d.err ? ' ' + esc(d.err) : ''}</p>`;
-    else if (!navigator.onLine) html = `<p class="hint">Kein Netz: Du siehst nur Orte, die schon geladen sind.</p>`;
+    if (d && d.running) html = `<p class="hint"><b>${TX('Lade Orte für diesen Abschnitt …', 'Loading places for this section …')}</b>${d.err ? ' ' + esc(d.err) : ''}</p>`;
+    else if (!navigator.onLine) html = `<p class="hint">${TX('Kein Netz: Du siehst nur Orte, die schon geladen sind.', 'No connection: you only see places that are already loaded.')}</p>`;
     else if (d && d.err) html = `<p class="hint">${esc(d.err)}</p>`;
-  } else if (d && d.running) html = `<div class="box"><b>Lade Verpflegungsorte … ${Math.round(doneN / NB * 100)} %</b><div class="prog"><i style="width:${doneN / NB * 100}%"></i></div><p class="hint">${C.kmi(doneN * 5)} von ${C.kmi(R.total)} km. Die App kann dabei offen bleiben und benutzt werden.${d.err ? ' ' + esc(d.err) : ''}</p></div>`;
-  else if (!complete) html = `<div class="box"><b>${doneN ? `Verpflegungsorte für ${C.kmi(doneN * 5)} von ${C.kmi(R.total)} km geladen` : 'Verpflegungsorte noch nicht geladen'}</b><p class="hint">Einmal mit Netz laden, danach gehen sie auch offline. ${POIP() ? 'Dauert meist nur Sekunden.' : 'Dauert je nach Strecke einige Minuten.'}${d && d.err ? ' ' + esc(d.err) : ''}</p><div class="row"><button type="button" class="main" data-dl="1">${doneN ? 'Weiter laden' : 'Jetzt laden'}</button></div></div>`;
-  if (p && doneN) html += `<p class="hint">Orte: © OpenStreetMap-Mitwirkende${PLP() ? ' · Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a>' : ''} · Refill-Stationen: <a href="${KVM_LINK}" target="_blank" rel="noopener">Karte von morgen</a> (ODbL)</p>`;
+  } else if (d && d.running) html = `<div class="box"><b>${TX('Lade Verpflegungsorte …', 'Loading refill places …')} ${Math.round(doneN / NB * 100)} %</b><div class="prog"><i style="width:${doneN / NB * 100}%"></i></div><p class="hint">${TX(`${C.kmi(doneN * 5)} von ${C.kmi(R.total)} km. Die App kann dabei offen bleiben und benutzt werden.`, `${C.kmi(doneN * 5)} of ${C.kmi(R.total)} km. You can keep the app open and use it meanwhile.`)}${d.err ? ' ' + esc(d.err) : ''}</p></div>`;
+  else if (!complete) html = `<div class="box"><b>${doneN ? TX(`Verpflegungsorte für ${C.kmi(doneN * 5)} von ${C.kmi(R.total)} km geladen`, `Refill places loaded for ${C.kmi(doneN * 5)} of ${C.kmi(R.total)} km`) : TX('Verpflegungsorte noch nicht geladen', 'Refill places not loaded yet')}</b><p class="hint">${TX('Einmal mit Netz laden, danach gehen sie auch offline.', 'Load once with a connection, after that they also work offline.')} ${POIP() ? TX('Dauert meist nur Sekunden.', 'Usually takes just seconds.') : TX('Dauert je nach Strecke einige Minuten.', 'Takes a few minutes depending on the route.')}${d && d.err ? ' ' + esc(d.err) : ''}</p><div class="row"><button type="button" class="main" data-dl="1">${doneN ? TX('Weiter laden', 'Continue loading') : TX('Jetzt laden', 'Load now')}</button></div></div>`;
+  if (p && doneN) html += `<p class="hint">${TX('Orte: © OpenStreetMap-Mitwirkende', 'Places: © OpenStreetMap contributors')}${PLP() ? ' · Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a>' : ''} · ${TX('Refill-Stationen', 'Refill stations')}: <a href="${KVM_LINK}" target="_blank" rel="noopener">Karte von morgen</a> (ODbL)</p>`;
   box.innerHTML = html;
-  const modeHtml = `<div class="chips seg" role="group" aria-label="Verpflegungsorte laden"><button type="button" data-vpmode="all" aria-pressed="${!vpOnline()}">Ganze Strecke vorab</button><button type="button" data-vpmode="view" aria-pressed="${vpOnline()}">Nur online im Ausschnitt</button></div>` +
-    `<p class="hint">${vpOnline() ? 'Die App lädt Orte erst, wenn sie gebraucht werden: für den Kartenausschnitt und die Vorausschau. Ohne Netz siehst du nur, was schon geladen ist.' : 'Die App lädt einmal alle Orte entlang der Strecke. Danach gehen sie auch ohne Netz.'}</p>`;
-  if (set && vpOnline()) { set.innerHTML = modeHtml + `<p class="hint">Geladen: Orte für ${C.kmi(Math.min(R.total, doneN * 5))} von ${C.kmi(R.total)} km${p && doneN ? `, ${C.kc(p.e.length)} Orte` : ''}.</p>` +
-    (p && doneN ? '<div class="row"><button type="button" data-dl="del">Orte löschen</button></div>' : ''); return; }
-  if (set) set.innerHTML = modeHtml + (complete ? `Alle Orte geladen: ${C.kc(p.e.length)} Orte, Stand ${new Date(p.built).toLocaleDateString('de-DE')}.` : html ? '' : '') +
-    `<div class="row">${complete ? '<button type="button" data-dl="new">Neu laden (aktualisieren)</button>' : d && d.running ? '' : `<button type="button" class="main" data-dl="1">${doneN ? 'Weiter laden' : 'Jetzt laden'}</button>`}${p && doneN ? '<button type="button" data-dl="del">Orte löschen</button>' : ''}</div>` + (d && d.running ? `<div class="prog"><i style="width:${doneN / NB * 100}%"></i></div>` : '');
+  const modeHtml = `<div class="chips seg" role="group" aria-label="${TX('Verpflegungsorte laden', 'Load refill places')}"><button type="button" data-vpmode="all" aria-pressed="${!vpOnline()}">${TX('Ganze Strecke vorab', 'Whole route in advance')}</button><button type="button" data-vpmode="view" aria-pressed="${vpOnline()}">${TX('Nur online im Ausschnitt', 'Online only, map view')}</button></div>` +
+    `<p class="hint">${vpOnline() ? TX('Die App lädt Orte erst, wenn sie gebraucht werden: für den Kartenausschnitt und die Vorausschau. Ohne Netz siehst du nur, was schon geladen ist.', 'The app only loads places when they are needed: for the map view and the look-ahead. Without a connection you only see what is already loaded.') : TX('Die App lädt einmal alle Orte entlang der Strecke. Danach gehen sie auch ohne Netz.', 'The app loads all places along the route once. After that they also work offline.')}</p>`;
+  const delBtn = `<button type="button" data-dl="del">${TX('Orte löschen', 'Delete places')}</button>`, more = doneN ? TX('Weiter laden', 'Continue loading') : TX('Jetzt laden', 'Load now');
+  if (set && vpOnline()) { set.innerHTML = modeHtml + `<p class="hint">${TX(`Geladen: Orte für ${C.kmi(Math.min(R.total, doneN * 5))} von ${C.kmi(R.total)} km`, `Loaded: places for ${C.kmi(Math.min(R.total, doneN * 5))} of ${C.kmi(R.total)} km`)}${p && doneN ? `, ${C.kc(p.e.length)} ${TX('Orte', 'places')}` : ''}.</p>` +
+    (p && doneN ? `<div class="row">${delBtn}</div>` : ''); return; }
+  if (set) set.innerHTML = modeHtml + (complete ? TX(`Alle Orte geladen: ${C.kc(p.e.length)} Orte, Stand ${new Date(p.built).toLocaleDateString(LOC)}.`, `All places loaded: ${C.kc(p.e.length)} places, as of ${new Date(p.built).toLocaleDateString(LOC)}.`) : html ? '' : '') +
+    `<div class="row">${complete ? `<button type="button" data-dl="new">${TX('Neu laden (aktualisieren)', 'Reload (update)')}</button>` : d && d.running ? '' : `<button type="button" class="main" data-dl="1">${more}</button>`}${p && doneN ? delBtn : ''}</div>` + (d && d.running ? `<div class="prog"><i style="width:${doneN / NB * 100}%"></i></div>` : '');
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-dl]'); if (!b) return;
   if (b.dataset.dl === 'new') { ROUTE.pois = null; POIS = null; }
@@ -701,7 +717,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-vpmo
 // ---------- Offline-Pakete (ganze Regionen) ----------
 // SET.vp.packs: { Region-ID: Stand des Index beim Laden }. Die Regionen der aktiven Strecke stehen oben und sind vorgewählt.
 let packDl = null; // { ids, done, total, err }
-const mb = b => !b ? 'keine Orte' : b < 1e5 ? 'unter 0,1 MB' : `${String((b / 1e6).toFixed(1)).replace('.', ',')} MB`;
+const mb = b => !b ? TX('keine Orte', 'no places') : b < 1e5 ? TX('unter 0,1 MB', 'under 0.1 MB') : `${String((b / 1e6).toFixed(1)).replace('.', EN ? '.' : ',')} MB`;
 function routeRegions(idx) {
   if (!R) return [];
   const NB = Math.ceil((R.N - 1) / BLK), keys = new Set();
@@ -715,29 +731,29 @@ async function renderPacks(msg) {
   if (!$('poiPacks')) return;
   const packs = SET.vp.packs || {}, mine = routeRegions(idx), sel = new Set(box.dataset.sel ? JSON.parse(box.dataset.sel) : mine.filter(id => packs[id] !== idx.built));
   const row = r => { const have = packs[r.id], old = have && have !== idx.built;
-    return `<label class="pk"><input type="checkbox" data-pk="${esc(r.id)}"${sel.has(r.id) ? ' checked' : ''}${packDl ? ' disabled' : ''}> <span>${esc(r.name)} <small>${mb(r.bytes)}${have ? (old ? ' · geladen, neuer Stand da' : ' · ✓ geladen') : ''}</small></span></label>`; };
+    return `<label class="pk"><input type="checkbox" data-pk="${esc(r.id)}"${sel.has(r.id) ? ' checked' : ''}${packDl ? ' disabled' : ''}> <span>${esc(r.name)} <small>${mb(r.bytes)}${have ? (old ? TX(' · geladen, neuer Stand da', ' · loaded, update available') : TX(' · ✓ geladen', ' · ✓ loaded')) : ''}</small></span></label>`; };
   const byId = new Map(idx.regions.map(r => [r.id, r])), mineR = mine.map(id => byId.get(id)), other = idx.regions.filter(r => !mine.includes(r.id));
   const selBytes = [...sel].reduce((a, id) => a + (byId.has(id) ? byId.get(id).bytes : 0), 0), haveIds = Object.keys(packs).filter(id => byId.has(id));
-  box.innerHTML = `<details class="box"${packDl || box.dataset.open ? ' open' : ''}><summary>Offline-Pakete nach Region</summary>
-    <p class="hint">Ganze Regionen aufs Handy laden. Dann findet die App Orte auch ohne Netz und für neue Strecken in diesen Regionen sofort. Stand der Daten: ${new Date(idx.built).toLocaleDateString('de-DE')}.</p>
-    ${mineR.length ? `<div class="fld"><span>Regionen dieser Strecke</span></div>${mineR.map(row).join('')}` : '<p class="hint">Diese Strecke liegt außerhalb der Regionen mit Paketen.</p>'}
-    <details><summary>Weitere Regionen (${other.length})</summary>${other.map(row).join('')}</details>
-    ${packDl ? `<p class="hint"><b>Lade Pakete … ${Math.round(packDl.done / packDl.total * 100)} %</b></p><div class="prog"><i style="width:${packDl.done / packDl.total * 100}%"></i></div>` : ''}
+  box.innerHTML = `<details class="box"${packDl || box.dataset.open ? ' open' : ''}><summary>${TX('Offline-Pakete nach Region', 'Offline packs by region')}</summary>
+    <p class="hint">${TX('Ganze Regionen aufs Handy laden. Dann findet die App Orte auch ohne Netz und für neue Strecken in diesen Regionen sofort. Stand der Daten:', 'Download whole regions to your phone. Then the app finds places without a connection and instantly for new routes in these regions. Data as of')} ${new Date(idx.built).toLocaleDateString(LOC)}.</p>
+    ${mineR.length ? `<div class="fld"><span>${TX('Regionen dieser Strecke', 'Regions of this route')}</span></div>${mineR.map(row).join('')}` : `<p class="hint">${TX('Diese Strecke liegt außerhalb der Regionen mit Paketen.', 'This route is outside the regions with packs.')}</p>`}
+    <details><summary>${TX('Weitere Regionen', 'More regions')} (${other.length})</summary>${other.map(row).join('')}</details>
+    ${packDl ? `<p class="hint"><b>${TX('Lade Pakete …', 'Loading packs …')} ${Math.round(packDl.done / packDl.total * 100)} %</b></p><div class="prog"><i style="width:${packDl.done / packDl.total * 100}%"></i></div>` : ''}
     ${msg ? `<p class="hint">${esc(msg)}</p>` : ''}
-    <div class="row">${packDl ? '<button type="button" data-pkgo="stop">Abbrechen</button>' : `<button type="button" class="main" data-pkgo="load"${sel.size ? '' : ' disabled'}>${sel.size ? `${sel.size} ${sel.size === 1 ? 'Paket' : 'Pakete'} laden (${mb(selBytes)})` : 'Pakete wählen'}</button>`}${haveIds.length && !packDl ? `<button type="button" data-pkgo="del">Geladene löschen (${haveIds.length})</button>` : ''}</div>
-    <p class="hint">Orte: © OpenStreetMap-Mitwirkende (ODbL)</p></details>`;
+    <div class="row">${packDl ? `<button type="button" data-pkgo="stop">${TX('Abbrechen', 'Cancel')}</button>` : `<button type="button" class="main" data-pkgo="load"${sel.size ? '' : ' disabled'}>${sel.size ? TX(`${sel.size} ${sel.size === 1 ? 'Paket' : 'Pakete'} laden (${mb(selBytes)})`, `Load ${sel.size} ${sel.size === 1 ? 'pack' : 'packs'} (${mb(selBytes)})`) : TX('Pakete wählen', 'Choose packs')}</button>`}${haveIds.length && !packDl ? `<button type="button" data-pkgo="del">${TX('Geladene löschen', 'Delete loaded')} (${haveIds.length})</button>` : ''}</div>
+    <p class="hint">${TX('Orte: © OpenStreetMap-Mitwirkende (ODbL)', 'Places: © OpenStreetMap contributors (ODbL)')}</p></details>`;
 }
 document.addEventListener('toggle', e => { const b = $('poiPacks'); if (b && e.target.parentNode === b) { if (e.target.open) b.dataset.open = 1; else delete b.dataset.open; } }, true);
 document.addEventListener('change', e => { const id = e.target.dataset && e.target.dataset.pk; if (!id) return; const box = $('poiPacks');
   const sel = new Set([...box.querySelectorAll('[data-pk]')].filter(x => x.checked).map(x => x.dataset.pk)); box.dataset.sel = JSON.stringify([...sel]); renderPacks(); });
 document.addEventListener('click', async e => { const b = e.target.closest('[data-pkgo]'); if (!b) return; const box = $('poiPacks');
   if (b.dataset.pkgo === 'stop') { if (packDl) packDl.stop = true; return; }
-  const idx = await poiIndex(true).catch(() => null); if (!idx) return renderPacks('Der Orte-Server ist gerade nicht erreichbar.');
+  const idx = await poiIndex(true).catch(() => null); if (!idx) return renderPacks(TX('Der Orte-Server ist gerade nicht erreichbar.', 'The places server can’t be reached right now.'));
   const byId = new Map(idx.regions.map(r => [r.id, r]));
   if (b.dataset.pkgo === 'del') {
     const c = await caches.open(PCACHE), keys = await c.keys();
     await Promise.all(keys.filter(r => r.url.includes('/v1/poi/t/')).map(r => c.delete(r)));
-    SET.vp.packs = {}; saveSet(); delete box.dataset.sel; return renderPacks('Offline-Pakete gelöscht.');
+    SET.vp.packs = {}; saveSet(); delete box.dataset.sel; return renderPacks(TX('Offline-Pakete gelöscht.', 'Offline packs deleted.'));
   }
   const ids = [...box.querySelectorAll('[data-pk]')].filter(x => x.checked).map(x => x.dataset.pk).filter(id => byId.has(id));
   if (!ids.length) return;
@@ -746,10 +762,10 @@ document.addEventListener('click', async e => { const b = e.target.closest('[dat
   packDl = { done: 0, total: keys.length || 1, stop: false }; renderPacks();
   let err = '';
   try { await pool(keys, 6, async k => { if (packDl.stop) return; await poiTile(k, idx, true); packDl.done++; if (packDl.done % 20 === 0) renderPacks(); }); }
-  catch (x) { err = 'Laden unterbrochen. Nochmal tippen, dann geht es dort weiter.'; }
+  catch (x) { err = TX('Laden unterbrochen. Nochmal tippen, dann geht es dort weiter.', 'Loading interrupted. Tap again to continue where it stopped.'); }
   const stopped = packDl.stop; packDl = null;
   if (!err && !stopped) { SET.vp.packs = { ...(SET.vp.packs || {}) }; ids.forEach(id => SET.vp.packs[id] = idx.built); saveSet(); delete box.dataset.sel; }
-  renderPacks(err || (stopped ? 'Abgebrochen. Schon geladene Teile bleiben.' : `Geladen: ${ids.map(id => byId.get(id).name).join(', ')}.`));
+  renderPacks(err || (stopped ? TX('Abgebrochen. Schon geladene Teile bleiben.', 'Cancelled. Parts already loaded are kept.') : TX('Geladen: ', 'Loaded: ') + `${ids.map(id => byId.get(id).name).join(', ')}.`));
 });
 // Nach dem Anlegen einer Strecke, beim Start der App und wenn das Netz zurückkommt
 function vpStart() { if (vpOnline()) vpNeedSoon(100); else if (navigator.onLine) vpDownload(); }
@@ -766,16 +782,16 @@ const vpName = p => p.name || VPC[p.c][1];
 // Android: geo-Link, die Maps-App sucht dann rund um den Ort statt um den eigenen Standort.
 const IS_ANDROID = /Android/i.test(navigator.userAgent);
 function vpPlaceUrl(p) {
-  const ll = `${p.lat},${p.lon}`, nm = (p.name || '').replace(/^(Refill|Toilette mit Trinkwasser)(: |$)/, ''), q = nm && p.addr ? `${nm}, ${p.addr}` : '';
+  const ll = `${p.lat},${p.lon}`, nm = (p.name || '').replace(/^(Refill|Toilette mit Trinkwasser|Toilet with drinking water)(: |$)/, ''), q = nm && p.addr ? `${nm}, ${p.addr}` : '';
   if (IS_ANDROID) return q ? `geo:${ll}?z=18&q=${encodeURIComponent(q)}` : `geo:${ll}?q=${encodeURIComponent(`${ll}(${vpName(p)})`)}`;
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q || ll)}`;
 }
-const vpOffTxt = p => p.off < 25 ? 'direkt an der Strecke' : `${Math.round(p.off / 10) * 10} m neben der Strecke`;
+const vpOffTxt = p => p.off < 25 ? TX('direkt an der Strecke', 'right on the route') : TX(`${Math.round(p.off / 10) * 10} m neben der Strecke`, `${Math.round(p.off / 10) * 10} m off the route`);
 function vpSt(p) {
   if (p.c === 0 || p.c === 8) return { open: null, txt: p.oh || '' };
-  const t = vpEta(p.km); if (t == null) return { open: null, txt: p.oh ? 'Zeiten: ' + p.oh : '' };
-  const o = C.ohAt(p.oh, t), when = vpRacing() ? `bei Ankunft ca. ${C.fmtClock(t)}` : `laut Plan ${C.fmtT(t)}`;
-  if (o.open == null) return { open: null, txt: o.txt ? `${when}; ${o.txt}` : 'keine Öffnungszeiten eingetragen' };
+  const t = vpEta(p.km); if (t == null) return { open: null, txt: p.oh ? TX('Zeiten: ', 'Hours: ') + p.oh : '' };
+  const o = C.ohAt(p.oh, t), when = vpRacing() ? TX(`bei Ankunft ca. ${C.fmtClock(t)}`, `on arrival approx. ${C.fmtClock(t)}`) : TX(`laut Plan ${C.fmtT(t)}`, `per plan ${C.fmtT(t)}`);
+  if (o.open == null) return { open: null, txt: o.txt ? `${when}; ${o.txt}` : TX('keine Öffnungszeiten eingetragen', 'no opening hours entered') };
   return { open: o.open, txt: `${when}: ${o.txt}` };
 }
 const ohCls = s => s.open === true ? 'oh-open' : s.open === false ? 'oh-closed' : '';
@@ -786,7 +802,7 @@ function vpRenderControls() {
   const cnt = VPC.map(() => 0), k0 = vpK0() - 0.3, k1 = vpK0() + SET.vp.ahead;
   (POIS || []).forEach(p => { if (p.off <= SET.vp.off && p.km >= k0 && p.km <= k1) cnt[p.c]++; });
   $('vpCats').innerHTML = VPC.map(([k, l, e], i) => `<button type="button" data-c="${k}" aria-pressed="${SET.vp.cats.includes(k)}"><i>${e}</i>${l}${POIS ? ` <small>${cnt[i]}</small>` : ''}</button>`).join('');
-  $('vpOff').innerHTML = [[50, 'direkt (50 m)'], [150, '150 m'], [300, '300 m']].map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${SET.vp.off === v}">${l}</button>`).join('');
+  $('vpOff').innerHTML = [[50, TX('direkt (50 m)', 'on route (50 m)')], [150, '150 m'], [300, '300 m']].map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${SET.vp.off === v}">${l}</button>`).join('');
   $('vpAhead').innerHTML = [10, 25, 50, 100].map(v => `<button type="button" data-v="${v}" aria-pressed="${SET.vp.ahead === v}">${v} km</button>`).join('');
 }
 $('vpCats').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset.c; SET.vp.cats = SET.vp.cats.includes(k) ? SET.vp.cats.filter(x => x !== k) : [...SET.vp.cats, k]; saveSet(); vpShown = 40; vpRender(); });
@@ -797,17 +813,17 @@ function vpRender() {
   vpNeedSoon(1500);
   vpRenderControls(); vpStatus();
   const list = vpAheadList(), k0 = vpK0(), nx = list[0];
-  $('vpNextT').textContent = race().km == null ? 'Ab dem Start (GPS aus)' : `Ab km ${C.kmf(k0)}`;
-  if (!POIS) { $('vpNextBig').textContent = '–'; $('vpNextL').textContent = 'Erst die Orte laden (oben).'; }
-  else if (!SET.vp.cats.length) { $('vpNextBig').textContent = '–'; $('vpNextL').textContent = 'Unten mindestens eine Art auswählen.'; }
-  else if (!nx) { $('vpNextBig').textContent = `nichts in ${SET.vp.ahead} km`; $('vpNextL').textContent = 'Vorausschau erhöhen oder mehr Abstand zur Strecke erlauben.'; }
-  else { const st = vpSt(nx); $('vpNextBig').textContent = `${VPC[nx.c][2]} in ${C.kmf(Math.max(0, nx.km - k0))} km`;
+  $('vpNextT').textContent = race().km == null ? TX('Ab dem Start (GPS aus)', 'From the start (GPS off)') : TX(`Ab km ${C.kmf(k0)}`, `From km ${C.kmf(k0)}`);
+  if (!POIS) { $('vpNextBig').textContent = '–'; $('vpNextL').textContent = TX('Erst die Orte laden (oben).', 'Load the places first (above).'); }
+  else if (!SET.vp.cats.length) { $('vpNextBig').textContent = '–'; $('vpNextL').textContent = TX('Unten mindestens eine Art auswählen.', 'Select at least one kind below.'); }
+  else if (!nx) { $('vpNextBig').textContent = TX(`nichts in ${SET.vp.ahead} km`, `nothing in ${SET.vp.ahead} km`); $('vpNextL').textContent = TX('Vorausschau erhöhen oder mehr Abstand zur Strecke erlauben.', 'Increase the look-ahead or allow more distance from the route.'); }
+  else { const st = vpSt(nx); $('vpNextBig').textContent = `${VPC[nx.c][2]} ${TX('in', 'in')} ${C.kmf(Math.max(0, nx.km - k0))} km`;
     $('vpNextL').innerHTML = `<b>${esc(vpName(nx))}</b> · ${VPC[nx.c][1]} · ${vpOffTxt(nx)}${st.txt ? `<br><span class="${ohCls(st)}">${esc(st.txt)}</span>` : ''}`; }
-  $('vpListT').textContent = `Vor dir: ${list.length} ${list.length === 1 ? 'Ort' : 'Orte'} in ${SET.vp.ahead} km`;
+  $('vpListT').textContent = TX(`Vor dir: ${list.length} ${list.length === 1 ? 'Ort' : 'Orte'} in ${SET.vp.ahead} km`, `Ahead of you: ${list.length} ${list.length === 1 ? 'place' : 'places'} in ${SET.vp.ahead} km`);
   $('vpList').innerHTML = list.slice(0, vpShown).map(p => { const st = vpSt(p), c = VPC[p.c];
     return `<li><button type="button" data-id="${p.id}"><span class="e" style="background:${c[3]}22">${c[2]}</span><span><span class="n">${esc(vpName(p))}</span><span class="m">${p.name ? c[1] + ' · ' : ''}km ${C.kmf(p.km)} · ${vpOffTxt(p)}${st.txt ? `<br><span class="${ohCls(st)}">${esc(st.txt)}</span>` : ''}</span></span><span class="d">${C.kmf(Math.max(0, p.km - k0))}<small>km</small></span></button></li>`; }).join('') ||
-    `<li class="hint" style="padding:10px 0">${POIS ? `Keine passenden Orte in den nächsten ${SET.vp.ahead} km.` : ''}</li>`;
-  $('vpMore').innerHTML = list.length > vpShown ? `<button type="button" id="vpMoreB">${Math.min(40, list.length - vpShown)} weitere zeigen</button>` : '';
+    `<li class="hint" style="padding:10px 0">${POIS ? TX(`Keine passenden Orte in den nächsten ${SET.vp.ahead} km.`, `No matching places in the next ${SET.vp.ahead} km.`) : ''}</li>`;
+  $('vpMore').innerHTML = list.length > vpShown ? `<button type="button" id="vpMoreB">${TX(`${Math.min(40, list.length - vpShown)} weitere zeigen`, `Show ${Math.min(40, list.length - vpShown)} more`)}</button>` : '';
   vpMapUpdate();
 }
 $('vpMore').addEventListener('click', () => { vpShown += 40; vpRender(); });
@@ -829,7 +845,7 @@ function loadGoogleMaps(key) {
     const to = setTimeout(() => bad(new Error('timeout')), 15000);
     window.__tonttuGm = () => { clearTimeout(to); const js = document.createElement('script'); js.src = 'lib/googlemutant.js?v=1'; js.onload = ok; js.onerror = bad; document.head.appendChild(js); };
     const s = document.createElement('script'); s.async = true; s.onerror = () => { clearTimeout(to); bad(new Error('Google Maps')); };
-    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&language=de&region=DE&callback=__tonttuGm`;
+    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&language=${EN ? 'en' : 'de'}&region=DE&callback=__tonttuGm`;
     document.head.appendChild(s);
   }).catch(e => { gmapsP = null; throw e; });
   return gmapsP;
@@ -847,8 +863,8 @@ async function osmLayer(attr) {
   if (!MAPP()) return null;
   try { await loadProtomaps(); const info = await mapInfoGet(); if (!info) return null;
     const dark = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches;
-    return protomapsL.leafletLayer({ url: `${MAPP()}/v1/map/{z}/{x}/{y}.mvt?v=${encodeURIComponent(info.file)}`, flavor: dark ? 'dark' : 'light', lang: 'de', maxDataZoom: info.maxzoom, maxZoom: 19,
-      attribution: 'Karte: <a href="https://protomaps.com">Protomaps</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>; ' + attr });
+    return protomapsL.leafletLayer({ url: `${MAPP()}/v1/map/{z}/{x}/{y}.mvt?v=${encodeURIComponent(info.file)}`, flavor: dark ? 'dark' : 'light', lang: EN ? 'en' : 'de', maxDataZoom: info.maxzoom, maxZoom: 19,
+      attribution: TX('Karte', 'Map') + ': <a href="https://protomaps.com">Protomaps</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>; ' + attr });
   } catch (e) { return null; }
 }
 function vpInitMap() {
@@ -857,11 +873,11 @@ function vpInitMap() {
     if (vpMap || !R) return;
     vpMap = L.map('vpMap', { zoomControl: true });
     if (POS) vpMap.setView([POS.lat, POS.lon], 14); else vpFitAhead(true);
-    const osmAttr = 'Orte © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Refill: <a href="https://kartevonmorgen.org/">Karte von morgen</a>';
+    const osmAttr = TX('Orte', 'Places') + ' © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Refill: <a href="https://kartevonmorgen.org/">Karte von morgen</a>';
     // Offline-Karte: eigene OSM-Karte, wenn der Dienst-Server sie hat, sonst Esri
     const osm = await osmLayer(osmAttr);
     if (!vpMap) return;
-    const esri = osm || L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, crossOrigin: true, attribution: 'Karte © Esri, HERE, Garmin, © OpenStreetMap; ' + osmAttr });
+    const esri = osm || L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, crossOrigin: true, attribution: TX('Karte', 'Map') + ' © Esri, HERE, Garmin, © OpenStreetMap; ' + osmAttr });
     let goog = null;
     if (PXCAP.map && PXCAP.mapsKey && navigator.onLine && SET.mapBase !== 'esri') {
       try { await loadGoogleMaps(PXCAP.mapsKey); goog = L.gridLayer.googleMutant({ type: 'roadmap', maxZoom: 19, attribution: osmAttr }); } catch (e) { goog = null; }
@@ -876,7 +892,7 @@ function vpInitMap() {
     vpLayer = L.layerGroup().addTo(vpMap);
     vpMap.on('moveend', () => { setTimeout(() => vpMapUpdate(), 0); vpNeedSoon(); });
     vpShowMe(); vpMapUpdate();
-  }).catch(() => { $('vpMapNote').textContent = 'Karte konnte nicht geladen werden. Die Liste unten geht trotzdem.'; });
+  }).catch(() => { $('vpMapNote').textContent = TX('Karte konnte nicht geladen werden. Die Liste unten geht trotzdem.', 'The map could not be loaded. The list below still works.'); });
 }
 function vpFitAhead(quiet) { if (!vpMap) return; const k0 = vpK0(), pts = routePts(k0, k0 + SET.vp.ahead); if (POS) pts.push([POS.lat, POS.lon]); vpMap.fitBounds(L.latLngBounds(pts), { padding: [24, 24], maxZoom: 15, animate: !quiet }); }
 function vpMapUpdate(force) {
@@ -888,33 +904,33 @@ function vpMapUpdate(force) {
   let keep = null; vpLayer.eachLayer(l => { if (!keep && l.isPopupOpen && l.isPopupOpen()) keep = l; });
   vpLayer.eachLayer(l => { if (l !== keep) vpLayer.removeLayer(l); }); vpMarkers = {}; if (keep) vpMarkers[keep._vpid] = keep;
   const z = vpMap.getZoom(), b = vpMap.getBounds().pad(0.1); let pts, note = '';
-  if (z >= 12) { pts = vpFiltered().filter(p => b.contains([p.lat, p.lon])); if (pts.length > 400) { pts = pts.slice(0, 400); note = 'Viele Orte hier, näher heranzoomen.'; } }
-  else { pts = vpAheadList(); note = 'Herausgezoomt: nur die Orte der Vorausschau. Näher heranzoomen zeigt alle.'; }
+  if (z >= 12) { pts = vpFiltered().filter(p => b.contains([p.lat, p.lon])); if (pts.length > 400) { pts = pts.slice(0, 400); note = TX('Viele Orte hier, näher heranzoomen.', 'Lots of places here, zoom in closer.'); } }
+  else { pts = vpAheadList(); note = TX('Herausgezoomt: nur die Orte der Vorausschau. Näher heranzoomen zeigt alle.', 'Zoomed out: only places in the look-ahead. Zoom in to see all.'); }
   if (force != null && POIS && !pts.some(p => p.id === force)) pts.push(POIS[force]);
   pts.forEach(p => { if (keep && keep._vpid === p.id) return; const c = VPC[p.c], st = vpSt(p);
     const ico = L.divIcon({ className: '', html: `<div class="vpi" style="background:${c[3]}">${c[2]}</div>`, iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -14] });
-    vpMarkers[p.id] = L.marker([p.lat, p.lon], { icon: ico, title: vpName(p) }).bindPopup(`<b>${esc(vpName(p))}</b><br>${c[1]} · km ${C.kmf(p.km)} · ${vpOffTxt(p)}` + (p.km >= k0 ? `<br>noch ${C.kmf(p.km - k0)} km` : '') +
+    vpMarkers[p.id] = L.marker([p.lat, p.lon], { icon: ico, title: vpName(p) }).bindPopup(`<b>${esc(vpName(p))}</b><br>${c[1]} · km ${C.kmf(p.km)} · ${vpOffTxt(p)}` + (p.km >= k0 ? TX(`<br>noch ${C.kmf(p.km - k0)} km`, `<br>${C.kmf(p.km - k0)} km to go`) : '') +
       (st.txt ? `<br><span class="${ohCls(st)}">${esc(st.txt)}</span>` : '') + (p.oh && p.c !== 0 ? `<br><small>${esc(p.oh)}</small>` : '') +
-      (vpHoursOk(p) ? `<div class="gh" data-ghout="${p.id}"><button type="button" class="ghb" data-gh="${p.id}">Öffnungszeiten von Google</button></div>` : '') +
-      `<br><a href="${vpPlaceUrl(p)}"${IS_ANDROID ? '' : ' target="_blank" rel="noopener"'}>Ort ansehen (Google Maps)</a>` +
-      (p.c !== 0 && p.c !== 8 ? (vpFoodStopAt(p) ? '<div class="gh stopw"><small>✓ 🍴 als Essensstopp eingeplant</small></div>' : `<div class="gh stopw"><button type="button" class="ghb stop" data-addstop="${p.id}" aria-label="Als Essensstopp übernehmen"><span class="plus" aria-hidden="true">+</span>Essensstopp</button></div>`) : '')).addTo(vpLayer);
+      (vpHoursOk(p) ? `<div class="gh" data-ghout="${p.id}"><button type="button" class="ghb" data-gh="${p.id}">${TX('Öffnungszeiten von Google', 'Opening hours from Google')}</button></div>` : '') +
+      `<br><a href="${vpPlaceUrl(p)}"${IS_ANDROID ? '' : ' target="_blank" rel="noopener"'}>${TX('Ort ansehen (Google Maps)', 'View place (Google Maps)')}</a>` +
+      (p.c !== 0 && p.c !== 8 ? (vpFoodStopAt(p) ? `<div class="gh stopw"><small>${TX('✓ 🍴 als Essensstopp eingeplant', '✓ 🍴 planned as food stop')}</small></div>` : `<div class="gh stopw"><button type="button" class="ghb stop" data-addstop="${p.id}" aria-label="${TX('Als Essensstopp übernehmen', 'Add as food stop')}"><span class="plus" aria-hidden="true">+</span>${TX('Essensstopp', 'Food stop')}</button></div>`) : '')).addTo(vpLayer);
     vpMarkers[p.id]._vpid = p.id; });
-  $('vpMapNote').textContent = (POS ? `Du: blauer Punkt (${C.fmtClock(POS.t)}). ` : SET.gps ? 'Warte auf GPS … ' : 'GPS ist aus: „Meine Position“ tippen. ') + note;
+  $('vpMapNote').textContent = (POS ? TX(`Du: blauer Punkt (${C.fmtClock(POS.t)}). `, `You: blue dot (${C.fmtClock(POS.t)}). `) : SET.gps ? TX('Warte auf GPS … ', 'Waiting for GPS … ') : TX('GPS ist aus: „Meine Position“ tippen. ', 'GPS is off: tap “My position”. ')) + note;
 }
 // Öffnungszeiten von Google nur auf der Google-Karte (Google-Bedingungen) und nicht für Wasserstellen und Friedhöfe.
 // Ergebnisse bleiben nur bis zum Neuladen der App im Speicher, gespeichert wird nichts.
 const vpHoursOk = p => vpGoogle && PXCAP.hours && PROXY() && p.c !== 0 && p.c !== 8;
 const GH = new Map();
 function ghHtml(p, g) {
-  if (!g) return '<small>Bei Google nicht gefunden.</small>';
-  if (g.err) return `<small>Google gerade nicht erreichbar.</small>`;
+  if (!g) return `<small>${TX('Bei Google nicht gefunden.', 'Not found on Google.')}</small>`;
+  if (g.err) return `<small>${TX('Google gerade nicht erreichbar.', 'Google can’t be reached right now.')}</small>`;
   const t = vpEta(p.km), o = g.oh ? C.ohAt(g.oh, t ?? Date.now()) : { open: null, txt: '' };
-  const when = t == null ? 'jetzt' : vpRacing() ? `bei Ankunft ca. ${C.fmtClock(t)}` : `laut Plan ${C.fmtT(t)}`;
+  const when = t == null ? TX('jetzt', 'now') : vpRacing() ? TX(`bei Ankunft ca. ${C.fmtClock(t)}`, `on arrival approx. ${C.fmtClock(t)}`) : TX(`laut Plan ${C.fmtT(t)}`, `per plan ${C.fmtT(t)}`);
   const closed = /CLOSED_PERMANENTLY|CLOSED_TEMPORARILY/.test(g.status || '');
   return `<b>Google${g.name ? ': ' + esc(g.name) : ''}</b><br>` +
-    (closed ? '<span class="oh-closed">laut Google geschlossen</span>' : o.open != null ? `<span class="${ohCls(o)}">${esc(when)}: ${esc(o.txt)}</span>` : '<small>keine Öffnungszeiten bei Google</small>') +
+    (closed ? `<span class="oh-closed">${TX('laut Google geschlossen', 'closed according to Google')}</span>` : o.open != null ? `<span class="${ohCls(o)}">${esc(when)}: ${esc(o.txt)}</span>` : `<small>${TX('keine Öffnungszeiten bei Google', 'no opening hours on Google')}</small>`) +
     (g.week && g.week.length ? `<br><small>${g.week.map(esc).join('<br>')}</small>` : '') +
-    (g.url ? `<br><small><a href="${esc(g.url)}" target="_blank" rel="noopener">Quelle: Google Maps</a></small>` : '<br><small>Quelle: Google Maps</small>');
+    (g.url ? `<br><small><a href="${esc(g.url)}" target="_blank" rel="noopener">${TX('Quelle', 'Source')}: Google Maps</a></small>` : `<br><small>${TX('Quelle', 'Source')}: Google Maps</small>`);
 }
 // Leaflet hält Klicks im Popup von document fern, darum in der Capture-Phase lauschen
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-gh]'); if (b && !b.disabled) ghClick(b); }, true);
@@ -924,20 +940,20 @@ const vpFoodStopAt = p => (ROUTE.stops || []).some(s => s.type === 'food' && s.k
 function vpAddFoodStop(id) {
   if (!POIS || !ROUTE) return;
   const p = POIS.find(x => String(x.id) === String(id)); if (!p) return;
-  const nm = vpName(p), a = prompt(`„${nm}“ (km ${C.kmf(p.km)}) als Essensstopp übernehmen?\n\nWie lange willst du dort bleiben? Minuten:`, '30');
+  const nm = vpName(p), a = prompt(TX(`„${nm}“ (km ${C.kmf(p.km)}) als Essensstopp übernehmen?\n\nWie lange willst du dort bleiben? Minuten:`, `Add “${nm}” (km ${C.kmf(p.km)}) as a food stop?\n\nHow long do you want to stay there? Minutes:`), '30');
   if (a == null) return;
   const min = parseFloat(String(a).replace(',', '.'));
-  if (!(min > 0 && min <= 600)) { alert('Bitte die Dauer in Minuten angeben, z. B. 30.'); return; }
+  if (!(min > 0 && min <= 600)) { alert(TX('Bitte die Dauer in Minuten angeben, z. B. 30.', 'Please enter the duration in minutes, e.g. 30.')); return; }
   ROUTE.stops = ROUTE.stops || [];
   ROUTE.stops.push({ type: 'food', name: nm, hours: Math.round(min / 60 * 100) / 100, km: p.km, off: p.off, lat: p.lat, lon: p.lon, label: nm, poi: p.id });
   saveRoute(); R = C.Route(ROUTE); render();
   if (vpMap) { vpMap.closePopup(); vpMapUpdate(); }
-  alert(`Essensstopp „${nm}“ mit ${C.dur(min * MIN)} eingeplant. Ändern oder löschen geht in den Einstellungen.`);
+  alert(TX(`Essensstopp „${nm}“ mit ${C.dur(min * MIN)} eingeplant. Ändern oder löschen geht in den Einstellungen.`, `Food stop “${nm}” planned for ${C.dur(min * MIN)}. You can change or delete it in the settings.`));
 }
 async function ghClick(b) {
   if (!POIS) return;
   const p = POIS.find(x => String(x.id) === b.dataset.gh); if (!p) return;
-  const box = b.closest('[data-ghout]'); b.disabled = true; b.textContent = 'frage Google …';
+  const box = b.closest('[data-ghout]'); b.disabled = true; b.textContent = TX('frage Google …', 'asking Google …');
   let g = GH.get(p.id);
   if (g === undefined) {
     try { const j = await px(`/v1/hours?q=${encodeURIComponent(p.name || VPC[p.c][1])}&lat=${p.lat.toFixed(5)}&lon=${p.lon.toFixed(5)}`); g = j.found ? j : null; GH.set(p.id, g); }
@@ -949,33 +965,34 @@ async function ghClick(b) {
 }
 function vpShowMe() { if (!vpMap || !POS) return; const ll = [POS.lat, POS.lon];
   if (!vpMeM) { vpAcc = L.circle(ll, { radius: POS.acc || 30, color: '#2f7fd8', weight: 1, fillOpacity: .12, interactive: false }).addTo(vpMap);
-    vpMeM = L.marker(ll, { icon: L.divIcon({ className: '', html: '<div class="vpme"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), zIndexOffset: 1000, title: 'Deine Position' }).addTo(vpMap); }
+    vpMeM = L.marker(ll, { icon: L.divIcon({ className: '', html: '<div class="vpme"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), zIndexOffset: 1000, title: TX('Deine Position', 'Your position') }).addTo(vpMap); }
   else { vpMeM.setLatLng(ll); vpAcc.setLatLng(ll).setRadius(POS.acc || 30); } }
-$('vpMe').addEventListener('click', () => { if (!SET.gps) gpsOn(true); if (!navigator.geolocation) return; $('vpMapNote').textContent = 'suche Position …';
+$('vpMe').addEventListener('click', () => { if (!SET.gps) gpsOn(true); if (!navigator.geolocation) return; $('vpMapNote').textContent = TX('suche Position …', 'finding position …');
   navigator.geolocation.getCurrentPosition(p => { POS = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() }; vpShowMe(); if (vpMap) vpMap.setView([POS.lat, POS.lon], Math.max(vpMap.getZoom(), 14)); vpMapUpdate(); },
-    e => { $('vpMapNote').textContent = e.code === 1 ? 'GPS nicht erlaubt (Einstellungen des Handys)' : 'kein GPS-Empfang'; }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 }); });
+    e => { $('vpMapNote').textContent = e.code === 1 ? TX('GPS nicht erlaubt (Einstellungen des Handys)', 'GPS not allowed (phone settings)') : TX('kein GPS-Empfang', 'no GPS signal'); }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 }); });
 $('vpFit').addEventListener('click', () => vpFitAhead());
 function vpCommand(text, force) {
   const t = text.toLowerCase();
-  if (!force && !/n(ä|ae)chst|wo (ist|gibt)|wo kann/.test(t)) return false;
+  if (!force && !/n(ä|ae)chst|wo (ist|gibt)|wo kann|\bnext\b|nearest|where (is|can|are)/.test(t)) return false;
   const ci = VPC.findIndex(c => c[4].test(t));
-  if (!force && ci < 0 && !/verpflegung|essen|was zu/.test(t)) return false;
-  if (!POIS || !POIS.length) { show({ title: 'Verpflegung', big: '–', lines: ['Die Verpflegungsorte sind noch nicht geladen (Reiter „Refill“).'], speak: 'Die Verpflegungsorte sind noch nicht geladen.' }); return true; }
-  const k0 = vpK0(), lab = ci < 0 ? 'Verpflegung' : VPC[ci][1];
+  if (!force && ci < 0 && !/verpflegung|essen|was zu|refill|\bfood\b|something to eat/.test(t)) return false;
+  if (!POIS || !POIS.length) { show({ title: TX('Verpflegung', 'Refill'), big: '–', lines: [TX('Die Verpflegungsorte sind noch nicht geladen (Reiter „Refill“).', 'The refill places are not loaded yet (“Refill” tab).')], speak: TX('Die Verpflegungsorte sind noch nicht geladen.', 'The refill places are not loaded yet.') }); return true; }
+  const k0 = vpK0(), lab = ci < 0 ? TX('Verpflegung', 'Refill') : VPC[ci][1], tit = TX(`${lab} voraus`, `${lab} ahead`);
   const cand = POIS.filter(p => (ci < 0 ? SET.vp.cats.includes(VPC[p.c][0]) : p.c === ci) && p.off <= Math.max(SET.vp.off, 150) && p.km >= k0 - 0.2);
-  if (!cand.length) { show({ title: `${lab} voraus`, big: '–', lines: ['Bis ins Ziel nichts gefunden.'], speak: `Keine ${lab} mehr gefunden.` }); return true; }
+  if (!cand.length) { show({ title: tit, big: '–', lines: [TX('Bis ins Ziel nichts gefunden.', 'Nothing found up to the finish.')], speak: TX(`Keine ${lab} mehr gefunden.`, `No more ${lab.toLowerCase()} found.`) }); return true; }
   const p = cand[0], st = vpSt(p), d = Math.max(0, p.km - k0), lines = [`${vpName(p)}, ${VPC[p.c][1]}, km ${C.kmf(p.km)}, ${vpOffTxt(p)}.`];
   if (st.txt) lines.push(st.txt);
-  let sp = `${VPC[p.c][1]} in ${C.kmf(d)} Kilometern${p.name ? ': ' + p.name : ''}. ${st.open === false ? 'Bei Ankunft wohl geschlossen.' : st.open ? 'Bei Ankunft offen.' : ''}`;
-  if (st.open === false) { const q = cand.slice(1, 200).find(x => vpSt(x).open === true); if (q) { lines.push(`Nächste offene: ${vpName(q)}, in ${C.kmf(q.km - k0)} km (km ${C.kmf(q.km)}).`); sp += ` Die nächste offene in ${C.kmf(q.km - k0)} Kilometern.`; } }
-  show({ title: `${lab} voraus`, big: `in ${C.kmf(d)} km`, lines, speak: sp }); return true;
+  let sp = TX(`${VPC[p.c][1]} in ${C.kmf(d)} Kilometern${p.name ? ': ' + p.name : ''}. ${st.open === false ? 'Bei Ankunft wohl geschlossen.' : st.open ? 'Bei Ankunft offen.' : ''}`,
+    `${VPC[p.c][1]} in ${C.kmf(d)} kilometres${p.name ? ': ' + p.name : ''}. ${st.open === false ? 'Probably closed when you get there.' : st.open ? 'Open when you get there.' : ''}`);
+  if (st.open === false) { const q = cand.slice(1, 200).find(x => vpSt(x).open === true); if (q) { lines.push(TX(`Nächste offene: ${vpName(q)}, in ${C.kmf(q.km - k0)} km (km ${C.kmf(q.km)}).`, `Next open one: ${vpName(q)}, in ${C.kmf(q.km - k0)} km (km ${C.kmf(q.km)}).`)); sp += TX(` Die nächste offene in ${C.kmf(q.km - k0)} Kilometern.`, ` The next open one in ${C.kmf(q.km - k0)} kilometres.`); } }
+  show({ title: tit, big: `in ${C.kmf(d)} km`, lines, speak: sp }); return true;
 }
 
 // ---------- intervals.icu ----------
 async function iv(r, path) {
   const res = await fetch('https://intervals.icu/api/v1' + path, { headers: { Authorization: 'Basic ' + btoa('API_KEY:' + r.ivKey.trim()) } });
-  if (res.status === 401 || res.status === 403) throw new Error('Schlüssel ungültig');
-  if (!res.ok) throw new Error('intervals.icu antwortet mit Fehler ' + res.status);
+  if (res.status === 401 || res.status === 403) throw new Error(TX('Schlüssel ungültig', 'Invalid key'));
+  if (!res.ok) throw new Error(TX('intervals.icu antwortet mit Fehler ', 'intervals.icu responded with error ') + res.status);
   return res.json();
 }
 const isoDay = t => new Date(t).toISOString().slice(0, 10);
@@ -1007,8 +1024,8 @@ async function geocode(name, R0) {
   let s = 90, w = 180, n = -90, e = -180;
   if (R0) { for (let i = 0; i < R0.N; i += 20) { s = Math.min(s, R0.T.lat[i]); n = Math.max(n, R0.T.lat[i]); w = Math.min(w, R0.T.lon[i]); e = Math.max(e, R0.T.lon[i]); } bb = `&viewbox=${w - .3},${n + .3},${e + .3},${s - .3}`; }
   if (PLP()) return px(`/v1/geocode?q=${encodeURIComponent(name)}${R0 ? `&bbox=${[w - .3, s - .3, e + .3, n + .3].map(x => x.toFixed(4)).join(',')}` : ''}`);
-  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=de&q=${encodeURIComponent(name)}${bb}`);
-  if (!r.ok) throw new Error('Ortssuche nicht erreichbar');
+  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=${EN ? 'en' : 'de'}&q=${encodeURIComponent(name)}${bb}`);
+  if (!r.ok) throw new Error(TX('Ortssuche nicht erreichbar', 'Place search not reachable'));
   return (await r.json()).map(x => ({ label: x.display_name.split(',').slice(0, 3).join(','), lat: +x.lat, lon: +x.lon }));
 }
 // Ort für einen Stopp bei km k: nächster Ort, durch den die Strecke führt, höchstens 3 km davor oder danach
@@ -1024,7 +1041,7 @@ async function placeNear(R0, k) {
   }
   if (els) return C.pickPlace(els, R0, k);
   // Overpass nicht erreichbar: Nominatim, Ortsteil oder Ort, in dem der Punkt selbst liegt
-  const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&accept-language=de&lat=${la.toFixed(5)}&lon=${lo.toFixed(5)}`);
+  const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&accept-language=${EN ? 'en' : 'de'}&lat=${la.toFixed(5)}&lon=${lo.toFixed(5)}`);
   if (!r.ok) return null;
   const a = (await r.json()).address || {}, nm = a.hamlet || a.village || a.town || a.city;
   return nm ? { name: nm, km: k, off: 0 } : null;
@@ -1038,24 +1055,24 @@ async function resolveStop(st, R0, minKm) {
     Object.assign(st, { km: k, off: 0, lat: la, lon: lo, label: pl ? (Math.abs(pl.km - k) >= 0.5 ? `${pl.name} (km ${C.kmf(pl.km)})` : pl.name) : '', place: pl ? pl.name : null, cands: null }); return st; }
   st.place = null;
   const c = await geocode(st.name, R0);
-  if (!c.length) throw new Error(`„${st.name}“ nicht gefunden`);
+  if (!c.length) throw new Error(TX(`„${st.name}“ nicht gefunden`, `“${st.name}” not found`));
   const ranked = c.map(x => ({ ...x, ...R0.locate(x.lat, x.lon, minKm) })).sort((a, b) => a.off - b.off);
   const b = ranked[0]; Object.assign(st, { km: b.km, off: b.off, lat: b.lat, lon: b.lon, label: b.label, cands: ranked.slice(0, 5) });
   return st;
 }
-const stopInfo = s => s.km == null ? '<small class="warn">Ort noch nicht gesucht</small>' : `<small class="${s.off > 5000 ? 'warn' : ''}">${s.label ? esc(s.label) + ': ' : ''}km ${C.kmf(s.km)}${s.off > 300 ? `, ${C.kmf(s.off / 1000)} km abseits` : ', an der Strecke'}</small>`;
+const stopInfo = s => s.km == null ? `<small class="warn">${TX('Ort noch nicht gesucht', 'Place not searched yet')}</small>` : `<small class="${s.off > 5000 ? 'warn' : ''}">${s.label ? esc(s.label) + ': ' : ''}km ${C.kmf(s.km)}${s.off > 300 ? TX(`, ${C.kmf(s.off / 1000)} km abseits`, `, ${C.kmf(s.off / 1000)} km off route`) : TX(', an der Strecke', ', on the route')}</small>`;
 
 // Editor für Schlaf- und Essensstopps (Einführung und Einstellungen)
 const FOOD_H = 0.5, SLEEP_H = 5;
 function stopEditor(box, stops, R0, onChange) {
   const draw = () => {
-    box.innerHTML = stops.map((s, i) => `<div class="stop${s.type === 'food' ? ' food' : ''}" data-i="${i}"><select data-f="type" aria-label="Art des Stopps"><option value="sleep"${s.type !== 'food' ? ' selected' : ''}>🛏 Schlafstopp</option><option value="food"${s.type === 'food' ? ' selected' : ''}>🍴 Essensstopp</option></select><div class="sh"><input data-f="name" value="${esc(s.name)}" placeholder="Ort, z. B. Cham oder km 450" aria-label="Ort"><input data-f="hours" type="number" inputmode="decimal" step="0.25" min="0" value="${s.hours ?? ''}" placeholder="Std." aria-label="Standzeit in Stunden"><button type="button" data-x="${i}" aria-label="Stopp entfernen">×</button></div>
-      ${stopInfo(s)}${s.cands && s.cands.length > 1 ? `<select data-f="cand" aria-label="Anderen Treffer wählen">${s.cands.map((c, j) => `<option value="${j}"${c.lat === s.lat && c.lon === s.lon ? ' selected' : ''}>${esc(c.label)} (km ${C.kmi(c.km)}, ${C.kmf(c.off / 1000)} km abseits)</option>`).join('')}</select>` : ''}
-      <button type="button" class="ssave" data-save="${i}">${s.km == null ? 'Speichern und Ort suchen' : 'Gespeichert ✓'}</button></div>`).join('') +
-      `<div class="row"><button type="button" data-add="sleep">+ Schlafstopp</button><button type="button" data-add="food">+ Essensstopp</button>${stops.length ? '<button type="button" data-find="1">Orte suchen</button>' : ''}</div><p class="err" data-err></p>`;
+    box.innerHTML = stops.map((s, i) => `<div class="stop${s.type === 'food' ? ' food' : ''}" data-i="${i}"><select data-f="type" aria-label="${TX('Art des Stopps', 'Type of stop')}"><option value="sleep"${s.type !== 'food' ? ' selected' : ''}>🛏 ${TX('Schlafstopp', 'Sleep stop')}</option><option value="food"${s.type === 'food' ? ' selected' : ''}>🍴 ${TX('Essensstopp', 'Food stop')}</option></select><div class="sh"><input data-f="name" value="${esc(s.name)}" placeholder="${TX('Ort, z. B. Cham oder km 450', 'Place, e.g. Cham or km 450')}" aria-label="${TX('Ort', 'Place')}"><input data-f="hours" type="number" inputmode="decimal" step="0.25" min="0" value="${s.hours ?? ''}" placeholder="${TX('Std.', 'hrs')}" aria-label="${TX('Standzeit in Stunden', 'Stop time in hours')}"><button type="button" data-x="${i}" aria-label="${TX('Stopp entfernen', 'Remove stop')}">×</button></div>
+      ${stopInfo(s)}${s.cands && s.cands.length > 1 ? `<select data-f="cand" aria-label="${TX('Anderen Treffer wählen', 'Choose another match')}">${s.cands.map((c, j) => `<option value="${j}"${c.lat === s.lat && c.lon === s.lon ? ' selected' : ''}>${esc(c.label)} (km ${C.kmi(c.km)}, ${C.kmf(c.off / 1000)} ${TX('km abseits', 'km off route')})</option>`).join('')}</select>` : ''}
+      <button type="button" class="ssave" data-save="${i}">${s.km == null ? TX('Speichern und Ort suchen', 'Save and find place') : TX('Gespeichert ✓', 'Saved ✓')}</button></div>`).join('') +
+      `<div class="row"><button type="button" data-add="sleep">+ ${TX('Schlafstopp', 'Sleep stop')}</button><button type="button" data-add="food">+ ${TX('Essensstopp', 'Food stop')}</button>${stops.length ? `<button type="button" data-find="1">${TX('Orte suchen', 'Find places')}</button>` : ''}</div><p class="err" data-err></p>`;
   };
   box.oninput = e => { const d = e.target.closest('.stop'); if (!d) return; const s = stops[+d.dataset.i], f = e.target.dataset.f;
-    if (f === 'name') { s.name = e.target.value; s.km = null; s.cands = null; s.place = null; const b = d.querySelector('[data-save]'); if (b) b.textContent = 'Speichern und Ort suchen'; } if (f === 'hours') s.hours = parseFloat(e.target.value.replace(',', '.')) || 0; if (f === 'note') s.note = e.target.value; onChange && onChange(false); };
+    if (f === 'name') { s.name = e.target.value; s.km = null; s.cands = null; s.place = null; const b = d.querySelector('[data-save]'); if (b) b.textContent = TX('Speichern und Ort suchen', 'Save and find place'); } if (f === 'hours') s.hours = parseFloat(e.target.value.replace(',', '.')) || 0; if (f === 'note') s.note = e.target.value; onChange && onChange(false); };
   box.onchange = e => { const d = e.target.closest('.stop'); if (!d) return; const s = stops[+d.dataset.i];
     if (e.target.dataset.f === 'type') { const was = s.type === 'food' ? 'food' : 'sleep', t = e.target.value; s.type = t;
       if (t !== was && (s.hours == null || s.hours === (was === 'food' ? FOOD_H : SLEEP_H))) s.hours = t === 'food' ? FOOD_H : SLEEP_H; draw(); onChange && onChange(true); }
@@ -1070,15 +1087,15 @@ function stopEditor(box, stops, R0, onChange) {
   // Speichern: diesen Stopp neu nachschlagen (auch wenn schon einmal gefunden) und übernehmen
   async function saveOne(i) {
     const s = stops[i], err = box.querySelector('[data-err]'); if (!s) return;
-    if (!s.name.trim()) { err.textContent = 'Bitte einen Ort oder Kilometer eintragen.'; return; }
+    if (!s.name.trim()) { err.textContent = TX('Bitte einen Ort oder Kilometer eintragen.', 'Please enter a place or kilometre.'); return; }
     const prev = stops.slice(0, i).reduce((a, x) => x.km != null ? x.km : a, 0);
-    err.textContent = `suche ${s.name} …`; let msg = '';
+    err.textContent = TX(`suche ${s.name} …`, `searching ${s.name} …`); let msg = '';
     try { s.km = null; s.cands = null; s.place = null; await resolveStop(s, R0, prev); } catch (x) { msg = x.message; }
     draw(); box.querySelector('[data-err]').textContent = msg; onChange && onChange(true);
   }
   async function findAll() {
     const err = box.querySelector('[data-err]'); err.textContent = ''; let prev = 0, bad = [];
-    for (const s of stops) { if (!s.name.trim()) continue; if (s.km == null || (s.place === undefined && KM_RE.test(s.name.trim()))) { try { err.textContent = `suche ${s.name} …`; await resolveStop(s, R0, prev); await new Promise(r => setTimeout(r, 1100)); } catch (x) { bad.push(x.message); } } if (s.km != null) prev = s.km; }
+    for (const s of stops) { if (!s.name.trim()) continue; if (s.km == null || (s.place === undefined && KM_RE.test(s.name.trim()))) { try { err.textContent = TX(`suche ${s.name} …`, `searching ${s.name} …`); await resolveStop(s, R0, prev); await new Promise(r => setTimeout(r, 1100)); } catch (x) { bad.push(x.message); } } if (s.km != null) prev = s.km; }
     draw(); box.querySelector('[data-err]').textContent = bad.join('. '); onChange && onChange(true);
     return !bad.length;
   }
@@ -1089,13 +1106,14 @@ function stopEditor(box, stops, R0, onChange) {
 // ---------- Einstellungen ----------
 const tzList = () => { try { return Intl.supportedValuesOf('timeZone'); } catch (e) { return ['Europe/Berlin', 'Europe/London', 'Europe/Lisbon', 'Europe/Helsinki', 'America/New_York', 'America/Los_Angeles']; } };
 const sizeOf = r => { try { return new Blob([JSON.stringify(r)]).size; } catch (e) { return 0; } };
-const kb = b => b > 1e6 ? `${String((b / 1e6).toFixed(1)).replace('.', ',')} MB` : `${Math.round(b / 1e3)} KB`;
+const kb = b => b > 1e6 ? `${String((b / 1e6).toFixed(1)).replace('.', EN ? '.' : ',')} MB` : `${Math.round(b / 1e3)} KB`;
 // ---------- Feature-Drop-Katalog (Daten in js/news.js) ----------
 // „Neu“-Marke, solange der neueste Drop seit dem letzten Aufklappen nicht gesehen wurde.
 function renderNews() {
   const N = Array.isArray(window.TONTTU_NEWS) ? window.TONTTU_NEWS : [], box = $('newsBox'); if (!box) return;
-  const fmt = d => new Date(d + 'T12:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
-  $('newsList').innerHTML = N.map(x => `<section class="fdrop"><h3>${esc(x.t)}</h3><time datetime="${esc(x.d)}">${esc(fmt(x.d))}</time><ul>${x.items.map(([a, b]) => `<li><b>${esc(a)}:</b> ${esc(b)}</li>`).join('')}</ul></section>`).join('');
+  const fmt = d => new Date(d + 'T12:00:00').toLocaleDateString(LOC, { day: 'numeric', month: 'long', year: 'numeric' });
+  // Englisch: x.en = Überschrift, je Eintrag [Titel, Text, title, text]
+  $('newsList').innerHTML = N.map(x => `<section class="fdrop"><h3>${esc(EN && x.en ? x.en : x.t)}</h3><time datetime="${esc(x.d)}">${esc(fmt(x.d))}</time><ul>${x.items.map(([a, b, ea, eb]) => `<li><b>${esc(EN && ea ? ea : a)}:</b> ${esc(EN && eb ? eb : b)}</li>`).join('')}</ul></section>`).join('');
   const key = N.length ? N[0].d + '|' + N[0].t : '';
   $('newsDot').hidden = !key || SET.newsSeen === key;
   box.ontoggle = () => { if (box.open && key && SET.newsSeen !== key) { SET.newsSeen = key; saveSet(); $('newsDot').hidden = true; } };
@@ -1104,11 +1122,11 @@ renderNews();
 
 async function renderSettings() {
   ROUTES = await dbAll();
-  $('routeList').innerHTML = ROUTES.sort((a, b) => a.created - b.created).map(r => `<li class="${ROUTE && r.id === ROUTE.id ? 'on' : ''}"><input type="radio" name="ract" value="${r.id}"${ROUTE && r.id === ROUTE.id ? ' checked' : ''} aria-label="${esc(r.name)} aktiv"><span><b>${esc(r.name)}</b><small>${C.kmi(r.track.total)} km · ${C.kmi(r.track.asc[r.track.N - 1])} hm · ${(r.stops || []).filter(s => s.type !== 'food').length} Schlafstopps${(r.stops || []).some(s => s.type === 'food') ? ` · ${(r.stops || []).filter(s => s.type === 'food').length} Essensstopps` : ''} · ${kb(sizeOf(r))}</small></span><span><button type="button" data-rexp="${r.id}" aria-label="Exportieren">⤓</button> <button type="button" data-rdel="${r.id}" aria-label="Löschen">🗑</button></span></li>`).join('');
+  $('routeList').innerHTML = ROUTES.sort((a, b) => a.created - b.created).map(r => `<li class="${ROUTE && r.id === ROUTE.id ? 'on' : ''}"><input type="radio" name="ract" value="${r.id}"${ROUTE && r.id === ROUTE.id ? ' checked' : ''} aria-label="${esc(r.name)} ${TX('aktiv', 'active')}"><span><b>${esc(r.name)}</b><small>${C.kmi(r.track.total)} km · ${C.kmi(r.track.asc[r.track.N - 1])} ${TX('hm', 'm↑')} · ${(r.stops || []).filter(s => s.type !== 'food').length} ${TX('Schlafstopps', 'sleep stops')}${(r.stops || []).some(s => s.type === 'food') ? ` · ${(r.stops || []).filter(s => s.type === 'food').length} ${TX('Essensstopps', 'food stops')}` : ''} · ${kb(sizeOf(r))}</small></span><span><button type="button" data-rexp="${r.id}" aria-label="${TX('Exportieren', 'Export')}">⤓</button> <button type="button" data-rdel="${r.id}" aria-label="${TX('Löschen', 'Delete')}">🗑</button></span></li>`).join('');
   // Höchstens MAX_ROUTES Strecken, damit Speicher und Liste übersichtlich bleiben
   const full = ROUTES.length >= MAX_ROUTES; $('routeNew').disabled = $('routeImport').disabled = full;
-  $('routeMax').textContent = full ? `Du hast ${MAX_ROUTES} Strecken, mehr gehen nicht. Lösch zuerst eine alte Strecke (🗑), dann kannst du eine neue anlegen.`
-    : `Höchstens ${MAX_ROUTES} Strecken. Für eine neue Strecke lösch am besten eine alte, die du nicht mehr brauchst (🗑).`;
+  $('routeMax').textContent = full ? TX(`Du hast ${MAX_ROUTES} Strecken, mehr gehen nicht. Lösch zuerst eine alte Strecke (🗑), dann kannst du eine neue anlegen.`, `You have ${MAX_ROUTES} routes, that’s the maximum. Delete an old route first (🗑), then you can add a new one.`)
+    : TX(`Höchstens ${MAX_ROUTES} Strecken. Für eine neue Strecke lösch am besten eine alte, die du nicht mehr brauchst (🗑).`, `Up to ${MAX_ROUTES} routes. For a new route, best delete an old one you no longer need (🗑).`);
   $('routeMax').classList.toggle('warn', full);
   renderRouteSet(); renderRiderSet(); renderPackEdit();
   $('tts').checked = !!SET.tts; $('wake').checked = !!SET.wake; renderVoice();
@@ -1121,18 +1139,21 @@ $('qSet').addEventListener('change', e => { const k = e.target.dataset.qk; if (!
   SET.qHide = SET.qHide.filter(x => x !== k); if (!e.target.checked) SET.qHide.push(k); saveSet(); buildGrid(); });
 function renderProxy(msg) {
   $('proxyIn').value = SET.proxy || '';
-  $('proxyInfo').textContent = msg || (PROXY() ? `Dienst-Server ${PROXY()}${SET.proxy ? '' : ' (fest eingestellt)'}. Wetter: ${PXCAP.weather ? 'Apple WeatherKit' : 'Open-Meteo'}. Orte und Ortssuche: ${PXCAP.places ? 'Geoapify' : 'Overpass und Nominatim'}${PXCAP.poi ? ', Verpflegungsorte in Europa aus eigenen Orte-Kacheln' : ''}. Karte: ${PXCAP.map ? 'Google' : PXCAP.basemap ? 'eigene OpenStreetMap-Karte' : 'Esri'}${PXCAP.map && PXCAP.basemap ? ', offline die eigene OpenStreetMap-Karte' : ''}${PXCAP.hours ? ', Öffnungszeiten von Google beim Antippen' : ''}.` : 'Kein Dienst-Server: Wetter von Open-Meteo, Orte von Overpass, Ortssuche von Nominatim (nur für private Nutzung).');
+  $('proxyInfo').textContent = msg || (PROXY() ? TX(`Dienst-Server ${PROXY()}${SET.proxy ? '' : ' (fest eingestellt)'}. Wetter: ${PXCAP.weather ? 'Apple WeatherKit' : 'Open-Meteo'}. Orte und Ortssuche: ${PXCAP.places ? 'Geoapify' : 'Overpass und Nominatim'}${PXCAP.poi ? ', Verpflegungsorte in Europa aus eigenen Orte-Kacheln' : ''}. Karte: ${PXCAP.map ? 'Google' : PXCAP.basemap ? 'eigene OpenStreetMap-Karte' : 'Esri'}${PXCAP.map && PXCAP.basemap ? ', offline die eigene OpenStreetMap-Karte' : ''}${PXCAP.hours ? ', Öffnungszeiten von Google beim Antippen' : ''}.`,
+    `Service server ${PROXY()}${SET.proxy ? '' : ' (built in)'}. Weather: ${PXCAP.weather ? 'Apple WeatherKit' : 'Open-Meteo'}. Places and place search: ${PXCAP.places ? 'Geoapify' : 'Overpass and Nominatim'}${PXCAP.poi ? ', refill places in Europe from our own place tiles' : ''}. Map: ${PXCAP.map ? 'Google' : PXCAP.basemap ? 'own OpenStreetMap map' : 'Esri'}${PXCAP.map && PXCAP.basemap ? ', offline our own OpenStreetMap map' : ''}${PXCAP.hours ? ', opening hours from Google on tap' : ''}.`)
+    : TX('Kein Dienst-Server: Wetter von Open-Meteo, Orte von Overpass, Ortssuche von Nominatim (nur für private Nutzung).', 'No service server: weather from Open-Meteo, places from Overpass, place search from Nominatim (private use only).'));
 }
 $('proxySave').addEventListener('click', async () => {
   const v = $('proxyIn').value.trim().replace(/\/+$/, '');
-  if (v && !/^https:\/\/[^\s/]+/.test(v)) return renderProxy('Bitte eine Adresse mit https:// eingeben.');
+  if (v && !/^https:\/\/[^\s/]+/.test(v)) return renderProxy(TX('Bitte eine Adresse mit https:// eingeben.', 'Please enter an address starting with https://.'));
   SET.proxy = v; saveSet(); WIND = null;
   if (!v) return renderProxy();
-  renderProxy('Prüfe …');
+  renderProxy(TX('Prüfe …', 'Checking …'));
   try { const c = await pxPing();
-    renderProxy(`Verbunden. Wetter: ${c.weather ? (c.wsrc === 'met' ? 'MET Norway' : 'Apple WeatherKit') : 'weiter Open-Meteo'}. Orte und Ortssuche: ${c.places ? 'Geoapify' : 'weiter Overpass und Nominatim (kein Geoapify-Schlüssel)'}. Eigene Orte-Kacheln: ${c.poi ? 'ja' : 'nein'}. Karte: ${c.map ? 'Google' : c.basemap ? 'eigene OpenStreetMap-Karte' : 'Esri'}${c.map && c.basemap ? ', offline die eigene OpenStreetMap-Karte' : ''}. Öffnungszeiten von Google: ${c.hours ? 'ja' : 'nein'}.`); vpReset();
+    renderProxy(TX(`Verbunden. Wetter: ${c.weather ? (c.wsrc === 'met' ? 'MET Norway' : 'Apple WeatherKit') : 'weiter Open-Meteo'}. Orte und Ortssuche: ${c.places ? 'Geoapify' : 'weiter Overpass und Nominatim (kein Geoapify-Schlüssel)'}. Eigene Orte-Kacheln: ${c.poi ? 'ja' : 'nein'}. Karte: ${c.map ? 'Google' : c.basemap ? 'eigene OpenStreetMap-Karte' : 'Esri'}${c.map && c.basemap ? ', offline die eigene OpenStreetMap-Karte' : ''}. Öffnungszeiten von Google: ${c.hours ? 'ja' : 'nein'}.`,
+      `Connected. Weather: ${c.weather ? (c.wsrc === 'met' ? 'MET Norway' : 'Apple WeatherKit') : 'still Open-Meteo'}. Places and place search: ${c.places ? 'Geoapify' : 'still Overpass and Nominatim (no Geoapify key)'}. Own place tiles: ${c.poi ? 'yes' : 'no'}. Map: ${c.map ? 'Google' : c.basemap ? 'own OpenStreetMap map' : 'Esri'}${c.map && c.basemap ? ', offline our own OpenStreetMap map' : ''}. Opening hours from Google: ${c.hours ? 'yes' : 'no'}.`)); vpReset();
     PIDX = null; if (dl && dl.running) { if (dl.part) vpWantLater = true; else dlAgain = true; dlStop(); } }
-  catch (e) { PXCAP = { weather: false, places: false, map: false, hours: false, mapsKey: '' }; renderProxy(`Nicht erreichbar (${e.message}). Bis das klappt, nutzt die App die freien Dienste.`); }
+  catch (e) { PXCAP = { weather: false, places: false, map: false, hours: false, mapsKey: '' }; renderProxy(TX(`Nicht erreichbar (${e.message}). Bis das klappt, nutzt die App die freien Dienste.`, `Not reachable (${e.message}). Until it works, the app uses the free services.`)); }
 });
 $('proxyOff').addEventListener('click', () => { SET.proxy = ''; saveSet(); WIND = null; pxPing().catch(() => {}).then(() => renderProxy()); });
 // Beim Start: zuletzt bekannte Fähigkeiten nehmen und mit Netz neu fragen
@@ -1144,33 +1165,33 @@ $('routeList').addEventListener('change', async e => { if (e.target.name !== 'ra
 $('routeList').addEventListener('click', async e => {
   const d = e.target.closest('[data-rdel]'), x = e.target.closest('[data-rexp]');
   if (x) { const r = await dbGet(x.dataset.rexp); const { race: _, ...rest } = r; const blob = new Blob([JSON.stringify({ ucbuddy: 1, route: rest })], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (r.name || 'strecke').replace(/[^\wäöüÄÖÜß -]/g, '').trim() + '.ucbuddy.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
-  if (d) { if (!d.dataset.sure) { d.dataset.sure = 1; d.textContent = 'Löschen?'; setTimeout(() => { if (d.isConnected) { delete d.dataset.sure; d.textContent = '🗑'; } }, 3500); return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (r.name || TX('strecke', 'route')).replace(/[^\wäöüÄÖÜß -]/g, '').trim() + '.ucbuddy.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+  if (d) { if (!d.dataset.sure) { d.dataset.sure = 1; d.textContent = TX('Löschen?', 'Delete?'); setTimeout(() => { if (d.isConnected) { delete d.dataset.sure; d.textContent = '🗑'; } }, 3500); return; }
     await dbDel(d.dataset.rdel); ROUTES = await dbAll();
     if (ROUTE && ROUTE.id === d.dataset.rdel) { useRoute(ROUTES[0] || null); vpReset(); }
     if (!ROUTE) { startWizard(false); return; }
     buildTabs(); renderAll(); renderSettings(); }
 });
-const routesFull = () => ROUTES.length >= MAX_ROUTES && (alert(`Es gehen höchstens ${MAX_ROUTES} Strecken. Lösch bitte zuerst eine alte Strecke.`), true);
+const routesFull = () => ROUTES.length >= MAX_ROUTES && (alert(TX(`Es gehen höchstens ${MAX_ROUTES} Strecken. Lösch bitte zuerst eine alte Strecke.`, `You can have at most ${MAX_ROUTES} routes. Please delete an old route first.`)), true);
 $('routeNew').addEventListener('click', () => { if (!routesFull()) startWizard(false); });
 $('routeImport').addEventListener('click', () => { if (!routesFull()) $('importFile').click(); });
 $('importFile').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return;
   try { const j = JSON.parse(await f.text()); if (!j.ucbuddy || !j.route || !j.route.track) throw new Error();
-    const r = { ...j.route, id: uid(), created: Date.now(), race: null }; await dbPut(r); useRoute(r); vpReset(); buildTabs(); renderAll(); renderSettings(); alert(`„${r.name}“ importiert und aktiviert.`); }
-  catch (x) { alert('Die Datei ist kein Tonttu-Cycling-Export.'); } e.target.value = ''; });
+    const r = { ...j.route, id: uid(), created: Date.now(), race: null }; await dbPut(r); useRoute(r); vpReset(); buildTabs(); renderAll(); renderSettings(); alert(TX(`„${r.name}“ importiert und aktiviert.`, `“${r.name}” imported and activated.`)); }
+  catch (x) { alert(TX('Die Datei ist kein Tonttu-Cycling-Export.', 'This file is not a Tonttu Cycling export.')); } e.target.value = ''; });
 function renderRouteSet() {
   const box = $('routeSet'); if (!ROUTE) { box.innerHTML = ''; return; }
   const tz = ROUTE.tz || Intl.DateTimeFormat().resolvedOptions().timeZone;
-  box.innerHTML = `<h2 class="sec">Aktive Strecke</h2><div class="box">
-    <label class="fld"><span>Name des Vorhabens</span><input id="rsName" value="${esc(ROUTE.name)}"></label>
-    <div class="two"><label class="fld"><span>Start</span><input type="datetime-local" id="rsStart" value="${ROUTE.start ? C.msToZoned(ROUTE.start) : ''}"></label><label class="fld"><span>Geplante Ankunft</span><input type="datetime-local" id="rsFin" value="${ROUTE.finish ? C.msToZoned(ROUTE.finish) : ''}"></label></div>
-    <div class="two"><label class="fld"><span>Zeitzone</span><select id="rsTz">${tzList().map(z => `<option${z === tz ? ' selected' : ''}>${z}</option>`).join('')}</select></label><label class="fld"><span>Zeitlimit (optional)</span><input type="datetime-local" id="rsCut" value="${ROUTE.cutoff ? C.msToZoned(ROUTE.cutoff) : ''}"></label></div>
-    <label class="fld" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="rsDraft"${ROUTE.draft ? ' checked' : ''}> Im Windschatten fahren (Verbrauch −8 %)</label>
-    <p class="hint" style="margin-top:-4px">Sinnvoll, wenn du als Pair oder im Team fährst und ihr euch vorne abwechselt.</p>
-    <p class="hint">${R.timed ? `Fahrzeit laut Plan: ${C.dur(R.ride)} für ${C.kmi(R.total)} km, Standzeiten ${C.dur(R.allStops.reduce((a, s) => a + (+s.hours || 0), 0) * H)}.` : 'Start und Ankunft eintragen, dann rechnet die App die Planzeiten.'}</p>
-    <div class="fld"><span>Schlaf- und Essensstopps (Art, Ort und Standzeit in Stunden, 0,5 = 30 min)</span></div><div id="rsStops"></div>
-    ${R.timed && R.allStops.length ? `<p class="hint">${R.allStops.map(s => `${s.type === 'food' ? '🍴 ' : ''}${esc(s.name)}: an ${C.fmtT(s.arr)}, ab ${C.fmtT(s.dep)}`).join(' · ')}</p>` : ''}
-    <div class="fld"><span>Verpflegungsorte</span></div><div id="poiStatus"></div><div id="poiPacks"></div></div>`;
+  box.innerHTML = `<h2 class="sec">${TX('Aktive Strecke', 'Active route')}</h2><div class="box">
+    <label class="fld"><span>${TX('Name des Vorhabens', 'Name of the ride')}</span><input id="rsName" value="${esc(ROUTE.name)}"></label>
+    <div class="two"><label class="fld"><span>Start</span><input type="datetime-local" id="rsStart" value="${ROUTE.start ? C.msToZoned(ROUTE.start) : ''}"></label><label class="fld"><span>${TX('Geplante Ankunft', 'Planned arrival')}</span><input type="datetime-local" id="rsFin" value="${ROUTE.finish ? C.msToZoned(ROUTE.finish) : ''}"></label></div>
+    <div class="two"><label class="fld"><span>${TX('Zeitzone', 'Time zone')}</span><select id="rsTz">${tzList().map(z => `<option${z === tz ? ' selected' : ''}>${z}</option>`).join('')}</select></label><label class="fld"><span>${TX('Zeitlimit (optional)', 'Time limit (optional)')}</span><input type="datetime-local" id="rsCut" value="${ROUTE.cutoff ? C.msToZoned(ROUTE.cutoff) : ''}"></label></div>
+    <label class="fld" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="rsDraft"${ROUTE.draft ? ' checked' : ''}> ${TX('Im Windschatten fahren (Verbrauch −8 %)', 'Ride in the draft (energy −8 %)')}</label>
+    <p class="hint" style="margin-top:-4px">${TX('Sinnvoll, wenn du als Pair oder im Team fährst und ihr euch vorne abwechselt.', 'Useful if you ride as a pair or team and take turns at the front.')}</p>
+    <p class="hint">${R.timed ? TX(`Fahrzeit laut Plan: ${C.dur(R.ride)} für ${C.kmi(R.total)} km, Standzeiten ${C.dur(R.allStops.reduce((a, s) => a + (+s.hours || 0), 0) * H)}.`, `Planned riding time: ${C.dur(R.ride)} for ${C.kmi(R.total)} km, stop time ${C.dur(R.allStops.reduce((a, s) => a + (+s.hours || 0), 0) * H)}.`) : TX('Start und Ankunft eintragen, dann rechnet die App die Planzeiten.', 'Enter start and arrival, then the app calculates the planned times.')}</p>
+    <div class="fld"><span>${TX('Schlaf- und Essensstopps (Art, Ort und Standzeit in Stunden, 0,5 = 30 min)', 'Sleep and food stops (type, place and stop time in hours, 0.5 = 30 min)')}</span></div><div id="rsStops"></div>
+    ${R.timed && R.allStops.length ? `<p class="hint">${R.allStops.map(s => `${s.type === 'food' ? '🍴 ' : ''}${esc(s.name)}: ${TX('an', 'arr.')} ${C.fmtT(s.arr)}, ${TX('ab', 'dep.')} ${C.fmtT(s.dep)}`).join(' · ')}</p>` : ''}
+    <div class="fld"><span>${TX('Verpflegungsorte', 'Refill places')}</span></div><div id="poiStatus"></div><div id="poiPacks"></div></div>`;
   const upd = () => { ROUTE.name = $('rsName').value.trim() || ROUTE.name; ROUTE.tz = $('rsTz').value; C.setTZ(ROUTE.tz);
     ROUTE.start = $('rsStart').value ? C.zonedToMs($('rsStart').value) : null; ROUTE.finish = $('rsFin').value ? C.zonedToMs($('rsFin').value) : null; ROUTE.cutoff = $('rsCut').value ? C.zonedToMs($('rsCut').value) : null;
     ROUTE.draft = $('rsDraft').checked; rebuildR(); };
@@ -1182,13 +1203,13 @@ function renderRouteSet() {
 }
 function renderRiderSet() {
   $('riderSet').innerHTML = SET.riders.map(r => { const m = r.model || C.MODEL_DEFAULT;
-    return `<div class="box rider" data-r="${r.id}"><h3>${esc(r.name || 'Fahrer')}</h3>
-    <div class="two"><label class="fld"><span>Name</span><input data-f="name" value="${esc(r.name || '')}"></label><label class="fld"><span>Gewicht kg</span><input data-f="weight" type="number" inputmode="decimal" step="0.1" value="${r.weight ?? ''}"></label></div>
-    <div class="two"><label class="fld"><span>Größe cm</span><input data-f="height" type="number" inputmode="numeric" value="${r.height ?? ''}"></label><label class="fld"><span>Alter</span><input data-f="age" type="number" inputmode="numeric" value="${r.age ?? ''}"></label></div>
-    <div class="two"><label class="fld"><span>KH-Ziel von (g/h)</span><input data-f="kh0" type="number" inputmode="numeric" value="${(r.khTarget || [60, 90])[0]}"></label><label class="fld"><span>bis (g/h)</span><input data-f="kh1" type="number" inputmode="numeric" value="${(r.khTarget || [60, 90])[1]}"></label></div>
-    <div class="fld"><span>intervals.icu</span>${r.ivKey ? `<span><span class="ivok">verbunden</span>${r.ivName ? ' als ' + esc(r.ivName) : ''} · Schlüssel ••••${esc(r.ivKey.slice(-4))}</span>` : '<input data-f="ivKey" type="password" autocomplete="off" placeholder="API-Schlüssel (intervals.icu › Einstellungen › Developer Settings)">'}</div>
-    <div class="row">${r.ivKey ? '<button type="button" data-act="ivtest">Daten holen</button><button type="button" data-act="ivcal">Verbrauch kalibrieren</button><button type="button" data-act="ivdel">Schlüssel löschen</button>' : '<button type="button" data-act="ivtest">Verbinden und testen</button>'}</div>
-    <p class="hint" data-msg>Verbrauch: ${m.src === 'intervals.icu' ? `kalibriert aus ${m.n} Fahrten (±${m.err} %)` : 'Standardwerte'}; je km ${String(m.a).replace('.', ',')} kJ, je hm ${String(m.b).replace('.', ',')} kJ.</p></div>`; }).join('');
+    return `<div class="box rider" data-r="${r.id}"><h3>${esc(r.name || TX('Fahrer', 'Rider'))}</h3>
+    <div class="two"><label class="fld"><span>Name</span><input data-f="name" value="${esc(r.name || '')}"></label><label class="fld"><span>${TX('Gewicht kg', 'Weight kg')}</span><input data-f="weight" type="number" inputmode="decimal" step="0.1" value="${r.weight ?? ''}"></label></div>
+    <div class="two"><label class="fld"><span>${TX('Größe cm', 'Height cm')}</span><input data-f="height" type="number" inputmode="numeric" value="${r.height ?? ''}"></label><label class="fld"><span>${TX('Alter', 'Age')}</span><input data-f="age" type="number" inputmode="numeric" value="${r.age ?? ''}"></label></div>
+    <div class="two"><label class="fld"><span>${TX('KH-Ziel von (g/h)', 'Carb target from (g/h)')}</span><input data-f="kh0" type="number" inputmode="numeric" value="${(r.khTarget || [60, 90])[0]}"></label><label class="fld"><span>${TX('bis (g/h)', 'to (g/h)')}</span><input data-f="kh1" type="number" inputmode="numeric" value="${(r.khTarget || [60, 90])[1]}"></label></div>
+    <div class="fld"><span>intervals.icu</span>${r.ivKey ? `<span><span class="ivok">${TX('verbunden', 'connected')}</span>${r.ivName ? TX(' als ', ' as ') + esc(r.ivName) : ''} · ${TX('Schlüssel', 'key')} ••••${esc(r.ivKey.slice(-4))}</span>` : `<input data-f="ivKey" type="password" autocomplete="off" placeholder="${TX('API-Schlüssel (intervals.icu › Einstellungen › Developer Settings)', 'API key (intervals.icu › Settings › Developer Settings)')}">`}</div>
+    <div class="row">${r.ivKey ? `<button type="button" data-act="ivtest">${TX('Daten holen', 'Fetch data')}</button><button type="button" data-act="ivcal">${TX('Verbrauch kalibrieren', 'Calibrate energy use')}</button><button type="button" data-act="ivdel">${TX('Schlüssel löschen', 'Delete key')}</button>` : `<button type="button" data-act="ivtest">${TX('Verbinden und testen', 'Connect and test')}</button>`}</div>
+    <p class="hint" data-msg>${TX(`Verbrauch: ${m.src === 'intervals.icu' ? `kalibriert aus ${m.n} Fahrten (±${m.err} %)` : 'Standardwerte'}; je km ${String(m.a).replace('.', ',')} kJ, je hm ${String(m.b).replace('.', ',')} kJ.`, `Energy use: ${m.src === 'intervals.icu' ? `calibrated from ${m.n} rides (±${m.err} %)` : 'default values'}; ${m.a} kJ per km, ${m.b} kJ per metre climbed.`)}</p></div>`; }).join('');
 }
 $('riderSet').addEventListener('change', e => { const box = e.target.closest('[data-r]'); if (!box) return; const r = riderById(box.dataset.r), f = e.target.dataset.f, v = e.target.value.trim();
   if (f === 'name') { r.name = v || r.name; buildTabs(); }
@@ -1200,29 +1221,36 @@ $('riderSet').addEventListener('change', e => { const box = e.target.closest('[d
 $('riderSet').addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return; const box = b.closest('[data-r]'), r = riderById(box.dataset.r), msg = box.querySelector('[data-msg]');
   if (b.dataset.act === 'ivdel') { delete r.ivKey; delete r.ivId; delete r.ivName; saveSet(); renderRiderSet(); return; }
-  if (b.dataset.act === 'ivtest') { const inp = box.querySelector('[data-f=ivKey]'); if (inp) r.ivKey = inp.value.trim(); if (!r.ivKey) { msg.textContent = 'Bitte zuerst den API-Schlüssel eintragen.'; return; }
-    b.disabled = true; msg.textContent = 'frage intervals.icu …';
-    try { const a = await ivProfile(r); saveSet(); renderRiderSet(); box.querySelector('[data-msg]') && (document.querySelector(`[data-r="${r.id}"] [data-msg]`).textContent = `Verbunden: ${a.name || a.id}${r.weight ? `, ${String(r.weight).replace('.', ',')} kg` : ''}. Jetzt „Verbrauch kalibrieren“ tippen.`); buildTabs(); }
-    catch (x) { if (inp) delete r.ivKey; msg.textContent = x.message === 'Failed to fetch' ? 'Keine Verbindung zu intervals.icu.' : x.message; b.disabled = false; } }
-  if (b.dataset.act === 'ivcal') { b.disabled = true; msg.textContent = 'lade Fahrten der letzten 3 Jahre …';
+  if (b.dataset.act === 'ivtest') { const inp = box.querySelector('[data-f=ivKey]'); if (inp) r.ivKey = inp.value.trim(); if (!r.ivKey) { msg.textContent = TX('Bitte zuerst den API-Schlüssel eintragen.', 'Please enter the API key first.'); return; }
+    b.disabled = true; msg.textContent = TX('frage intervals.icu …', 'asking intervals.icu …');
+    try { const a = await ivProfile(r); saveSet(); renderRiderSet(); box.querySelector('[data-msg]') && (document.querySelector(`[data-r="${r.id}"] [data-msg]`).textContent = TX(`Verbunden: ${a.name || a.id}${r.weight ? `, ${String(r.weight).replace('.', ',')} kg` : ''}. Jetzt „Verbrauch kalibrieren“ tippen.`, `Connected: ${a.name || a.id}${r.weight ? `, ${r.weight} kg` : ''}. Now tap “Calibrate energy use”.`)); buildTabs(); }
+    catch (x) { if (inp) delete r.ivKey; msg.textContent = x.message === 'Failed to fetch' ? TX('Keine Verbindung zu intervals.icu.', 'No connection to intervals.icu.') : x.message; b.disabled = false; } }
+  if (b.dataset.act === 'ivcal') { b.disabled = true; msg.textContent = TX('lade Fahrten der letzten 3 Jahre …', 'loading rides from the last 3 years …');
     try { const { f, rides, long } = await ivCalibrate(r);
-      if (f.ok) { r.model = f.model; saveSet(); msg.textContent = `Kalibriert aus ${f.n} langen Fahrten (${rides} Ausfahrten geprüft). Je km ${String(f.model.a).replace('.', ',')} kJ bei 15 °C${f.model.withT ? `, pro Grad ${String(f.model.c).replace('.', ',')}` : ''}, je hm ${String(f.model.b).replace('.', ',')} kJ; Abweichung im Schnitt ${f.model.err} %.`; render(); }
-      else msg.textContent = `Zu wenige passende Fahrten: ${long} Fahrten ab 3 h, davon ${f.n} mit Leistungswerten (mind. 6 nötig, mit Wattmesser). Es bleiben die Standardwerte.`; }
-    catch (x) { msg.textContent = x.message === 'Failed to fetch' ? 'Keine Verbindung zu intervals.icu.' : x.message; }
+      if (f.ok) { r.model = f.model; saveSet(); msg.textContent = TX(`Kalibriert aus ${f.n} langen Fahrten (${rides} Ausfahrten geprüft). Je km ${String(f.model.a).replace('.', ',')} kJ bei 15 °C${f.model.withT ? `, pro Grad ${String(f.model.c).replace('.', ',')}` : ''}, je hm ${String(f.model.b).replace('.', ',')} kJ; Abweichung im Schnitt ${f.model.err} %.`,
+        `Calibrated from ${f.n} long rides (${rides} rides checked). ${f.model.a} kJ per km at 15 °C${f.model.withT ? `, per degree ${f.model.c}` : ''}, ${f.model.b} kJ per metre climbed; average deviation ${f.model.err} %.`); render(); }
+      else msg.textContent = TX(`Zu wenige passende Fahrten: ${long} Fahrten ab 3 h, davon ${f.n} mit Leistungswerten (mind. 6 nötig, mit Wattmesser). Es bleiben die Standardwerte.`, `Not enough suitable rides: ${long} rides of 3 h or more, ${f.n} of them with power data (at least 6 needed, with a power meter). The default values stay.`); }
+    catch (x) { msg.textContent = x.message === 'Failed to fetch' ? TX('Keine Verbindung zu intervals.icu.', 'No connection to intervals.icu.') : x.message; }
     b.disabled = false; }
 });
 function renderPackEdit() {
-  $('packEdit').innerHTML = SET.pack.map((p, i) => `<div class="pe"><input data-pe="${i}" data-f="name" value="${esc(p.name)}" aria-label="Name"><input data-pe="${i}" data-f="kh" type="number" inputmode="decimal" value="${p.kh}" aria-label="Kohlenhydrate"><input data-pe="${i}" data-f="kcal" type="number" inputmode="decimal" value="${p.kcal}" aria-label="Kalorien"><button type="button" data-pdel="${i}" aria-label="Eintrag entfernen">×</button></div>`).join('') || '<p class="hint">Liste ist leer.</p>';
+  $('packEdit').innerHTML = SET.pack.map((p, i) => `<div class="pe"><input data-pe="${i}" data-f="name" value="${esc(p.name)}" aria-label="Name"><input data-pe="${i}" data-f="kh" type="number" inputmode="decimal" value="${p.kh}" aria-label="${TX('Kohlenhydrate', 'Carbohydrates')}"><input data-pe="${i}" data-f="kcal" type="number" inputmode="decimal" value="${p.kcal}" aria-label="${TX('Kalorien', 'Calories')}"><button type="button" data-pdel="${i}" aria-label="${TX('Eintrag entfernen', 'Remove entry')}">×</button></div>`).join('') || `<p class="hint">${TX('Liste ist leer.', 'The list is empty.')}</p>`;
 }
 $('packEdit').addEventListener('change', e => { const i = e.target.dataset.pe; if (i == null) return; const f = e.target.dataset.f; SET.pack[i][f] = f === 'name' ? e.target.value.trim() || SET.pack[i].name : (parseFloat(e.target.value) || 0); if (f === 'name') delete SET.pack[i].keys; saveSet(); });
 $('packEdit').addEventListener('click', e => { const b = e.target.closest('[data-pdel]'); if (!b) return; SET.pack.splice(+b.dataset.pdel, 1); saveSet(); renderPackEdit(); });
-$('packAdd').addEventListener('click', () => { SET.pack.push({ id: 'u-' + uid(), name: 'Neuer Eintrag', kh: 0, kcal: 0 }); saveSet(); renderPackEdit(); const ins = $('packEdit').querySelectorAll('[data-f=name]'); ins[ins.length - 1].select(); });
+$('packAdd').addEventListener('click', () => { SET.pack.push({ id: 'u-' + uid(), name: TX('Neuer Eintrag', 'New entry'), kh: 0, kcal: 0 }); saveSet(); renderPackEdit(); const ins = $('packEdit').querySelectorAll('[data-f=name]'); ins[ins.length - 1].select(); });
 $('packRestore').addEventListener('click', () => { C.PACK_DEFAULT.forEach(d => { if (!SET.pack.some(p => p.id === d.id)) SET.pack.push({ ...d }); }); saveSet(); renderPackEdit(); });
 $('tts').addEventListener('change', e => { SET.tts = e.target.checked; saveSet(); });
-const rateTxt = r => r === 1 ? 'normal' : (r < 1 ? 'ruhiger' : 'schneller') + ` (${Math.round(r * 100)} %)`;
+// Sprache: Deutsch oder Englisch, ohne Wahl wie das Handy (js/i18n.js); Umschalten lädt die App neu
+function renderLang() { const cur = window.I18N ? I18N.lang : 'de';
+  $('langSel').querySelectorAll('[data-lang]').forEach(b => b.setAttribute('aria-pressed', b.dataset.lang === cur)); }
+$('langSel').addEventListener('click', e => { const b = e.target.closest('[data-lang]'); if (!b || !window.I18N) return;
+  const l = b.dataset.lang; if (l === I18N.lang) return; saveSet(); I18N.set(l === I18N.device() ? '' : l); });
+renderLang();
+const rateTxt = r => r === 1 ? 'normal' : (r < 1 ? TX('ruhiger', 'slower') : TX('schneller', 'faster')) + ` (${Math.round(r * 100)} %)`;
 function renderVoice() { VOICE.fill($('voiceSel'), SET.voice); $('rate').value = SET.rate || 1; $('rateV').textContent = rateTxt(+(SET.rate || 1)); }
 VOICE.onChange(() => VOICE.fill($('voiceSel'), SET.voice));
-const probe = () => { const t = SET.tts; SET.tts = true; say('Noch 42 Kilometer und 380 Höhenmeter bis zum Schlafstopp. Ankunft etwa 23:15. Ihr liegt gut im Plan, weiter so!'); SET.tts = t; };
+const probe = () => { const t = SET.tts; SET.tts = true; say(TX('Noch 42 Kilometer und 380 Höhenmeter bis zum Schlafstopp. Ankunft etwa 23:15. Ihr liegt gut im Plan, weiter so!', '42 kilometres and 380 metres of climbing to the sleep stop. Arriving around 23:15. You are well on plan, keep it up!')); SET.tts = t; };
 $('voiceSel').addEventListener('change', e => { SET.voice = e.target.value; saveSet(); probe(); });
 $('rate').addEventListener('input', e => { SET.rate = +e.target.value; $('rateV').textContent = rateTxt(SET.rate); saveSet(); });
 $('rate').addEventListener('change', probe);
@@ -1234,14 +1262,14 @@ $('wake').addEventListener('change', e => wake(e.target.checked));
 document.querySelectorAll('.kmrow [data-step]').forEach(b => b.addEventListener('click', () => { const v = parseFloat($('kmIn').value) || 0; $('kmIn').value = Math.max(0, Math.round((v + +b.dataset.step) * 10) / 10); }));
 $('setKm').addEventListener('click', () => { setKm(parseFloat($('kmIn').value)); });
 $('testOn').addEventListener('change', e => { if (e.target.checked) SET.test = { on: true, base: C.zonedToMs($('testT').value || C.msToZoned(ROUTE.start || Date.now())), at: Date.now() }; else SET.test.on = false; saveSet(); render(); });
-$('testApply').addEventListener('click', () => { if (!$('testT').value) return; SET.test = { on: true, base: C.zonedToMs($('testT').value), at: Date.now() }; $('testOn').checked = true; saveSet(); render(); say(`Testzeit ${C.fmtT(now())}.`); });
+$('testApply').addEventListener('click', () => { if (!$('testT').value) return; SET.test = { on: true, base: C.zonedToMs($('testT').value), at: Date.now() }; $('testOn').checked = true; saveSet(); render(); say(TX(`Testzeit ${C.fmtT(now())}.`, `Test time ${C.fmtT(now())}.`)); });
 document.querySelectorAll('[data-tjump]').forEach(b => b.addEventListener('click', () => {
   const t = (SET.test.on ? now() : C.zonedToMs($('testT').value || C.msToZoned(ROUTE.start || Date.now()))) + +b.dataset.tjump * MIN;
   SET.test = { on: true, base: t, at: Date.now() }; saveSet(); render(); }));
 $('planKm').addEventListener('click', () => { if (!R.timed) return; const k = Math.max(0, Math.min(R.total, R.kmAtPlanTime(now()))); setKm(k); $('kmIn').value = race().km; });
-$('raceReset').addEventListener('click', e => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Wirklich löschen?'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Rennverlauf löschen'; }, 3500); return; }
+$('raceReset').addEventListener('click', e => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = TX('Wirklich löschen?', 'Really delete?'); setTimeout(() => { delete b.dataset.sure; b.textContent = TX('Rennverlauf löschen', 'Clear race history'); }, 3500); return; }
   ROUTE.race = null; useRoute(ROUTE); saveRoute(); SET.test = { on: false, base: null, at: null }; saveSet(); $('testT').value = C.msToZoned(ROUTE.start || Date.now());
-  delete b.dataset.sure; b.textContent = 'Rennverlauf löschen'; $('kmIn').value = ''; renderAll(); say('Rennverlauf gelöscht, Testmodus beendet.'); });
+  delete b.dataset.sure; b.textContent = TX('Rennverlauf löschen', 'Clear race history'); $('kmIn').value = ''; renderAll(); say(TX('Rennverlauf gelöscht, Testmodus beendet.', 'Race history cleared, test mode ended.')); });
 
 // ---------- Einführung / neue Strecke ----------
 let W = null;
@@ -1253,49 +1281,53 @@ function startWizard(first) {
 const wizRider = () => SET.riders[0];
 function wizDraw() {
   const st = W.steps[W.i], d = W.d, b = $('wizBody'); $('wizErr').textContent = '';
-  $('wizStep').textContent = `Schritt ${W.i + 1} von ${W.steps.length}`; $('wizBack').hidden = W.i === 0 || st === 'done'; $('wizSkip').hidden = true; $('wizNext').disabled = false; $('wizNext').textContent = 'Weiter';
-  if (st === 'welcome') { $('wizT').textContent = 'Willkommen bei Tonttu Cycling';
-    b.innerHTML = `<p>Dein Begleiter für lange Rennen und Brevets: Er legt dein GPS auf die Strecke, sagt dir, wie du zum Plan liegst, wann du am Schlafstopp ankommst und wo die nächste Bäckerei ist, und führt deine Energie-Bilanz.</p>
-    <p>In wenigen Schritten richtest du alles ein: Fahrer, optional intervals.icu, die Strecke als GPX-Datei, Start und Ziel sowie Schlafstopps.</p><p class="hint">Alles bleibt auf diesem Gerät. Es gibt kein Konto.</p>`; $('wizNext').textContent = 'Los geht’s'; }
-  if (st === 'rider') { const r = wizRider(); $('wizT').textContent = 'Wer fährt?';
-    b.innerHTML = `<label class="fld"><span>Dein Name</span><input id="wzName" value="${esc(r.name || '')}" autocomplete="given-name"></label><label class="fld"><span>Gewicht in kg (optional, kommt sonst aus intervals.icu)</span><input id="wzW" type="number" inputmode="decimal" step="0.1" value="${r.weight ?? ''}"></label>`; }
-  if (st === 'intervals') { const r = wizRider(); $('wizT').textContent = 'intervals.icu verbinden';
-    b.innerHTML = `<p>Mit deinem intervals.icu-Konto holt die App Gewicht und Größe und rechnet aus deinen langen Fahrten aus, wie viel Energie du je Kilometer und Höhenmeter verbrauchst.</p>
-    <p class="hint">Den API-Schlüssel findest du in intervals.icu unter Einstellungen › Developer Settings. Er bleibt nur auf diesem Gerät und geht nur an intervals.icu. Achtung: Der Schlüssel erlaubt Zugriff auf dein Konto; die App liest nur.</p>
-    <label class="fld"><span>API-Schlüssel</span><input id="wzKey" type="password" autocomplete="off" value="${esc(r.ivKey || '')}"></label>
-    <div class="row"><button type="button" id="wzTest">Verbinden und testen</button></div><div id="wzIv"></div>`;
+  $('wizStep').textContent = TX(`Schritt ${W.i + 1} von ${W.steps.length}`, `Step ${W.i + 1} of ${W.steps.length}`); $('wizBack').hidden = W.i === 0 || st === 'done'; $('wizSkip').hidden = true; $('wizNext').disabled = false; $('wizNext').textContent = TX('Weiter', 'Next');
+  if (st === 'welcome') { $('wizT').textContent = TX('Willkommen bei Tonttu Cycling', 'Welcome to Tonttu Cycling');
+    b.innerHTML = TX(`<p>Dein Begleiter für lange Rennen und Brevets: Er legt dein GPS auf die Strecke, sagt dir, wie du zum Plan liegst, wann du am Schlafstopp ankommst und wo die nächste Bäckerei ist, und führt deine Energie-Bilanz.</p>
+    <p>In wenigen Schritten richtest du alles ein: Fahrer, optional intervals.icu, die Strecke als GPX-Datei, Start und Ziel sowie Schlafstopps.</p><p class="hint">Alles bleibt auf diesem Gerät. Es gibt kein Konto.</p>`,
+    `<p>Your companion for long races and brevets: it puts your GPS on the route, tells you how you are doing against your plan, when you will reach the sleep stop and where the next bakery is, and keeps track of your energy balance.</p>
+    <p>A few steps set everything up: rider, optionally intervals.icu, the route as a GPX file, start and finish, and sleep stops.</p><p class="hint">Everything stays on this device. There is no account.</p>`); $('wizNext').textContent = TX('Los geht’s', 'Let’s go'); }
+  if (st === 'rider') { const r = wizRider(); $('wizT').textContent = TX('Wer fährt?', 'Who is riding?');
+    b.innerHTML = `<label class="fld"><span>${TX('Dein Name', 'Your name')}</span><input id="wzName" value="${esc(r.name || '')}" autocomplete="given-name"></label><label class="fld"><span>${TX('Gewicht in kg (optional, kommt sonst aus intervals.icu)', 'Weight in kg (optional, otherwise taken from intervals.icu)')}</span><input id="wzW" type="number" inputmode="decimal" step="0.1" value="${r.weight ?? ''}"></label>`; }
+  if (st === 'intervals') { const r = wizRider(); $('wizT').textContent = TX('intervals.icu verbinden', 'Connect intervals.icu');
+    b.innerHTML = TX(`<p>Mit deinem intervals.icu-Konto holt die App Gewicht und Größe und rechnet aus deinen langen Fahrten aus, wie viel Energie du je Kilometer und Höhenmeter verbrauchst.</p>
+    <p class="hint">Den API-Schlüssel findest du in intervals.icu unter Einstellungen › Developer Settings. Er bleibt nur auf diesem Gerät und geht nur an intervals.icu. Achtung: Der Schlüssel erlaubt Zugriff auf dein Konto; die App liest nur.</p>`,
+    `<p>With your intervals.icu account the app fetches your weight and height and works out from your long rides how much energy you use per kilometre and metre of climbing.</p>
+    <p class="hint">You find the API key in intervals.icu under Settings › Developer Settings. It stays on this device and only goes to intervals.icu. Note: the key gives access to your account; the app only reads.</p>`) + `
+    <label class="fld"><span>${TX('API-Schlüssel', 'API key')}</span><input id="wzKey" type="password" autocomplete="off" value="${esc(r.ivKey || '')}"></label>
+    <div class="row"><button type="button" id="wzTest">${TX('Verbinden und testen', 'Connect and test')}</button></div><div id="wzIv"></div>`;
     $('wizSkip').hidden = false;
-    $('wzTest').onclick = async () => { const k = $('wzKey').value.trim(); if (!k) return; r.ivKey = k; $('wzIv').innerHTML = '<p class="hint">frage intervals.icu …</p>';
-      try { const a = await ivProfile(r); saveSet(); $('wzIv').innerHTML = `<div class="found"><span class="ivok">Verbunden</span>: ${esc(a.name || a.id)}${r.weight ? `, ${String(r.weight).replace('.', ',')} kg` : ''}${r.height ? `, ${r.height} cm` : ''}.<br><span class="hint" id="wzCal">Kalibriere den Verbrauch …</span></div>`;
-        try { const { f, long } = await ivCalibrate(r); if (f.ok) { r.model = f.model; saveSet(); $('wzCal').textContent = `Verbrauch aus ${f.n} langen Fahrten kalibriert (±${f.model.err} %).`; } else $('wzCal').textContent = `Für eine Kalibrierung fehlen lange Fahrten mit Leistung (${long} ab 3 h gefunden). Es gelten Standardwerte.`; }
-        catch (x) { $('wzCal').textContent = 'Kalibrierung ging nicht; später in den Einstellungen nochmal.'; } }
-      catch (x) { delete r.ivKey; $('wzIv').innerHTML = `<p class="err">${esc(x.message === 'Failed to fetch' ? 'Keine Verbindung zu intervals.icu.' : x.message)}</p>`; } }; }
-  if (st === 'gpx') { $('wizT').textContent = 'Strecke laden';
-    b.innerHTML = `<label class="drop">GPX-Datei wählen<input type="file" id="wzFile" accept=".gpx,application/gpx+xml,application/xml,text/xml"></label><div id="wzTr">${d.track ? trackSummary(d) : ''}</div>`;
-    $('wzFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; $('wizErr').textContent = ''; $('wzTr').innerHTML = '<p class="hint">lese Strecke …</p>';
+    $('wzTest').onclick = async () => { const k = $('wzKey').value.trim(); if (!k) return; r.ivKey = k; $('wzIv').innerHTML = `<p class="hint">${TX('frage intervals.icu …', 'asking intervals.icu …')}</p>`;
+      try { const a = await ivProfile(r); saveSet(); $('wzIv').innerHTML = `<div class="found"><span class="ivok">${TX('Verbunden', 'Connected')}</span>: ${esc(a.name || a.id)}${r.weight ? `, ${num(r.weight)} kg` : ''}${r.height ? `, ${r.height} cm` : ''}.<br><span class="hint" id="wzCal">${TX('Kalibriere den Verbrauch …', 'Calibrating energy use …')}</span></div>`;
+        try { const { f, long } = await ivCalibrate(r); if (f.ok) { r.model = f.model; saveSet(); $('wzCal').textContent = TX(`Verbrauch aus ${f.n} langen Fahrten kalibriert (±${f.model.err} %).`, `Energy use calibrated from ${f.n} long rides (±${f.model.err} %).`); } else $('wzCal').textContent = TX(`Für eine Kalibrierung fehlen lange Fahrten mit Leistung (${long} ab 3 h gefunden). Es gelten Standardwerte.`, `Calibration needs more long rides with power data (${long} of 3 h or more found). Default values apply.`); }
+        catch (x) { $('wzCal').textContent = TX('Kalibrierung ging nicht; später in den Einstellungen nochmal.', 'Calibration did not work; try again later in the settings.'); } }
+      catch (x) { delete r.ivKey; $('wzIv').innerHTML = `<p class="err">${esc(x.message === 'Failed to fetch' ? TX('Keine Verbindung zu intervals.icu.', 'No connection to intervals.icu.') : x.message)}</p>`; } }; }
+  if (st === 'gpx') { $('wizT').textContent = TX('Strecke laden', 'Load route');
+    b.innerHTML = `<label class="drop">${TX('GPX-Datei wählen', 'Choose GPX file')}<input type="file" id="wzFile" accept=".gpx,application/gpx+xml,application/xml,text/xml"></label><div id="wzTr">${d.track ? trackSummary(d) : ''}</div>`;
+    $('wzFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; $('wizErr').textContent = ''; $('wzTr').innerHTML = `<p class="hint">${TX('lese Strecke …', 'reading route …')}</p>`;
       try { const g = C.parseGPX(await f.text()), tr = C.buildTrack(g.pts); tr.climbs = C.findClimbs(tr); d.track = tr; d.gpxName = f.name; d.name = d.name || g.name || f.name.replace(/\.gpx$/i, ''); d.R = C.Route({ track: tr, stops: [] }); $('wzTr').innerHTML = trackSummary(d); }
       catch (x) { $('wzTr').innerHTML = ''; $('wizErr').textContent = x.message; } }; }
-  if (st === 'times') { $('wizT').textContent = 'Start und Ziel';
+  if (st === 'times') { $('wizT').textContent = TX('Start und Ziel', 'Start and finish');
     const s0 = d.start ? C.msToZoned(d.start) : '', f0 = d.finish ? C.msToZoned(d.finish) : '';
-    b.innerHTML = `<p>Wann startest du, und wann willst du im Ziel sein? Daraus rechnet die App die Planzeiten für jeden Kilometer.</p>
-    <label class="fld"><span>Start</span><input type="datetime-local" id="wzS" value="${s0}"></label><label class="fld"><span>Geplante Ankunft</span><input type="datetime-local" id="wzF" value="${f0}"></label>
-    <label class="fld"><span>Zeitzone des Rennens</span><select id="wzTz">${tzList().map(z => `<option${z === d.tz ? ' selected' : ''}>${z}</option>`).join('')}</select></label>
-    <label class="fld"><span>Zeitlimit des Rennens (optional)</span><input type="datetime-local" id="wzC" value="${d.cutoff ? C.msToZoned(d.cutoff) : ''}"></label>`; }
-  if (st === 'stops') { $('wizT').textContent = 'Schlaf- und Essensstopps';
-    b.innerHTML = `<p>Wo willst du schlafen, und wie lange bleibst du jeweils stehen? Ein Ortsname reicht, die App nimmt die Ortsmitte. Statt eines Orts geht auch „km 450“. Längere Essenspausen kannst du als Essensstopp mit eigener Dauer eintragen.</p><div id="wzStops"></div><p class="hint">Keine Stopps? Einfach weiter. Änderungen gehen jederzeit in den Einstellungen.</p>`;
+    b.innerHTML = `<p>${TX('Wann startest du, und wann willst du im Ziel sein? Daraus rechnet die App die Planzeiten für jeden Kilometer.', 'When do you start, and when do you want to finish? From this the app calculates the planned time for every kilometre.')}</p>
+    <label class="fld"><span>Start</span><input type="datetime-local" id="wzS" value="${s0}"></label><label class="fld"><span>${TX('Geplante Ankunft', 'Planned arrival')}</span><input type="datetime-local" id="wzF" value="${f0}"></label>
+    <label class="fld"><span>${TX('Zeitzone des Rennens', 'Time zone of the race')}</span><select id="wzTz">${tzList().map(z => `<option${z === d.tz ? ' selected' : ''}>${z}</option>`).join('')}</select></label>
+    <label class="fld"><span>${TX('Zeitlimit des Rennens (optional)', 'Time limit of the race (optional)')}</span><input type="datetime-local" id="wzC" value="${d.cutoff ? C.msToZoned(d.cutoff) : ''}"></label>`; }
+  if (st === 'stops') { $('wizT').textContent = TX('Schlaf- und Essensstopps', 'Sleep and food stops');
+    b.innerHTML = `<p>${TX('Wo willst du schlafen, und wie lange bleibst du jeweils stehen? Ein Ortsname reicht, die App nimmt die Ortsmitte. Statt eines Orts geht auch „km 450“. Längere Essenspausen kannst du als Essensstopp mit eigener Dauer eintragen.', 'Where do you want to sleep, and how long do you stop each time? A place name is enough, the app takes the town centre. Instead of a place you can also enter “km 450”. Longer meal breaks can be added as a food stop with their own duration.')}</p><div id="wzStops"></div><p class="hint">${TX('Keine Stopps? Einfach weiter. Änderungen gehen jederzeit in den Einstellungen.', 'No stops? Just continue. You can change everything later in the settings.')}</p>`;
     if (!d.stops.length) d.stops.push({ type: 'sleep', name: '', hours: 5, km: null });
     W.se = stopEditor($('wzStops'), d.stops, d.R, () => {}); }
-  if (st === 'done') { $('wizT').textContent = 'Fertig!';
+  if (st === 'done') { $('wizT').textContent = TX('Fertig!', 'Done!');
     const RR = C.Route({ track: d.track, start: d.start, finish: d.finish, stops: d.stops.filter(s => s.km != null) });
-    b.innerHTML = `<p><b>${esc(d.name)}</b>: ${C.kmi(RR.total)} km, ${C.kmi(RR.ascAt(RR.total))} hm${RR.timed ? `, Fahrzeit laut Plan ${C.dur(RR.ride)}` : ''}.</p>
-    ${RR.allStops.map(s => `<p>${s.type === 'food' ? '🍴 ' : ''}${esc(s.name)} (km ${C.kmi(s.km)}): ${RR.timed ? `an ${C.fmtT(s.arr)}, ab ${C.fmtT(s.dep)}` : `${String(s.hours).replace('.', ',')} h`}</p>`).join('')}
-    <p>Gleich lädt die App die Verpflegungsorte entlang der Strecke (Wasser, Bäckereien, Tankstellen …). Das dauert ein paar Minuten und läuft im Hintergrund, solange die App offen ist.</p>`;
-    $('wizNext').textContent = 'Zur App'; }
+    b.innerHTML = `<p><b>${esc(d.name)}</b>: ${C.kmi(RR.total)} km, ${C.kmi(RR.ascAt(RR.total))} ${TX('hm', 'm of climbing')}${RR.timed ? TX(`, Fahrzeit laut Plan ${C.dur(RR.ride)}`, `, planned riding time ${C.dur(RR.ride)}`) : ''}.</p>
+    ${RR.allStops.map(s => `<p>${s.type === 'food' ? '🍴 ' : ''}${esc(s.name)} (km ${C.kmi(s.km)}): ${RR.timed ? TX(`an ${C.fmtT(s.arr)}, ab ${C.fmtT(s.dep)}`, `arrive ${C.fmtT(s.arr)}, leave ${C.fmtT(s.dep)}`) : `${num(s.hours)} h`}</p>`).join('')}
+    <p>${TX('Gleich lädt die App die Verpflegungsorte entlang der Strecke (Wasser, Bäckereien, Tankstellen …). Das dauert ein paar Minuten und läuft im Hintergrund, solange die App offen ist.', 'Next the app loads the refill places along the route (water, bakeries, petrol stations …). This takes a few minutes and runs in the background while the app is open.')}</p>`;
+    $('wizNext').textContent = TX('Zur App', 'Open the app'); }
 }
 function trackSummary(d) {
   const t = d.track;
-  return `<div class="found"><b>${C.kmi(t.total)} km, ${C.kmi(t.asc[t.N - 1])} hm</b>${t.hasEle ? '' : ' <span class="hint">(ohne Höhendaten)</span>'}<br><span class="hint">${t.climbs.length} Anstiege erkannt</span></div>
-  <label class="fld"><span>Name des Vorhabens (erscheint oben in der App)</span><input id="wzRN" value="${esc(d.name || '')}" placeholder="z. B. Race Through Poland 2027"></label>`;
+  return `<div class="found"><b>${C.kmi(t.total)} km, ${C.kmi(t.asc[t.N - 1])} ${TX('hm', 'm of climbing')}</b>${t.hasEle ? '' : ` <span class="hint">${TX('(ohne Höhendaten)', '(no elevation data)')}</span>`}<br><span class="hint">${TX(`${t.climbs.length} Anstiege erkannt`, `${t.climbs.length} climbs found`)}</span></div>
+  <label class="fld"><span>${TX('Name des Vorhabens (erscheint oben in der App)', 'Name of the ride (shown at the top of the app)')}</span><input id="wzRN" value="${esc(d.name || '')}" placeholder="${TX('z. B. Race Through Poland 2027', 'e.g. Race Through Poland 2027')}"></label>`;
 }
 $('wizBack').addEventListener('click', () => { wizSave(); if (W.i > 0) { W.i--; wizDraw(); } });
 $('wizSkip').addEventListener('click', () => { W.i++; wizDraw(); });
@@ -1310,12 +1342,12 @@ function wizSave() {
 $('wizNext').addEventListener('click', async () => {
   const st = W.steps[W.i], d = W.d, err = m => { $('wizErr').textContent = m; };
   wizSave();
-  if (st === 'rider' && !wizRider().name) return err('Bitte einen Namen eintragen.');
-  if (st === 'intervals') { const k = $('wzKey').value.trim(); if (k && !wizRider().ivKey) return err('Bitte erst „Verbinden und testen“ tippen, oder überspringen.'); }
-  if (st === 'gpx') { if (!d.track) return err('Bitte eine GPX-Datei wählen.'); if (!d.name) return err('Bitte einen Namen für das Vorhaben eintragen.'); }
-  if (st === 'times') { if (!d.start || !d.finish) return err('Bitte Start und geplante Ankunft eintragen.'); if (d.finish <= d.start) return err('Die Ankunft muss nach dem Start liegen.'); }
-  if (st === 'stops') { for (let i = d.stops.length - 1; i >= 0; i--) if (!d.stops[i].name.trim()) d.stops.splice(i, 1); if (d.stops.some(s => s.km == null)) { $('wizNext').disabled = true; $('wizNext').textContent = 'Suche Orte …'; const ok = await W.se.findAll(); $('wizNext').disabled = false; $('wizNext').textContent = 'Weiter'; if (!ok) return; if (d.stops.length) return err('Orte gefunden. Bitte prüfen (anderer Treffer im Auswahlfeld) und nochmal „Weiter“ tippen.'); }
-    const standH = d.stops.reduce((a, s) => a + (+s.hours || 0), 0); if (d.finish - d.start <= standH * H) return err('Die Standzeiten sind länger als die ganze Zeit von Start bis Ziel.'); }
+  if (st === 'rider' && !wizRider().name) return err(TX('Bitte einen Namen eintragen.', 'Please enter a name.'));
+  if (st === 'intervals') { const k = $('wzKey').value.trim(); if (k && !wizRider().ivKey) return err(TX('Bitte erst „Verbinden und testen“ tippen, oder überspringen.', 'Please tap “Connect and test” first, or skip.')); }
+  if (st === 'gpx') { if (!d.track) return err(TX('Bitte eine GPX-Datei wählen.', 'Please choose a GPX file.')); if (!d.name) return err(TX('Bitte einen Namen für das Vorhaben eintragen.', 'Please enter a name for the ride.')); }
+  if (st === 'times') { if (!d.start || !d.finish) return err(TX('Bitte Start und geplante Ankunft eintragen.', 'Please enter start and planned arrival.')); if (d.finish <= d.start) return err(TX('Die Ankunft muss nach dem Start liegen.', 'The arrival must be after the start.')); }
+  if (st === 'stops') { for (let i = d.stops.length - 1; i >= 0; i--) if (!d.stops[i].name.trim()) d.stops.splice(i, 1); if (d.stops.some(s => s.km == null)) { $('wizNext').disabled = true; $('wizNext').textContent = TX('Suche Orte …', 'Finding places …'); const ok = await W.se.findAll(); $('wizNext').disabled = false; $('wizNext').textContent = TX('Weiter', 'Next'); if (!ok) return; if (d.stops.length) return err(TX('Orte gefunden. Bitte prüfen (anderer Treffer im Auswahlfeld) und nochmal „Weiter“ tippen.', 'Places found. Please check them (other matches in the drop-down) and tap “Next” again.')); }
+    const standH = d.stops.reduce((a, s) => a + (+s.hours || 0), 0); if (d.finish - d.start <= standH * H) return err(TX('Die Standzeiten sind länger als die ganze Zeit von Start bis Ziel.', 'The stop times are longer than the whole time from start to finish.')); }
   if (st === 'done') {
     const rec = { id: uid(), created: Date.now(), name: d.name, gpxName: d.gpxName, track: d.track, start: d.start, finish: d.finish, cutoff: d.cutoff || null, tz: d.tz, draft: false,
       stops: d.stops.map(({ cands, ...s }) => s), finishNote: '', pois: null, race: null };

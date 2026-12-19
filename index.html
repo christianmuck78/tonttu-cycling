@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/app.css?v=25">
+<link rel="stylesheet" href="css/app.css?v=26">
 </head>
 <body>
 <div id="banner" class="wrap"></div>
@@ -20,180 +20,184 @@
   <div class="wrap">
     <div class="top"><h1 id="title">Tonttu Cycling</h1><span id="clock"></span></div>
     <div class="stat">
-      <div><div class="lab">Position</div><div class="num" id="kmBig">km –</div></div>
-      <div><div class="lab">zum Plan</div><div class="num" id="delta">–</div></div>
-      <button type="button" id="shareBtn" aria-label="Standort und Strecke teilen" title="Standort teilen"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5"/><path d="M8 10H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2"/></svg></button>
+      <div><div class="lab" data-en="Position">Position</div><div class="num" id="kmBig">km –</div></div>
+      <div><div class="lab" data-en="vs. plan">zum Plan</div><div class="num" id="delta">–</div></div>
+      <button type="button" id="shareBtn" aria-label="Standort und Strecke teilen" title="Standort teilen" data-en-aria-label="Share location and route" data-en-title="Share location"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5"/><path d="M8 10H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2"/></svg></button>
     </div>
-    <div class="gpsrow"><button type="button" id="gpsBtn">GPS an</button><span id="gpsInfo"></span><span id="tempNow"></span></div>
+    <div class="gpsrow"><button type="button" id="gpsBtn" data-en="GPS on">GPS an</button><span id="gpsInfo"></span><span id="tempNow"></span></div>
     <div id="stale"></div>
-    <svg id="prof" role="img" aria-label="Höhenprofil der Strecke mit Schlafstopps und aktueller Position"></svg>
+    <svg id="prof" role="img" aria-label="Höhenprofil der Strecke mit Schlafstopps und aktueller Position" data-en-aria-label="Elevation profile of the route with sleep stops and current position"></svg>
   </div>
 </header>
-<nav class="tabs" aria-label="Bereiche"><div class="wrap" role="tablist" id="tabs"></div></nav>
+<nav class="tabs" aria-label="Bereiche" data-en-aria-label="Sections"><div class="wrap" role="tablist" id="tabs"></div></nav>
 
 <!-- Rennen -->
 <div id="vRace" class="view">
   <div class="wrap">
     <form class="ask" id="askForm" autocomplete="off">
-      <input id="q" type="text" enterkeyhint="send" placeholder="Frage oder „2 Gels“ sagen …" aria-label="Frage oder Befehl">
-      <button type="button" id="mic" hidden aria-label="Spracheingabe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-      <button type="submit" id="send" aria-label="Senden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
+      <input id="q" type="text" enterkeyhint="send" placeholder="Frage oder „2 Gels“ sagen …" aria-label="Frage oder Befehl" data-en-placeholder="Ask a question or say “2 gels” …" data-en-aria-label="Question or command">
+      <button type="button" id="mic" hidden aria-label="Spracheingabe" data-en-aria-label="Voice input"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <button type="submit" id="send" aria-label="Senden" data-en-aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
     </form>
-    <p class="hint">Sag oder tippe z. B. „Puffer“, „Schlafstopp“, „früher schlafen?“, „nächste Bäckerei“, „km 812“ oder „2 Gels“.</p>
+    <p class="hint" data-en="Say or type e.g. “buffer”, “sleep stop”, “sleep earlier?”, “next bakery”, “km 812” or “2 gels”.">Sag oder tippe z. B. „Puffer“, „Schlafstopp“, „früher schlafen?“, „nächste Bäckerei“, „km 812“ oder „2 Gels“.</p>
     <section id="ans" hidden aria-live="polite">
       <div id="ansT"></div><div class="num" id="ansBig"></div><div id="ansL"></div>
-      <div class="row"><button type="button" id="again">Nochmal vorlesen</button><button type="button" id="hush">Stopp</button></div>
+      <div class="row"><button type="button" id="again" data-en="Read again">Nochmal vorlesen</button><button type="button" id="hush" data-en="Stop">Stopp</button></div>
     </section>
-    <div id="grid" role="group" aria-label="Fragen"></div>
+    <div id="grid" role="group" aria-label="Fragen" data-en-aria-label="Questions"></div>
   </div>
 </div>
 
 <!-- Fahrer -->
 <div class="wrap view" id="vRider" hidden>
   <section class="nsum" aria-live="polite">
-    <div class="lab" id="nTitle">Energie-Bilanz</div>
+    <div class="lab" id="nTitle" data-en="Energy balance">Energie-Bilanz</div>
     <div class="num" id="nBig">–</div>
     <div id="nNote" class="hint" style="margin-top:2px"></div>
     <div class="kv">
-      <div><b id="nUsed">–</b><span>verbraucht (Schätzung)</span></div>
-      <div><b id="nAte">–</b><span>gegessen</span></div>
-      <div><b id="nHour">–</b><span id="nHourLab">KH letzte Stunde</span><div class="bar"><i id="nHourBar"></i></div></div>
-      <div><b id="nKh">–</b><span id="nKhLab">KH gesamt</span><div class="bar"><i id="nKhBar"></i></div></div>
+      <div><b id="nUsed">–</b><span data-en="burned (estimate)">verbraucht (Schätzung)</span></div>
+      <div><b id="nAte">–</b><span data-en="eaten">gegessen</span></div>
+      <div><b id="nHour">–</b><span id="nHourLab" data-en="carbs last hour">KH letzte Stunde</span><div class="bar"><i id="nHourBar"></i></div></div>
+      <div><b id="nKh">–</b><span id="nKhLab" data-en="carbs total">KH gesamt</span><div class="bar"><i id="nKhBar"></i></div></div>
     </div>
   </section>
-  <h2 class="sec">Antippen und eintragen</h2>
-  <div id="packGrid" role="group" aria-label="Verpflegung antippen"></div>
-  <p class="hint">Ein Tipp trägt eine Portion ein. Lange drücken entfernt den Button aus der Liste.</p>
-  <h2 class="sec">Freie Eingabe</h2>
+  <h2 class="sec" data-en="Tap to log">Antippen und eintragen</h2>
+  <div id="packGrid" role="group" aria-label="Verpflegung antippen" data-en-aria-label="Tap food to log"></div>
+  <p class="hint" data-en="One tap logs one serving. Long-press removes the button from the list.">Ein Tipp trägt eine Portion ein. Lange drücken entfernt den Button aus der Liste.</p>
+  <h2 class="sec" data-en="Free entry">Freie Eingabe</h2>
   <form id="foodForm" autocomplete="off">
-    <input id="food" type="text" enterkeyhint="done" placeholder="z. B. 2 Snickers, halbe Pizza, 0,5 l Cola" aria-label="Was gegessen oder getrunken">
-    <button type="submit" id="foodAdd">Prüfen</button>
+    <input id="food" type="text" enterkeyhint="done" placeholder="z. B. 2 Snickers, halbe Pizza, 0,5 l Cola" aria-label="Was gegessen oder getrunken" data-en-placeholder="e.g. 2 Snickers, half a pizza, 0.5 l coke" data-en-aria-label="What you ate or drank">
+    <button type="submit" id="foodAdd" data-en="Check">Prüfen</button>
   </form>
   <div id="preview"></div>
-  <p class="hint">Mehrere Dinge mit Komma oder „und“ trennen. Unbekanntes selbst eintragen und mit „Als Button merken“ für später speichern.</p>
-  <h2 class="sec">Gegessen und getrunken</h2>
+  <p class="hint" data-en="Separate several items with a comma or “and”. Enter unknown items yourself and save them with “Save as button” for later.">Mehrere Dinge mit Komma oder „und“ trennen. Unbekanntes selbst eintragen und mit „Als Button merken“ für später speichern.</p>
+  <h2 class="sec" data-en="Eaten and drunk">Gegessen und getrunken</h2>
   <ul id="logList"></ul>
-  <div class="row"><button type="button" id="logClear">Einträge dieses Fahrers löschen</button></div>
+  <div class="row"><button type="button" id="logClear" data-en="Delete this rider’s entries">Einträge dieses Fahrers löschen</button></div>
   <p class="hint" id="modelNote" style="margin-top:14px"></p>
 </div>
 
 <!-- Verpflegung -->
 <div class="wrap view" id="vVp" hidden>
   <section id="vpNext" aria-live="polite">
-    <div class="lab" id="vpNextT">Nächste Verpflegung</div>
+    <div class="lab" id="vpNextT" data-en="Next refill">Nächste Verpflegung</div>
     <div class="num" id="vpNextBig">–</div>
     <p id="vpNextL"></p>
   </section>
   <div id="vpLoadBox"></div>
-  <h2 class="sec">Was suchst du?</h2>
-  <div class="chips" id="vpCats" role="group" aria-label="Arten von Verpflegung"></div>
-  <div class="vplab">Neben der Strecke höchstens</div>
-  <div class="chips seg" id="vpOff" role="group" aria-label="Abstand zur Strecke"></div>
-  <div class="vplab">Vorausschau</div>
-  <div class="chips seg" id="vpAhead" role="group" aria-label="Wie weit voraus"></div>
-  <div class="maprow"><button type="button" id="vpMe">Meine Position</button><button type="button" id="vpFit">Strecke voraus</button></div>
-  <div id="vpMap" role="region" aria-label="Karte mit Verpflegung und eigener Position"></div>
+  <h2 class="sec" data-en="What are you looking for?">Was suchst du?</h2>
+  <div class="chips" id="vpCats" role="group" aria-label="Arten von Verpflegung" data-en-aria-label="Kinds of refill"></div>
+  <div class="vplab" data-en="Max. distance off route">Neben der Strecke höchstens</div>
+  <div class="chips seg" id="vpOff" role="group" aria-label="Abstand zur Strecke" data-en-aria-label="Distance from route"></div>
+  <div class="vplab" data-en="Look ahead">Vorausschau</div>
+  <div class="chips seg" id="vpAhead" role="group" aria-label="Wie weit voraus" data-en-aria-label="How far ahead"></div>
+  <div class="maprow"><button type="button" id="vpMe" data-en="My position">Meine Position</button><button type="button" id="vpFit" data-en="Route ahead">Strecke voraus</button></div>
+  <div id="vpMap" role="region" aria-label="Karte mit Verpflegung und eigener Position" data-en-aria-label="Map with refills and your position"></div>
   <p id="vpMapNote"></p>
-  <h2 class="sec" id="vpListT">Vor dir</h2>
+  <h2 class="sec" id="vpListT" data-en="Ahead of you">Vor dir</h2>
   <ul id="vpList"></ul>
   <div class="row" id="vpMore"></div>
-  <p class="hint" style="margin-top:14px">Orte: OpenStreetMap-Mitwirkende, bis 300 m neben der Strecke. Öffnungszeiten so gut wie in OSM eingetragen; „bei Ankunft“ rechnet mit dem Plan-Tempo ab deiner Position. Feiertage sind nicht berücksichtigt. Friedhöfe haben fast immer einen Wasserhahn.</p>
+  <p class="hint" style="margin-top:14px" data-en="Places: OpenStreetMap contributors, up to 300 m off the route. Opening hours as well as they are entered in OSM; “on arrival” uses the planned pace from your position. Public holidays are not taken into account. Cemeteries almost always have a water tap.">Orte: OpenStreetMap-Mitwirkende, bis 300 m neben der Strecke. Öffnungszeiten so gut wie in OSM eingetragen; „bei Ankunft“ rechnet mit dem Plan-Tempo ab deiner Position. Feiertage sind nicht berücksichtigt. Friedhöfe haben fast immer einen Wasserhahn.</p>
 </div>
 
 <!-- Einstellungen -->
 <div class="wrap view" id="vSet" hidden>
   <section class="sgrp">
-  <h2 class="sec">Strecken</h2>
+  <h2 class="sec" data-en="Routes">Strecken</h2>
   <ul id="routeList" class="cards"></ul>
-  <div class="row"><button type="button" class="main" id="routeNew">Neue Strecke (GPX)</button><button type="button" id="routeImport">Strecke importieren</button><input type="file" id="importFile" accept=".json,application/json" hidden></div>
+  <div class="row"><button type="button" class="main" id="routeNew" data-en="New route (GPX)">Neue Strecke (GPX)</button><button type="button" id="routeImport" data-en="Import route">Strecke importieren</button><input type="file" id="importFile" accept=".json,application/json" hidden></div>
   <p class="hint" id="routeMax"></p>
   </section>
 
   <section class="sgrp" id="routeSet"></section>
 
   <section class="sgrp">
-  <h2 class="sec">Fahrer</h2>
+  <h2 class="sec" data-en="Rider">Fahrer</h2>
   <div id="riderSet"></div>
   </section>
 
   <section class="sgrp">
-  <h2 class="sec">Verpflegung (Buttons)</h2>
-  <p class="hint">Diese Liste gilt für alle Strecken. KH in Gramm und kcal je Portion.</p>
-  <div class="head3"><span>Name</span><span>KH g</span><span>kcal</span><span></span></div>
+  <h2 class="sec" data-en="Food (buttons)">Verpflegung (Buttons)</h2>
+  <p class="hint" data-en="This list applies to all routes. Carbs in grams and kcal per serving.">Diese Liste gilt für alle Strecken. KH in Gramm und kcal je Portion.</p>
+  <div class="head3"><span>Name</span><span data-en="Carbs g">KH g</span><span>kcal</span><span></span></div>
   <div id="packEdit"></div>
-  <div class="row"><button type="button" id="packAdd">Eintrag hinzufügen</button><button type="button" id="packRestore">Vorschläge wiederherstellen</button></div>
+  <div class="row"><button type="button" id="packAdd" data-en="Add entry">Eintrag hinzufügen</button><button type="button" id="packRestore" data-en="Restore suggestions">Vorschläge wiederherstellen</button></div>
   </section>
 
   <section class="sgrp">
-  <h2 class="sec">Fragen auf der Hauptseite</h2>
-  <p class="hint">Nur angehakte Fragen erscheinen als Button unter „Overview“. Per Sprache oder Eingabe gehen trotzdem alle.</p>
-  <div class="set box" id="qSet" role="group" aria-label="Fragen auf der Hauptseite"></div>
-  <div class="row"><button type="button" id="qAll">Alle wieder einblenden</button></div>
+  <h2 class="sec" data-en="Questions on the main page">Fragen auf der Hauptseite</h2>
+  <p class="hint" data-en="Only ticked questions appear as buttons under “Overview”. By voice or typing, all of them still work.">Nur angehakte Fragen erscheinen als Button unter „Overview“. Per Sprache oder Eingabe gehen trotzdem alle.</p>
+  <div class="set box" id="qSet" role="group" aria-label="Fragen auf der Hauptseite" data-en-aria-label="Questions on the main page"></div>
+  <div class="row"><button type="button" id="qAll" data-en="Show all again">Alle wieder einblenden</button></div>
   </section>
 
   <section class="sgrp">
-  <h2 class="sec">Allgemein</h2>
+  <h2 class="sec" data-en="General">Allgemein</h2>
   <div class="set box">
-    <label><input type="checkbox" id="tts"> Antworten vorlesen</label>
-    <select id="voiceSel" aria-label="Stimme"></select>
-    <label>Tempo <input type="range" id="rate" min="0.8" max="1.3" step="0.05" style="flex:1"> <span id="rateV"></span></label>
-    <div class="row"><button type="button" id="voiceTest">Probe hören</button></div>
-    <span class="hint" style="margin:0">Am natürlichsten klingen die großen Stimmen. iPhone: Einstellungen › Bedienungshilfen › Gesprochene Inhalte › Stimmen › Deutsch, dort z. B. „Anna (Premium)“ oder „Helena (Erweitert)“ laden. Android: in der Google-Sprachausgabe die deutsche Stimme in hoher Qualität laden. Danach die App neu öffnen.</span>
-    <label><input type="checkbox" id="wake"> Bildschirm anlassen (braucht mehr Akku)</label>
+    <div class="fld"><span data-en="Language">Sprache</span></div>
+    <div class="chips seg" id="langSel" role="group" aria-label="Sprache" data-en-aria-label="Language"><button type="button" data-lang="de" lang="de">Deutsch</button><button type="button" data-lang="en" lang="en">English</button></div>
+    <span class="hint" style="margin:0" data-en="Without a choice, Tonttu uses your phone’s language.">Ohne eigene Wahl nimmt Tonttu die Sprache deines Handys.</span>
+    <label data-en="Read answers aloud"><input type="checkbox" id="tts"> Antworten vorlesen</label>
+    <select id="voiceSel" aria-label="Stimme" data-en-aria-label="Voice"></select>
+    <label data-en="Speed">Tempo <input type="range" id="rate" min="0.8" max="1.3" step="0.05" style="flex:1"> <span id="rateV"></span></label>
+    <div class="row"><button type="button" id="voiceTest" data-en="Test voice">Probe hören</button></div>
+    <span class="hint" style="margin:0" data-en="The large voices sound most natural. iPhone: Settings › Accessibility › Spoken Content › Voices › English, then download e.g. a “(Premium)” or “(Enhanced)” voice. Android: download the high-quality English voice in Google Text-to-Speech. Then reopen the app.">Am natürlichsten klingen die großen Stimmen. iPhone: Einstellungen › Bedienungshilfen › Gesprochene Inhalte › Stimmen › Deutsch, dort z. B. „Anna (Premium)“ oder „Helena (Erweitert)“ laden. Android: in der Google-Sprachausgabe die deutsche Stimme in hoher Qualität laden. Danach die App neu öffnen.</span>
+    <label data-en="Keep screen on (uses more battery)"><input type="checkbox" id="wake"> Bildschirm anlassen (braucht mehr Akku)</label>
   </div>
   </section>
 
   <section class="sgrp">
-  <h2 class="sec">Weiteres</h2>
+  <h2 class="sec" data-en="More">Weiteres</h2>
   <details class="box" id="testBox">
-    <summary>Testmodus und Kilometer von Hand</summary>
+    <summary data-en="Test mode and manual kilometres">Testmodus und Kilometer von Hand</summary>
     <div class="set" style="margin-top:10px">
-      <label><input type="checkbox" id="testOn"> Testmodus (Uhrzeit vorgeben)</label>
-      <input type="datetime-local" id="testT" aria-label="Testzeit">
-      <div class="row"><button type="button" class="main" id="testApply">Testzeit übernehmen</button><button type="button" data-tjump="-60">−1 h</button><button type="button" data-tjump="60">+1 h</button><button type="button" data-tjump="360">+6 h</button></div>
-      <span class="hint" style="margin:0">Kilometer von Hand (ohne GPS oder zum Simulieren; per Sprache: „km 812“). „Plan-km“ setzt dich genau dorthin, wo du zur Testzeit laut Plan wärst.</span>
+      <label data-en="Test mode (set the time)"><input type="checkbox" id="testOn"> Testmodus (Uhrzeit vorgeben)</label>
+      <input type="datetime-local" id="testT" aria-label="Testzeit" data-en-aria-label="Test time">
+      <div class="row"><button type="button" class="main" id="testApply" data-en="Apply test time">Testzeit übernehmen</button><button type="button" data-tjump="-60">−1 h</button><button type="button" data-tjump="60">+1 h</button><button type="button" data-tjump="360">+6 h</button></div>
+      <span class="hint" style="margin:0" data-en="Kilometres by hand (without GPS or to simulate; by voice: “km 812”). “Plan km” puts you exactly where the plan has you at the test time.">Kilometer von Hand (ohne GPS oder zum Simulieren; per Sprache: „km 812“). „Plan-km“ setzt dich genau dorthin, wo du zur Testzeit laut Plan wärst.</span>
       <div class="kmrow">
         <button type="button" data-step="-10">−10</button><button type="button" data-step="-1">−1</button>
-        <input id="kmIn" type="number" inputmode="decimal" min="0" step="0.1" aria-label="Kilometer auf der Strecke">
+        <input id="kmIn" type="number" inputmode="decimal" min="0" step="0.1" aria-label="Kilometer auf der Strecke" data-en-aria-label="Kilometre on the route">
         <button type="button" data-step="1">+1</button><button type="button" data-step="10">+10</button>
       </div>
-      <div class="row"><button type="button" class="main" id="setKm">km übernehmen</button><button type="button" id="planKm">Plan-km</button><button type="button" id="raceReset">Rennverlauf löschen</button></div>
-      <p class="hint" style="margin:0">Im Testmodus läuft die Uhr ab der eingestellten Zeit weiter, das GPS ändert den km nicht. So kannst du das Rennen vorher durchspielen. „Rennverlauf löschen“ setzt alles zurück: Position, Essen, Ankünfte und den Testmodus.</p>
+      <div class="row"><button type="button" class="main" id="setKm" data-en="Apply km">km übernehmen</button><button type="button" id="planKm" data-en="Plan km">Plan-km</button><button type="button" id="raceReset" data-en="Clear race history">Rennverlauf löschen</button></div>
+      <p class="hint" style="margin:0" data-en="In test mode the clock runs on from the time you set, and GPS does not change the km. That way you can play through the race beforehand. “Clear race history” resets everything: position, food, arrivals and test mode.">Im Testmodus läuft die Uhr ab der eingestellten Zeit weiter, das GPS ändert den km nicht. So kannst du das Rennen vorher durchspielen. „Rennverlauf löschen“ setzt alles zurück: Position, Essen, Ankünfte und den Testmodus.</p>
     </div>
   </details>
   <details class="box" id="proxyBox">
-    <summary>Dienste (Wetter, Orte, Ortssuche)</summary>
+    <summary data-en="Services (weather, places, place search)">Dienste (Wetter, Orte, Ortssuche)</summary>
     <div class="set" style="margin-top:10px">
-      <span class="hint" style="margin:0">Adresse des eigenen Dienst-Servers. Ohne Adresse nutzt die App die freien Dienste wie bisher.</span>
-      <input id="proxyIn" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://tonttu-proxy.….workers.dev" aria-label="Adresse des Dienst-Servers">
-      <div class="row"><button type="button" class="main" id="proxySave">Übernehmen und prüfen</button><button type="button" id="proxyOff">Freie Dienste nutzen</button></div>
+      <span class="hint" style="margin:0" data-en="Address of your own service server. Without an address the app uses the free services as before.">Adresse des eigenen Dienst-Servers. Ohne Adresse nutzt die App die freien Dienste wie bisher.</span>
+      <input id="proxyIn" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://tonttu-proxy.….workers.dev" aria-label="Adresse des Dienst-Servers" data-en-aria-label="Service server address">
+      <div class="row"><button type="button" class="main" id="proxySave" data-en="Apply and check">Übernehmen und prüfen</button><button type="button" id="proxyOff" data-en="Use free services">Freie Dienste nutzen</button></div>
       <p class="hint" id="proxyInfo" style="margin:0" role="status"></p>
     </div>
   </details>
-  <details class="box"><summary>Als App installieren</summary><p class="hint">iPhone: in Safari öffnen, Teilen-Symbol, „Zum Home-Bildschirm“. Android: in Chrome öffnen, Menü, „App installieren“. Danach läuft die App auch ohne Netz (Kartenbilder brauchen Netz).</p></details>
-  <details class="box" id="newsBox"><summary>Neu in Tonttu Cycling <span class="newsdot" id="newsDot" hidden>Neu</span></summary><div id="newsList"></div></details>
+  <details class="box"><summary data-en="Install as app">Als App installieren</summary><p class="hint" data-en="iPhone: open in Safari, Share icon, “Add to Home Screen”. Android: open in Chrome, menu, “Install app”. After that the app also works offline (map images need a connection).">iPhone: in Safari öffnen, Teilen-Symbol, „Zum Home-Bildschirm“. Android: in Chrome öffnen, Menü, „App installieren“. Danach läuft die App auch ohne Netz (Kartenbilder brauchen Netz).</p></details>
+  <details class="box" id="newsBox"><summary data-en="What’s new in Tonttu Cycling">Neu in Tonttu Cycling <span class="newsdot" id="newsDot" hidden data-en="New">Neu</span></summary><div id="newsList"></div></details>
   </section>
-  <p class="foot">Tonttu Cycling speichert alles nur auf diesem Gerät: Strecken, Fahrer, Verpflegung und den intervals.icu-Schlüssel. Karten: Esri, OpenStreetMap. Orte und Ortssuche: © OpenStreetMap-Mitwirkende, mit Dienst-Server Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a>. Wetter: Open-Meteo, mit Dienst-Server <a href="https://api.met.no/" target="_blank" rel="noopener">MET Norway</a> (CC BY 4.0).</p>
+  <p class="foot" data-en-html="Tonttu Cycling stores everything on this device only: routes, rider, food and the intervals.icu key. Maps: Esri, OpenStreetMap. Places and place search: © OpenStreetMap contributors, with service server powered by &lt;a href=&quot;https://www.geoapify.com/&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;&gt;Geoapify&lt;/a&gt;. Weather: Open-Meteo, with service server &lt;a href=&quot;https://api.met.no/&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;&gt;MET Norway&lt;/a&gt; (CC BY 4.0).">Tonttu Cycling speichert alles nur auf diesem Gerät: Strecken, Fahrer, Verpflegung und den intervals.icu-Schlüssel. Karten: Esri, OpenStreetMap. Orte und Ortssuche: © OpenStreetMap-Mitwirkende, mit Dienst-Server Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a>. Wetter: Open-Meteo, mit Dienst-Server <a href="https://api.met.no/" target="_blank" rel="noopener">MET Norway</a> (CC BY 4.0).</p>
 </div>
 
 <!-- Einführung / neue Strecke -->
 <div id="wiz" hidden role="dialog" aria-modal="true" aria-labelledby="wizT">
   <div class="wrap">
-    <div class="wizhead"><span id="wizStep"></span><button type="button" id="wizClose" aria-label="Schließen" hidden>×</button></div>
+    <div class="wizhead"><span id="wizStep"></span><button type="button" id="wizClose" aria-label="Schließen" data-en-aria-label="Close" hidden>×</button></div>
     <h2 id="wizT"></h2>
     <div id="wizBody"></div>
     <p id="wizErr" class="err" role="alert"></p>
-    <div class="row wizbtn"><button type="button" id="wizBack">Zurück</button><button type="button" id="wizSkip" hidden>Überspringen</button><button type="button" class="main" id="wizNext">Weiter</button></div>
+    <div class="row wizbtn"><button type="button" id="wizBack" data-en="Back">Zurück</button><button type="button" id="wizSkip" hidden data-en="Skip">Überspringen</button><button type="button" class="main" id="wizNext" data-en="Next">Weiter</button></div>
   </div>
 </div>
 
+<script src="js/i18n.js?v=1"></script>
 <script src="js/config.js?v=19"></script>
 <script src="js/test-codes.js?v=1"></script>
-<script src="js/license.js?v=11"></script>
-<script src="js/news.js?v=4"></script>
-<script src="js/core.js?v=20"></script>
-<script src="js/voice.js?v=17"></script>
-<script src="js/share.js?v=17"></script>
-<script src="js/app.js?v=29"></script>
+<script src="js/license.js?v=12"></script>
+<script src="js/news.js?v=5"></script>
+<script src="js/core.js?v=21"></script>
+<script src="js/voice.js?v=18"></script>
+<script src="js/share.js?v=18"></script>
+<script src="js/app.js?v=30"></script>
 </body>
 </html>

@@ -4,6 +4,9 @@ const MIN = 60000, H = 3600000;
 const STEP = 0.25;          // Streckenpunkte alle 250 m
 const K_HM = 0.023;         // 1 hm zählt für die Planzeit wie 23 m flach
 const SYS_EXTRA_KG = 13.5;  // Rad, Gepäck, Kleidung zum Körpergewicht
+// Sprache (im Browser aus js/i18n.js, in Node über setLang): TX('Deutsch', 'English')
+let EN = !!(typeof globalThis !== 'undefined' && globalThis.I18N && globalThis.I18N.en), LOC = EN ? 'en-GB' : 'de-DE';
+const TX = (de, en) => (EN && en != null ? en : de);
 
 // ---------- Geometrie ----------
 const RAD = Math.PI / 180;
@@ -20,7 +23,7 @@ function parseGPX(text, DOMParserImpl) {
   let pts = [], name = '';
   if (P) {
     const doc = new P().parseFromString(text, 'application/xml');
-    if (doc.getElementsByTagName('parsererror').length) throw new Error('Die Datei ist keine gültige GPX-Datei.');
+    if (doc.getElementsByTagName('parsererror').length) throw new Error(TX('Die Datei ist keine gültige GPX-Datei.', 'This file is not a valid GPX file.'));
     let nodes = doc.getElementsByTagName('trkpt');
     if (!nodes.length) nodes = doc.getElementsByTagName('rtept');
     for (const n of nodes) {
@@ -39,7 +42,7 @@ function parseGPX(text, DOMParserImpl) {
     const nm = text.match(/<name>([^<]*)<\/name>/); name = nm ? nm[1].trim() : '';
   }
   pts = pts.filter(p => isFinite(p[0]) && isFinite(p[1]));
-  if (pts.length < 2) throw new Error('In der Datei ist keine Strecke (keine Trackpunkte).');
+  if (pts.length < 2) throw new Error(TX('In der Datei ist keine Strecke (keine Trackpunkte).', 'The file contains no route (no track points).'));
   return { name, pts };
 }
 
@@ -48,7 +51,7 @@ function buildTrack(pts) {
   const n = pts.length, cum = new Float64Array(n);
   for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + haversine(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
   const total = cum[n - 1] / 1000;
-  if (total < 1) throw new Error('Die Strecke ist kürzer als 1 km.');
+  if (total < 1) throw new Error(TX('Die Strecke ist kürzer als 1 km.', 'The route is shorter than 1 km.'));
   // fehlende Höhen auffüllen
   const hasEle = pts.some(p => isFinite(p[2]));
   let lastE = null; const E = pts.map(p => (isFinite(p[2]) ? (lastE = p[2]) : lastE));
@@ -201,10 +204,11 @@ function sunTimes(date, lat, lng) {
 // ---------- Zeit und Zahlen ----------
 let TZ = 'Europe/Berlin';
 const setTZ = z => { TZ = z; FMT = mkFmt(); };
+const setLang = l => { EN = l === 'en'; LOC = EN ? 'en-GB' : 'de-DE'; FMT = mkFmt(); COMPASS = EN ? COMPASS_EN : COMPASS_DE; };
 const mkFmt = () => ({
-  T: new Intl.DateTimeFormat('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: TZ }),
-  C: new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: TZ }),
-  D: new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: TZ }),
+  T: new Intl.DateTimeFormat(LOC, { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: TZ }),
+  C: new Intl.DateTimeFormat(LOC, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: TZ }),
+  D: new Intl.DateTimeFormat(LOC, { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: TZ }),
   P: new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZone: TZ }),
 });
 let FMT = mkFmt();
@@ -223,74 +227,80 @@ function msToZoned(ms) { const p = zParts(ms), z = n => String(n).padStart(2, '0
 const hourOf = ms => zParts(ms).hour % 24, minOf = ms => zParts(ms).minute;
 function dur(ms) { const m = Math.round(Math.abs(ms) / MIN), h = Math.floor(m / 60), r = m % 60; if (h === 0) return `${r} min`; return r ? `${h} h ${r} min` : `${h} h`; }
 const hhmm = ms => { const m = Math.round(Math.abs(ms) / MIN); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
-const kmf = k => (Math.round(k * 10) / 10).toLocaleString('de-DE');
-const kmi = k => Math.round(k).toLocaleString('de-DE');
-const hmf = h => Math.round(h / 10) * 10 > 0 ? (Math.round(h / 10) * 10).toLocaleString('de-DE') : '0';
-const kc = n => Math.round(n).toLocaleString('de-DE');
-const lateness = d => Math.abs(d) < 5 * MIN ? 'genau im Plan' : d > 0 ? `${dur(d)} hinter dem Plan` : `${dur(d)} vor dem Plan`;
+const kmf = k => (Math.round(k * 10) / 10).toLocaleString(LOC);
+const kmi = k => Math.round(k).toLocaleString(LOC);
+const hmf = h => Math.round(h / 10) * 10 > 0 ? (Math.round(h / 10) * 10).toLocaleString(LOC) : '0';
+const kc = n => Math.round(n).toLocaleString(LOC);
+const dec = x => String(x).replace('.', EN ? '.' : ','); // Dezimalzahl wie 0,5 bzw. 0.5
+const HM = () => TX('hm', 'm↑'); // Höhenmeter kurz
+const lateness = d => Math.abs(d) < 5 * MIN ? TX('genau im Plan', 'right on plan') : d > 0 ? TX(`${dur(d)} hinter dem Plan`, `${dur(d)} behind plan`) : TX(`${dur(d)} vor dem Plan`, `${dur(d)} ahead of plan`);
 function minutesPastMidnight(ms) { const h = hourOf(ms), m = minOf(ms); return h >= 12 ? (h - 24) * 60 + m : h * 60 + m; }
 
 // ---------- Antworten {title, big, lines[], speak} ----------
 function answer(R, q, st) {
   const { now, km, arrivals = {}, log = [], lastMeal, kmT = null, cutoff = null, team = false } = st;
   const wir = team ? { ihr: 'ihr', Ihr: 'Ihr', seid: 'seid', euer: 'euer', euren: 'euren', verliert: 'verliert', holt: 'holt', kommt: 'kommt' } : { ihr: 'du', Ihr: 'Du', seid: 'bist', euer: 'dein', euren: 'deinen', verliert: 'verlierst', holt: 'holst', kommt: 'kommst' };
-  if (!R.timed && ['plan', 'puffer', 'cutoff', 'schlaf', 'verlegen'].includes(q)) { const l = 'Für diese Strecke fehlen Start- und Zielzeit. In den Einstellungen eintragen.'; return { title: 'Zeiten fehlen', big: '–', lines: [l], speak: l }; }
+  if (!R.timed && ['plan', 'puffer', 'cutoff', 'schlaf', 'verlegen'].includes(q)) { const l = TX('Für diese Strecke fehlen Start- und Zielzeit. In den Einstellungen eintragen.', 'This route has no start and finish time. Enter them in the settings.'); return { title: TX('Zeiten fehlen', 'Times missing'), big: '–', lines: [l], speak: l }; }
   const sit = R.timed ? R.situation(now, km, arrivals, kmT) : { atStop: -1, delta: 0 };
   const tr = R.timed ? R.trend(log, now) : null, d = sit.delta, ni = R.nextStopIndex(km), ns = R.stops[ni], total = R.total;
-  const trTxt = tr == null || Math.abs(tr) < 5 * MIN ? '' : tr > 0 ? `Trend der letzten Stunden: ${wir.ihr} ${wir.verliert} etwa ${dur(tr)} pro Stunde.` : `Trend der letzten Stunden: ${wir.ihr} ${wir.holt} etwa ${dur(tr)} pro Stunde auf.`;
-  const atStopTxt = sit.atStop >= 0 ? (sit.overdue ? `${wir.Ihr} ${wir.seid} am Schlafstopp ${sit.stop.name}, die Abfahrt um ${fmtClock(sit.depNew)} ist schon vorbei.` :
-    `${wir.Ihr} ${wir.seid} am Schlafstopp ${sit.stop.name}. Abfahrt um ${fmtClock(sit.depNew)}${sit.arrLate > 5 * MIN ? `, wegen der späteren Ankunft ${dur(sit.arrLate)} nach Plan` : ''}.`) : '';
+  const trTxt = tr == null || Math.abs(tr) < 5 * MIN ? '' : tr > 0 ? TX(`Trend der letzten Stunden: ${wir.ihr} ${wir.verliert} etwa ${dur(tr)} pro Stunde.`, `Trend of the last hours: you are losing about ${dur(tr)} per hour.`) : TX(`Trend der letzten Stunden: ${wir.ihr} ${wir.holt} etwa ${dur(tr)} pro Stunde auf.`, `Trend of the last hours: you are gaining about ${dur(tr)} per hour.`);
+  const atStopTxt = sit.atStop >= 0 ? (sit.overdue ? TX(`${wir.Ihr} ${wir.seid} am Schlafstopp ${sit.stop.name}, die Abfahrt um ${fmtClock(sit.depNew)} ist schon vorbei.`, `You are at the sleep stop ${sit.stop.name}, the departure at ${fmtClock(sit.depNew)} has already passed.`) :
+    TX(`${wir.Ihr} ${wir.seid} am Schlafstopp ${sit.stop.name}. Abfahrt um ${fmtClock(sit.depNew)}${sit.arrLate > 5 * MIN ? `, wegen der späteren Ankunft ${dur(sit.arrLate)} nach Plan` : ''}.`, `You are at the sleep stop ${sit.stop.name}. Departure at ${fmtClock(sit.depNew)}${sit.arrLate > 5 * MIN ? `, ${dur(sit.arrLate)} after plan because of the later arrival` : ''}.`)) : '';
+  const PT = TX('Lage zum Plan', 'Status vs. plan'), ON = TX('Im Plan', 'On plan');
   if (q === 'plan') {
-    if (sit.atStop >= 0 && !sit.overdue) return { title: 'Lage zum Plan', big: sit.arrLate > 5 * MIN ? `+${dur(sit.arrLate)}` : 'Im Plan', lines: [atStopTxt], speak: atStopTxt };
-    const big = Math.abs(d) < 5 * MIN ? 'Im Plan' : (d > 0 ? '+' : '−') + dur(d);
-    const l1 = `${wir.Ihr} ${wir.seid} ${lateness(d)}.`;
-    if (sit.food) { const l2 = `Essensstopp bei km ${kmi(sit.food.km)}: geplante Pause bis ${fmtClock(sit.food.dep)}.`; return { title: 'Lage zum Plan', big, lines: [l1, l2], speak: [l1, l2].join(' ') }; }
-    const l2 = `Plan für km ${kmi(km)}: ${fmtT(R.planT(km))}. Erreicht: ${fmtT(kmT ?? now)}.`;
-    return { title: 'Lage zum Plan', big, lines: [l1, l2, trTxt].filter(Boolean), speak: [l1, trTxt].join(' ') };
+    if (sit.atStop >= 0 && !sit.overdue) return { title: PT, big: sit.arrLate > 5 * MIN ? `+${dur(sit.arrLate)}` : ON, lines: [atStopTxt], speak: atStopTxt };
+    const big = Math.abs(d) < 5 * MIN ? ON : (d > 0 ? '+' : '−') + dur(d);
+    const l1 = TX(`${wir.Ihr} ${wir.seid} ${lateness(d)}.`, `You are ${lateness(d)}.`);
+    if (sit.food) { const l2 = TX(`Essensstopp bei km ${kmi(sit.food.km)}: geplante Pause bis ${fmtClock(sit.food.dep)}.`, `Food stop at km ${kmi(sit.food.km)}: planned break until ${fmtClock(sit.food.dep)}.`); return { title: PT, big, lines: [l1, l2], speak: [l1, l2].join(' ') }; }
+    const l2 = TX(`Plan für km ${kmi(km)}: ${fmtT(R.planT(km))}. Erreicht: ${fmtT(kmT ?? now)}.`, `Plan for km ${kmi(km)}: ${fmtT(R.planT(km))}. Reached: ${fmtT(kmT ?? now)}.`);
+    return { title: PT, big, lines: [l1, l2, trTxt].filter(Boolean), speak: [l1, trTxt].join(' ') };
   }
   if (q === 'puffer') {
     const fin = R.eta(km, d, total, 0, now), target = R.r.finish, buf = target - fin;
     const finTr = tr ? R.eta(km, d, total, tr, now) : null;
-    const l1 = `Prognose Ziel: ${fmtT(fin)}. Geplante Ankunft: ${fmtT(target)}.`;
-    const l2 = buf >= 0 ? `Puffer: ${dur(buf)}.` : `${wir.Ihr} ${wir.seid} ${dur(buf)} darüber.`;
-    const l3 = d < -5 * MIN && ni >= 0 ? `${wir.euren[0].toUpperCase() + wir.euren.slice(1)} Vorsprung von ${dur(d)} gibt es am nächsten Schlafstopp als Extra-Schlaf, die Abfahrtszeit bleibt.` : '';
-    const l4 = finTr && Math.abs(finTr - fin) > 15 * MIN ? `Wenn der Trend der letzten Stunden bis zum nächsten Stopp anhält: Ziel ${fmtT(finTr)}.` : '';
-    return { title: 'Puffer zur Zielzeit', big: (buf >= 0 ? '' : '−') + dur(buf), lines: [l1, l2, l3, l4].filter(Boolean), speak: [l2, `Ankunft voraussichtlich ${fmtT(fin)}.`, l3].join(' ') };
+    const l1 = TX(`Prognose Ziel: ${fmtT(fin)}. Geplante Ankunft: ${fmtT(target)}.`, `Finish forecast: ${fmtT(fin)}. Planned arrival: ${fmtT(target)}.`);
+    const l2 = buf >= 0 ? TX(`Puffer: ${dur(buf)}.`, `Buffer: ${dur(buf)}.`) : TX(`${wir.Ihr} ${wir.seid} ${dur(buf)} darüber.`, `You are ${dur(buf)} over.`);
+    const l3 = d < -5 * MIN && ni >= 0 ? TX(`${wir.euren[0].toUpperCase() + wir.euren.slice(1)} Vorsprung von ${dur(d)} gibt es am nächsten Schlafstopp als Extra-Schlaf, die Abfahrtszeit bleibt.`, `Your lead of ${dur(d)} becomes extra sleep at the next sleep stop, the departure time stays.`) : '';
+    const l4 = finTr && Math.abs(finTr - fin) > 15 * MIN ? TX(`Wenn der Trend der letzten Stunden bis zum nächsten Stopp anhält: Ziel ${fmtT(finTr)}.`, `If the trend of the last hours holds until the next stop: finish ${fmtT(finTr)}.`) : '';
+    return { title: TX('Puffer zur Zielzeit', 'Buffer to target time'), big: (buf >= 0 ? '' : '−') + dur(buf), lines: [l1, l2, l3, l4].filter(Boolean), speak: [l2, TX(`Ankunft voraussichtlich ${fmtT(fin)}.`, `Expected arrival ${fmtT(fin)}.`), l3].join(' ') };
   }
   // Puffer zum Cutoff (Zeitlimit des Rennens), getrennt vom Puffer zur geplanten Ankunft
   if (q === 'cutoff') {
-    if (!cutoff) { const l = 'Für diese Strecke ist kein Zeitlimit eingetragen. In den Einstellungen bei der Strecke unter „Zeitlimit“ eintragen.'; return { title: 'Puffer zum Cutoff', big: '–', lines: [l], speak: 'Für diese Strecke ist kein Zeitlimit eingetragen.' }; }
+    const CT = TX('Puffer zum Cutoff', 'Buffer to cutoff');
+    if (!cutoff) { const l = TX('Für diese Strecke ist kein Zeitlimit eingetragen. In den Einstellungen bei der Strecke unter „Zeitlimit“ eintragen.', 'No time limit is set for this route. Enter it in the settings under the route’s “Time limit”.'); return { title: CT, big: '–', lines: [l], speak: TX('Für diese Strecke ist kein Zeitlimit eingetragen.', 'No time limit is set for this route.') }; }
     const fin = R.eta(km, d, total, 0, now), buf = cutoff - fin, finTr = tr ? R.eta(km, d, total, tr, now) : null;
-    const l1 = `Prognose Ziel: ${fmtT(fin)}. Cutoff: ${fmtT(cutoff)}.`;
-    const l2 = buf >= 0 ? `Puffer zum Cutoff: ${dur(buf)}.` : `Achtung: ${dur(buf)} über dem Cutoff.`;
-    const l3 = finTr && Math.abs(finTr - fin) > 15 * MIN ? `Wenn der Trend der letzten Stunden anhält: Ziel ${fmtT(finTr)}, ${cutoff - finTr >= 0 ? `Puffer ${dur(cutoff - finTr)}` : `${dur(cutoff - finTr)} über dem Cutoff`}.` : '';
-    return { title: 'Puffer zum Cutoff', big: (buf >= 0 ? '' : '−') + dur(buf), lines: [l1, l2, l3].filter(Boolean), speak: [l2, `Ankunft voraussichtlich ${fmtT(fin)}, Cutoff ${fmtT(cutoff)}.`].join(' ') };
+    const l1 = TX(`Prognose Ziel: ${fmtT(fin)}. Cutoff: ${fmtT(cutoff)}.`, `Finish forecast: ${fmtT(fin)}. Cutoff: ${fmtT(cutoff)}.`);
+    const l2 = buf >= 0 ? TX(`Puffer zum Cutoff: ${dur(buf)}.`, `Buffer to cutoff: ${dur(buf)}.`) : TX(`Achtung: ${dur(buf)} über dem Cutoff.`, `Warning: ${dur(buf)} past the cutoff.`);
+    const l3 = finTr && Math.abs(finTr - fin) > 15 * MIN ? TX(`Wenn der Trend der letzten Stunden anhält: Ziel ${fmtT(finTr)}, ${cutoff - finTr >= 0 ? `Puffer ${dur(cutoff - finTr)}` : `${dur(cutoff - finTr)} über dem Cutoff`}.`, `If the trend of the last hours holds: finish ${fmtT(finTr)}, ${cutoff - finTr >= 0 ? `buffer ${dur(cutoff - finTr)}` : `${dur(cutoff - finTr)} past the cutoff`}.`) : '';
+    return { title: CT, big: (buf >= 0 ? '' : '−') + dur(buf), lines: [l1, l2, l3].filter(Boolean), speak: [l2, TX(`Ankunft voraussichtlich ${fmtT(fin)}, Cutoff ${fmtT(cutoff)}.`, `Expected arrival ${fmtT(fin)}, cutoff ${fmtT(cutoff)}.`)].join(' ') };
   }
   if (q === 'schlaf') {
-    if (sit.atStop >= 0 && !sit.overdue) return { title: 'Schlafstopp', big: fmtClock(sit.depNew), lines: [atStopTxt], speak: atStopTxt };
-    if (ni < 0) { const e = R.eta(km, d, total, 0, now); const l = `Kein Schlafstopp mehr. Noch ${kmi(total - km)} km bis ins Ziel, Ankunft etwa ${fmtT(e)}.`; return { title: 'Schlafstopp', big: 'Ziel', lines: [l], speak: l }; }
+    const ST = TX('Schlafstopp', 'Sleep stop');
+    if (sit.atStop >= 0 && !sit.overdue) return { title: ST, big: fmtClock(sit.depNew), lines: [atStopTxt], speak: atStopTxt };
+    if (ni < 0) { const e = R.eta(km, d, total, 0, now); const l = TX(`Kein Schlafstopp mehr. Noch ${kmi(total - km)} km bis ins Ziel, Ankunft etwa ${fmtT(e)}.`, `No more sleep stops. ${kmi(total - km)} km to the finish, arriving around ${fmtT(e)}.`); return { title: ST, big: TX('Ziel', 'Finish'), lines: [l], speak: l }; }
     const e = R.eta(km, d, ns.km, 0, now), rem = ns.km - km, hm = R.ascAt(ns.km) - R.ascAt(km);
-    const l1 = `Nächster Schlafstopp: ${ns.name}, km ${kmi(ns.km)}${ns.off > 1500 ? ` (${kmf(ns.off / 1000)} km abseits)` : ''}.`;
-    const l2 = `Noch ${kmi(rem)} km und ${hmf(hm)} hm. Ankunft etwa ${fmtT(e)}, also in ${dur(e - now)}.`;
-    const l3 = `Plan: Ankunft ${fmtClock(ns.arr)}, ${String(ns.hours).replace('.', ',')} h Stopp, Abfahrt ${fmtT(ns.dep)}.`;
-    return { title: 'Bis zum Schlafstopp', big: dur(e - now), lines: [l1, l2, l3], speak: `${ns.name}: noch ${kmi(rem)} Kilometer und ${hmf(hm)} Höhenmeter. Ankunft etwa ${fmtClock(e)}, in ${dur(e - now)}.` };
+    const l1 = TX(`Nächster Schlafstopp: ${ns.name}, km ${kmi(ns.km)}${ns.off > 1500 ? ` (${kmf(ns.off / 1000)} km abseits)` : ''}.`, `Next sleep stop: ${ns.name}, km ${kmi(ns.km)}${ns.off > 1500 ? ` (${kmf(ns.off / 1000)} km off route)` : ''}.`);
+    const l2 = TX(`Noch ${kmi(rem)} km und ${hmf(hm)} hm. Ankunft etwa ${fmtT(e)}, also in ${dur(e - now)}.`, `${kmi(rem)} km and ${hmf(hm)} m of climbing to go. Arriving around ${fmtT(e)}, in ${dur(e - now)}.`);
+    const l3 = TX(`Plan: Ankunft ${fmtClock(ns.arr)}, ${dec(ns.hours)} h Stopp, Abfahrt ${fmtT(ns.dep)}.`, `Plan: arrive ${fmtClock(ns.arr)}, ${dec(ns.hours)} h stop, leave ${fmtT(ns.dep)}.`);
+    return { title: TX('Bis zum Schlafstopp', 'To the sleep stop'), big: dur(e - now), lines: [l1, l2, l3], speak: TX(`${ns.name}: noch ${kmi(rem)} Kilometer und ${hmf(hm)} Höhenmeter. Ankunft etwa ${fmtClock(e)}, in ${dur(e - now)}.`, `${ns.name}: ${kmi(rem)} kilometres and ${hmf(hm)} metres of climbing to go. Arriving around ${fmtClock(e)}, in ${dur(e - now)}.`) };
   }
   // Nächster geplanter Essensstopp: Zeit, km und Höhenmeter bis dorthin
   if (q === 'essen') {
-    const T = 'Bis zum Essensstopp';
-    if (sit.food) { const l = `${wir.Ihr} ${wir.seid} am Essensstopp bei km ${kmi(sit.food.km)}. Geplante Pause bis ${fmtClock(sit.food.dep)}.`; return { title: T, big: fmtClock(sit.food.dep), lines: [l], speak: l }; }
+    const T = TX('Bis zum Essensstopp', 'To the food stop');
+    if (sit.food) { const l = TX(`${wir.Ihr} ${wir.seid} am Essensstopp bei km ${kmi(sit.food.km)}. Geplante Pause bis ${fmtClock(sit.food.dep)}.`, `You are at the food stop at km ${kmi(sit.food.km)}. Planned break until ${fmtClock(sit.food.dep)}.`); return { title: T, big: fmtClock(sit.food.dep), lines: [l], speak: l }; }
     const f = (R.food || []).find(x => x.km > km + 0.5);
-    if (!f) { const l = (R.food || []).length ? 'Kein Essensstopp mehr geplant.' : 'Keine Essensstopps geplant. Eintragen in den Einstellungen oder auf der Refill-Karte „Als Essensstopp übernehmen“.'; return { title: T, big: '–', lines: [l], speak: l }; }
-    const rem = f.km - km, hm = R.ascAt(f.km) - R.ascAt(km), h = String(f.hours).replace('.', ',');
-    const l1 = `Nächster Essensstopp bei km ${kmi(f.km)}: noch ${kmf(rem)} km und ${hmf(hm)} hm.`;
-    if (!R.timed) return { title: T, big: `${kmi(rem)} km`, lines: [l1, `Geplante Pause: ${h} h.`], speak: l1 };
+    if (!f) { const l = (R.food || []).length ? TX('Kein Essensstopp mehr geplant.', 'No more food stops planned.') : TX('Keine Essensstopps geplant. Eintragen in den Einstellungen oder auf der Refill-Karte „Als Essensstopp übernehmen“.', 'No food stops planned. Add them in the settings or on the Refill map with “Add as food stop”.'); return { title: T, big: '–', lines: [l], speak: l }; }
+    const rem = f.km - km, hm = R.ascAt(f.km) - R.ascAt(km), h = dec(f.hours);
+    const l1 = TX(`Nächster Essensstopp bei km ${kmi(f.km)}: noch ${kmf(rem)} km und ${hmf(hm)} hm.`, `Next food stop at km ${kmi(f.km)}: ${kmf(rem)} km and ${hmf(hm)} m of climbing to go.`);
+    if (!R.timed) return { title: T, big: `${kmi(rem)} km`, lines: [l1, TX(`Geplante Pause: ${h} h.`, `Planned break: ${h} h.`)], speak: l1 };
     const e = R.eta(km, d, f.km, 0, now);
-    const l2 = `Ankunft etwa ${fmtT(e)}, also in ${dur(e - now)}.`, l3 = `Plan: Ankunft ${fmtClock(f.arr)}, ${dur((+f.hours || 0) * H)} Pause.`;
-    return { title: T, big: dur(e - now), lines: [l1, l2, l3], speak: `Essensstopp: noch ${kmi(rem)} Kilometer und ${hmf(hm)} Höhenmeter. Ankunft etwa ${fmtClock(e)}, in ${dur(e - now)}.` };
+    const l2 = TX(`Ankunft etwa ${fmtT(e)}, also in ${dur(e - now)}.`, `Arriving around ${fmtT(e)}, in ${dur(e - now)}.`), l3 = TX(`Plan: Ankunft ${fmtClock(f.arr)}, ${dur((+f.hours || 0) * H)} Pause.`, `Plan: arrive ${fmtClock(f.arr)}, ${dur((+f.hours || 0) * H)} break.`);
+    return { title: T, big: dur(e - now), lines: [l1, l2, l3], speak: TX(`Essensstopp: noch ${kmi(rem)} Kilometer und ${hmf(hm)} Höhenmeter. Ankunft etwa ${fmtClock(e)}, in ${dur(e - now)}.`, `Food stop: ${kmi(rem)} kilometres and ${hmf(hm)} metres of climbing to go. Arriving around ${fmtClock(e)}, in ${dur(e - now)}.`) };
   }
   if (q === 'verlegen') {
-    if (ni < 0) { const l = 'Es kommt kein Schlafstopp mehr, nur noch das Ziel.'; return { title: 'Schlafstopp verlegen?', big: '–', lines: [l], speak: l }; }
-    if (sit.atStop >= 0 && !sit.overdue) return { title: 'Schlafstopp verlegen?', big: '–', lines: [atStopTxt], speak: atStopTxt };
+    const VT = TX('Schlafstopp verlegen?', 'Move the sleep stop?');
+    if (ni < 0) { const l = TX('Es kommt kein Schlafstopp mehr, nur noch das Ziel.', 'There are no more sleep stops, only the finish.'); return { title: VT, big: '–', lines: [l], speak: l }; }
+    if (sit.atStop >= 0 && !sit.overdue) return { title: VT, big: '–', lines: [atStopTxt], speak: atStopTxt };
     const e = R.eta(km, d, ns.km, tr && tr > 0 ? tr : 0, now), late = minutesPastMidnight(e);
     const back = Math.max(km + 5, ns.km - 60), alt = [];
     // Ausweich-Möglichkeiten: Kilometer 20, 40 km vorher/nachher (Orte über die Karte/Verpflegung)
@@ -300,54 +310,56 @@ function answer(R, q, st) {
     let verdict, rec;
     if (late > 30) {
       const before = opts.filter(o => o.km < ns.km && minutesPastMidnight(o.e) <= 0).pop();
-      verdict = before ? 'Früher stoppen' : 'Spät, Schlaf nicht kürzen';
-      rec = `${wir.Ihr} ${wir.kommt} erst gegen ${fmtClock(e)} in ${ns.name} an, also nach Mitternacht. ` + (before ? `Besser schon bei ${before.name} (Ankunft etwa ${fmtClock(before.e)}) eine Unterkunft suchen; der nächste Tag wird dafür ${kmi(ns.km - before.km)} km länger.` : 'Pausen kurz halten und die volle Schlafzeit nehmen, auch wenn die Abfahrt dadurch später wird.');
-    } else if (late > -30) { verdict = 'Plan halten, knapp'; rec = `Ankunft in ${ns.name} etwa ${fmtClock(e)}, knapp um Mitternacht. Pausen kurz halten, aber den Schlaf nicht kürzen.`; }
-    else { const early = ns.arr - e; verdict = 'Plan halten'; rec = `Ankunft in ${ns.name} etwa ${fmtClock(e)}.` + (early > 45 * MIN ? ` Das ist ${dur(early)} früher als geplant: Nach dem Plan wird das Extra-Schlaf, die Abfahrt bleibt ${fmtClock(ns.dep)}.` : ''); }
-    const lines = [rec, ...opts.map(o => `${o.name}${o.plan ? ' (Plan)' : ''}: km ${kmi(o.km)}, noch ${kmi(o.rem)} km / ${hmf(o.hm)} hm, an ${fmtT(o.e)}`)];
-    return { title: 'Schlafstopp früher oder später?', big: verdict, lines, speak: rec, opts };
+      verdict = before ? TX('Früher stoppen', 'Stop earlier') : TX('Spät, Schlaf nicht kürzen', 'Late, don’t cut sleep');
+      rec = TX(`${wir.Ihr} ${wir.kommt} erst gegen ${fmtClock(e)} in ${ns.name} an, also nach Mitternacht. `, `You will only reach ${ns.name} around ${fmtClock(e)}, after midnight. `) + (before ? TX(`Besser schon bei ${before.name} (Ankunft etwa ${fmtClock(before.e)}) eine Unterkunft suchen; der nächste Tag wird dafür ${kmi(ns.km - before.km)} km länger.`, `Better look for a place to sleep at ${before.name} already (arriving around ${fmtClock(before.e)}); the next day gets ${kmi(ns.km - before.km)} km longer.`) : TX('Pausen kurz halten und die volle Schlafzeit nehmen, auch wenn die Abfahrt dadurch später wird.', 'Keep breaks short and take the full sleep, even if that makes the departure later.'));
+    } else if (late > -30) { verdict = TX('Plan halten, knapp', 'Keep the plan, tight'); rec = TX(`Ankunft in ${ns.name} etwa ${fmtClock(e)}, knapp um Mitternacht. Pausen kurz halten, aber den Schlaf nicht kürzen.`, `Arriving in ${ns.name} around ${fmtClock(e)}, close to midnight. Keep breaks short, but don’t cut your sleep.`); }
+    else { const early = ns.arr - e; verdict = TX('Plan halten', 'Keep the plan'); rec = TX(`Ankunft in ${ns.name} etwa ${fmtClock(e)}.`, `Arriving in ${ns.name} around ${fmtClock(e)}.`) + (early > 45 * MIN ? TX(` Das ist ${dur(early)} früher als geplant: Nach dem Plan wird das Extra-Schlaf, die Abfahrt bleibt ${fmtClock(ns.dep)}.`, ` That is ${dur(early)} earlier than planned: per the plan that becomes extra sleep, departure stays at ${fmtClock(ns.dep)}.`) : ''); }
+    const lines = [rec, ...opts.map(o => TX(`${o.name}${o.plan ? ' (Plan)' : ''}: km ${kmi(o.km)}, noch ${kmi(o.rem)} km / ${hmf(o.hm)} hm, an ${fmtT(o.e)}`, `${o.name}${o.plan ? ' (plan)' : ''}: km ${kmi(o.km)}, ${kmi(o.rem)} km / ${hmf(o.hm)} m↑ to go, arrive ${fmtT(o.e)}`))];
+    return { title: TX('Schlafstopp früher oder später?', 'Sleep stop earlier or later?'), big: verdict, lines, speak: rec, opts };
   }
   if (q === 'anstieg') {
     const c = R.climbs.find(x => x.km1 > km);
-    if (!c) { const l = 'Keine Anstiege mehr bis ins Ziel.'; return { title: 'Nächster Anstieg', big: '–', lines: [l], speak: l }; }
-    const at = R.timed ? (k => ` etwa ${fmtT(R.eta(km, d, k, 0, now))}`) : (() => '');
-    if (km >= c.km0) { const hm = R.ascAt(c.km1) - R.ascAt(km); const l = `${wir.Ihr} ${wir.seid} im Anstieg. Noch ${kmf(c.km1 - km)} km und etwa ${hmf(hm)} hm bis oben (${c.top} m)${R.timed ? `, oben${at(c.km1)}` : ''}.`; return { title: 'Nächster Anstieg', big: `${hmf(hm)} hm`, lines: [l], speak: l }; }
-    const l1 = `Nächster Anstieg in ${kmf(c.km0 - km)} km (km ${kmi(c.km0)})${R.timed ? `,${at(c.km0)}` : ''}.`;
-    const l2 = `${kmf(c.km1 - c.km0)} km mit ${hmf(c.hm)} hm, im Schnitt ${String(c.grad).replace('.', ',')} %, oben auf ${c.top} m.`;
-    return { title: 'Nächster Anstieg', big: `${kmi(c.km0 - km)} km`, lines: [l1, l2], speak: `${l1} ${l2}` };
+    const AT = TX('Nächster Anstieg', 'Next climb');
+    if (!c) { const l = TX('Keine Anstiege mehr bis ins Ziel.', 'No more climbs until the finish.'); return { title: AT, big: '–', lines: [l], speak: l }; }
+    const at = R.timed ? (k => TX(` etwa ${fmtT(R.eta(km, d, k, 0, now))}`, ` around ${fmtT(R.eta(km, d, k, 0, now))}`)) : (() => '');
+    if (km >= c.km0) { const hm = R.ascAt(c.km1) - R.ascAt(km); const l = TX(`${wir.Ihr} ${wir.seid} im Anstieg. Noch ${kmf(c.km1 - km)} km und etwa ${hmf(hm)} hm bis oben (${c.top} m)${R.timed ? `, oben${at(c.km1)}` : ''}.`, `You are on the climb. ${kmf(c.km1 - km)} km and about ${hmf(hm)} m of climbing to the top (${c.top} m)${R.timed ? `, at the top${at(c.km1)}` : ''}.`); return { title: AT, big: `${hmf(hm)} ${HM()}`, lines: [l], speak: l }; }
+    const l1 = TX(`Nächster Anstieg in ${kmf(c.km0 - km)} km (km ${kmi(c.km0)})${R.timed ? `,${at(c.km0)}` : ''}.`, `Next climb in ${kmf(c.km0 - km)} km (km ${kmi(c.km0)})${R.timed ? `,${at(c.km0)}` : ''}.`);
+    const l2 = TX(`${kmf(c.km1 - c.km0)} km mit ${hmf(c.hm)} hm, im Schnitt ${dec(c.grad)} %, oben auf ${c.top} m.`, `${kmf(c.km1 - c.km0)} km with ${hmf(c.hm)} m of climbing, ${dec(c.grad)} % on average, top at ${c.top} m.`);
+    return { title: AT, big: `${kmi(c.km0 - km)} km`, lines: [l1, l2], speak: `${l1} ${l2}` };
   }
   if (q === 'hm10') {
     const k1 = Math.min(total, km + 10), len = k1 - km;
-    if (len < 0.5) { const l = 'Das Ziel ist weniger als einen Kilometer entfernt.'; return { title: 'Die nächsten 10 km', big: '–', lines: [l], speak: l }; }
+    const NT = TX('Die nächsten 10 km', 'The next 10 km');
+    if (len < 0.5) { const l = TX('Das Ziel ist weniger als einen Kilometer entfernt.', 'The finish is less than a kilometre away.'); return { title: NT, big: '–', lines: [l], speak: l }; }
     const up = R.ascAt(k1) - R.ascAt(km), dn = Math.max(0, up - (R.eleAt(k1) - R.eleAt(km)));
     let maxG = 0, at = km; for (let k = km; k + 0.5 <= k1 + 1e-9; k += 0.25) { const g = (R.eleAt(k + 0.5) - R.eleAt(k)) / 5; if (g > maxG) { maxG = g; at = k; } }
-    const l1 = `Auf den nächsten ${kmf(len)} km: ${hmf(up)} hm bergauf und ${hmf(dn)} hm bergab.`;
-    const l2 = maxG >= 3 ? `Steilstes Stück: etwa ${Math.round(maxG)} % bei km ${kmi(at)}, in ${kmf(at - km)} km.` : 'Kein steiles Stück dabei, höchstens 3 %.';
-    const l3 = `Von ${Math.round(R.eleAt(km))} m auf ${Math.round(R.eleAt(k1))} m.`;
-    return { title: 'Die nächsten 10 km', big: `${hmf(up)} hm`, lines: [l1, l2, l3], speak: `${l1} ${l2}` };
+    const l1 = TX(`Auf den nächsten ${kmf(len)} km: ${hmf(up)} hm bergauf und ${hmf(dn)} hm bergab.`, `Over the next ${kmf(len)} km: ${hmf(up)} m uphill and ${hmf(dn)} m downhill.`);
+    const l2 = maxG >= 3 ? TX(`Steilstes Stück: etwa ${Math.round(maxG)} % bei km ${kmi(at)}, in ${kmf(at - km)} km.`, `Steepest bit: about ${Math.round(maxG)} % at km ${kmi(at)}, in ${kmf(at - km)} km.`) : TX('Kein steiles Stück dabei, höchstens 3 %.', 'Nothing steep, 3 % at most.');
+    const l3 = TX(`Von ${Math.round(R.eleAt(km))} m auf ${Math.round(R.eleAt(k1))} m.`, `From ${Math.round(R.eleAt(km))} m to ${Math.round(R.eleAt(k1))} m.`);
+    return { title: NT, big: `${hmf(up)} ${HM()}`, lines: [l1, l2, l3], speak: `${l1} ${l2}` };
   }
   if (q === 'ziel') {
     const hm = R.ascAt(total) - R.ascAt(km);
-    const l = `Noch ${kmi(total - km)} km und ${hmf(hm)} hm bis ins Ziel.` + (R.timed ? ` Ankunft etwa ${fmtT(R.eta(km, d, total, 0, now))}.` : '');
-    const pct = `Geschafft: ${Math.round(km / total * 100)} % der Strecke, ${Math.round(R.ascAt(km) / (R.ascAt(total) || 1) * 100)} % der Höhenmeter.`;
-    return { title: 'Bis ins Ziel', big: `${kmi(total - km)} km`, lines: [l, pct], speak: l };
+    const l = TX(`Noch ${kmi(total - km)} km und ${hmf(hm)} hm bis ins Ziel.`, `${kmi(total - km)} km and ${hmf(hm)} m of climbing to the finish.`) + (R.timed ? TX(` Ankunft etwa ${fmtT(R.eta(km, d, total, 0, now))}.`, ` Arriving around ${fmtT(R.eta(km, d, total, 0, now))}.`) : '');
+    const pct = TX(`Geschafft: ${Math.round(km / total * 100)} % der Strecke, ${Math.round(R.ascAt(km) / (R.ascAt(total) || 1) * 100)} % der Höhenmeter.`, `Done: ${Math.round(km / total * 100)} % of the distance, ${Math.round(R.ascAt(km) / (R.ascAt(total) || 1) * 100)} % of the climbing.`);
+    return { title: TX('Bis ins Ziel', 'To the finish'), big: `${kmi(total - km)} km`, lines: [l, pct], speak: l };
   }
   if (q === 'licht') {
     const [lat, lon] = R.posAt(km), day = sunTimes(now, lat, lon), next = sunTimes(now + 864e5, lat, lon);
     let l1, big;
-    if (now < day.dawn) { l1 = `Es ist dunkel. Hell wird es ab ${fmtClock(day.dawn)}, Sonnenaufgang ${fmtClock(day.rise)}, in ${dur(day.rise - now)}.`; big = fmtClock(day.rise); }
+    if (now < day.dawn) { l1 = TX(`Es ist dunkel. Hell wird es ab ${fmtClock(day.dawn)}, Sonnenaufgang ${fmtClock(day.rise)}, in ${dur(day.rise - now)}.`, `It is dark. It gets light from ${fmtClock(day.dawn)}, sunrise ${fmtClock(day.rise)}, in ${dur(day.rise - now)}.`); big = fmtClock(day.rise); }
     else if (now < day.dusk) {
       let where = '';
-      if (R.timed) { const kmDusk = km + (R.kmAtPlanTime(day.dusk - d) - R.kmAtPlanTime(now - d)); where = kmDusk >= total - 1 ? ' Bis dahin ist das Ziel erreicht.' : ` Dann etwa bei km ${kmi(kmDusk)}. Licht vorher prüfen.`; }
-      l1 = `Sonnenuntergang ${fmtClock(day.set)}, richtig dunkel ab ${fmtClock(day.dusk)}, also in ${dur(day.dusk - now)}.${where}`; big = fmtClock(day.dusk);
-    } else { l1 = `Es ist dunkel. Hell wird es ab ${fmtClock(next.dawn)}, Sonnenaufgang ${fmtClock(next.rise)}, in ${dur(next.rise - now)}.`; big = fmtClock(next.rise); }
-    return { title: 'Hell und dunkel', big, lines: [l1], speak: l1 };
+      if (R.timed) { const kmDusk = km + (R.kmAtPlanTime(day.dusk - d) - R.kmAtPlanTime(now - d)); where = kmDusk >= total - 1 ? TX(' Bis dahin ist das Ziel erreicht.', ' You will have finished by then.') : TX(` Dann etwa bei km ${kmi(kmDusk)}. Licht vorher prüfen.`, ` You will be around km ${kmi(kmDusk)} then. Check your lights beforehand.`); }
+      l1 = TX(`Sonnenuntergang ${fmtClock(day.set)}, richtig dunkel ab ${fmtClock(day.dusk)}, also in ${dur(day.dusk - now)}.${where}`, `Sunset ${fmtClock(day.set)}, properly dark from ${fmtClock(day.dusk)}, in ${dur(day.dusk - now)}.${where}`); big = fmtClock(day.dusk);
+    } else { l1 = TX(`Es ist dunkel. Hell wird es ab ${fmtClock(next.dawn)}, Sonnenaufgang ${fmtClock(next.rise)}, in ${dur(next.rise - now)}.`, `It is dark. It gets light from ${fmtClock(next.dawn)}, sunrise ${fmtClock(next.rise)}, in ${dur(next.rise - now)}.`); big = fmtClock(next.rise); }
+    return { title: TX('Hell und dunkel', 'Light and dark'), big, lines: [l1], speak: l1 };
   }
   if (q === 'etappe') {
     const s = R.legOf(km), i = R.legs.indexOf(s);
-    const l1 = `Etappe ${i + 1}: km ${kmi(s.k0)}–${kmi(s.k1)}${s.stop ? `, bis ${s.stop.name}` : ', bis ins Ziel'}, ${hmf(R.ascAt(s.k1) - R.ascAt(s.k0))} hm.`;
+    const l1 = TX(`Etappe ${i + 1}: km ${kmi(s.k0)}–${kmi(s.k1)}${s.stop ? `, bis ${s.stop.name}` : ', bis ins Ziel'}, ${hmf(R.ascAt(s.k1) - R.ascAt(s.k0))} hm.`, `Stage ${i + 1}: km ${kmi(s.k0)}–${kmi(s.k1)}${s.stop ? `, to ${s.stop.name}` : ', to the finish'}, ${hmf(R.ascAt(s.k1) - R.ascAt(s.k0))} m of climbing.`);
     const note = s.stop ? s.stop.note : R.r.finishNote;
-    return { title: 'Hinweise zur Etappe', big: `Etappe ${i + 1}`, lines: note ? [l1, note] : [l1], speak: note || l1 };
+    return { title: TX('Hinweise zur Etappe', 'Stage notes'), big: TX(`Etappe ${i + 1}`, `Stage ${i + 1}`), lines: note ? [l1, note] : [l1], speak: note || l1 };
   }
   return null;
 }
@@ -356,7 +368,8 @@ function answer(R, q, st) {
 // Abschnitte: nächste 10 km, km 10–50, km 50–100 (bis höchstens ins Ziel).
 // windPlan liefert die Messpunkte (km, Ort, Ankunftszeit, Fahrtrichtung), windAnswer baut daraus die Antwort.
 const WIND_SECTIONS = [10, 50, 100];
-const COMPASS = ['Nord', 'Nordost', 'Ost', 'Südost', 'Süd', 'Südwest', 'West', 'Nordwest'];
+const COMPASS_DE = ['Nord', 'Nordost', 'Ost', 'Südost', 'Süd', 'Südwest', 'West', 'Nordwest'], COMPASS_EN = ['the north', 'the north-east', 'the east', 'the south-east', 'the south', 'the south-west', 'the west', 'the north-west'];
+let COMPASS = EN ? COMPASS_EN : COMPASS_DE;
 const compass = deg => COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
 function bearing(a, b) {
   const r = Math.PI / 180, f1 = a[0] * r, f2 = b[0] * r, dl = (b[1] - a[1]) * r;
@@ -391,7 +404,8 @@ function windSpeed(head, v = 25, m = 97) { const P0 = windP(v, 0, m); let lo = 1
 // wx[i] = { v, dir, g } (km/h, Grad woher, Böen km/h) passend zu plan.samples[i]
 function windAnswer(R, st, plan, wx, note = '') {
   const { km } = st, total = R.total;
-  if (!plan.sections.length) { const l = 'Das Ziel ist weniger als einen Kilometer entfernt.'; return { title: 'Wind auf der Strecke', big: '–', lines: [l], speak: l }; }
+  const WT = TX('Wind auf der Strecke', 'Wind on the route');
+  if (!plan.sections.length) { const l = TX('Das Ziel ist weniger als einen Kilometer entfernt.', 'The finish is less than a kilometre away.'); return { title: WT, big: '–', lines: [l], speak: l }; }
   const lines = [], says = []; let big = '';
   plan.sections.forEach((sec, si) => {
     const idx = plan.samples.map((s, i) => i).filter(i => plan.samples[i].km >= sec.k0 - 0.01 && plan.samples[i].km <= sec.k1 + 0.01 && wx[i]);
@@ -401,15 +415,16 @@ function windAnswer(R, st, plan, wx, note = '') {
       head += w.v * Math.cos(rel); cross += w.v * Math.sin(rel); v += w.v; g = Math.max(g, w.g || 0);
       ux += w.v * Math.sin(w.dir * Math.PI / 180); uy += w.v * Math.cos(w.dir * Math.PI / 180); });
     const n = idx.length; head /= n; cross /= n; v /= n;
-    const from = compass(Math.atan2(ux, uy) * 180 / Math.PI), ang = Math.abs(Math.atan2(cross, head) * 180 / Math.PI), side = cross > 0 ? 'rechts' : 'links';
-    let kind;
-    if (v < 8) kind = 'Kaum Wind';
-    else if (Math.hypot(head, cross) < 0.5 * v) kind = 'Wechselnder Wind, die Strecke dreht';
-    else if (ang < 30) kind = 'Gegenwind';
-    else if (ang < 75) kind = `Schräg von vorne ${side}`;
-    else if (ang <= 105) kind = `Seitenwind von ${side}`;
-    else if (ang <= 150) kind = `Schräg von hinten ${side}`;
-    else kind = 'Rückenwind';
+    const from = compass(Math.atan2(ux, uy) * 180 / Math.PI), ang = Math.abs(Math.atan2(cross, head) * 180 / Math.PI), side = cross > 0 ? TX('rechts', 'right') : TX('links', 'left');
+    // kk: Art des Winds unabhängig von der Sprache (für die Kurzform oben)
+    let kind, kk;
+    if (v < 8) { kk = 'calm'; kind = TX('Kaum Wind', 'Hardly any wind'); }
+    else if (Math.hypot(head, cross) < 0.5 * v) { kk = 'var'; kind = TX('Wechselnder Wind, die Strecke dreht', 'Changing wind, the route turns'); }
+    else if (ang < 30) { kk = 'head'; kind = TX('Gegenwind', 'Headwind'); }
+    else if (ang < 75) { kk = 'qh'; kind = TX(`Schräg von vorne ${side}`, `From the front ${side}`); }
+    else if (ang <= 105) { kk = 'cross'; kind = TX(`Seitenwind von ${side}`, `Crosswind from the ${side}`); }
+    else if (ang <= 150) { kk = 'qt'; kind = TX(`Schräg von hinten ${side}`, `From behind ${side}`); }
+    else { kk = 'tail'; kind = TX('Rückenwind', 'Tailwind'); }
     const t0 = plan.samples[idx[0]].t, t1 = plan.samples[idx[n - 1]].t;
     // Tempo im Abschnitt aus dem Plan (ohne Schlafstopp dazwischen), sonst 25 km/h
     // Tempo in der Ebene: Plan rechnet mit km + 0,023 × hm, also Höhenmeter herausrechnen
@@ -417,20 +432,22 @@ function windAnswer(R, st, plan, wx, note = '') {
     if (!(spd >= 12 && spd <= 40) || R.allStops.some(x => x.km > sec.k0 + 0.5 && x.km < sec.k1 - 0.5)) spd = 25;
     const pw = Math.round(windPower(head, spd, st.mass || 97) * 100);
     const vs = Math.round(windSpeed(head, spd, st.mass || 97));
-    const pTxt = pw >= 3 ? ` Für ${Math.round(spd)} km/h in der Ebene etwa ${pw} % mehr Leistung; mit gleicher Leistung etwa ${vs} km/h.` : pw <= -3 ? ` Für ${Math.round(spd)} km/h in der Ebene etwa ${-pw} % weniger Leistung; mit gleicher Leistung etwa ${vs} km/h.` : ' Kaum Einfluss auf die Leistung.';
-    const pSay = pw >= 3 ? ` Etwa ${pw} Prozent mehr Leistung.` : pw <= -3 ? ` Etwa ${-pw} Prozent weniger Leistung.` : '';
-    const label = si === 0 ? `Nächste ${kmi(sec.k1 - sec.k0)} km` : `km ${kmi(sec.k0)}–${kmi(sec.k1)}`;
-    const vTxt = `${Math.round(v)} km/h aus ${from}${g >= v + 10 ? `, Böen bis ${Math.round(g)} km/h` : ''}`;
-    const hTxt = v >= 8 && Math.abs(head) >= 5 && !/^(Gegen|Rücken)/.test(kind) ? (head > 0 ? `, davon etwa ${Math.round(head)} km/h von vorne` : `, davon etwa ${Math.round(-head)} km/h von hinten`) : '';
-    lines.push(`${label} (bis km ${kmi(sec.k1)}, ${fmtClock(t0)}–${fmtClock(t1)}): ${kind}, ${vTxt}${hTxt}.${pTxt}`);
-    says.push(`${si === 0 ? `Die nächsten ${kmi(sec.k1 - sec.k0)} Kilometer` : `Bis Kilometer ${kmi(sec.k1)}`}: ${kind}, ${Math.round(v)} km/h aus ${from}${g >= v + 10 ? `, Böen bis ${Math.round(g)}` : ''}.${pSay}`);
-    if (!big) big = (v < 8 ? 'Kaum Wind' : `${kind.split(',')[0].replace('Wechselnder Wind', 'Wechselnd')} ${Math.round(v)} km/h`) + (Math.abs(pw) >= 3 ? ` · ${pw > 0 ? '+' : '−'}${Math.abs(pw)} %` : '');
+    const pTxt = pw >= 3 ? TX(` Für ${Math.round(spd)} km/h in der Ebene etwa ${pw} % mehr Leistung; mit gleicher Leistung etwa ${vs} km/h.`, ` To ride ${Math.round(spd)} km/h on the flat you need about ${pw} % more power; with the same power about ${vs} km/h.`)
+      : pw <= -3 ? TX(` Für ${Math.round(spd)} km/h in der Ebene etwa ${-pw} % weniger Leistung; mit gleicher Leistung etwa ${vs} km/h.`, ` To ride ${Math.round(spd)} km/h on the flat you need about ${-pw} % less power; with the same power about ${vs} km/h.`) : TX(' Kaum Einfluss auf die Leistung.', ' Hardly any effect on power.');
+    const pSay = pw >= 3 ? TX(` Etwa ${pw} Prozent mehr Leistung.`, ` About ${pw} percent more power.`) : pw <= -3 ? TX(` Etwa ${-pw} Prozent weniger Leistung.`, ` About ${-pw} percent less power.`) : '';
+    const label = si === 0 ? TX(`Nächste ${kmi(sec.k1 - sec.k0)} km`, `Next ${kmi(sec.k1 - sec.k0)} km`) : `km ${kmi(sec.k0)}–${kmi(sec.k1)}`;
+    const vTxt = TX(`${Math.round(v)} km/h aus ${from}${g >= v + 10 ? `, Böen bis ${Math.round(g)} km/h` : ''}`, `${Math.round(v)} km/h from ${from}${g >= v + 10 ? `, gusts up to ${Math.round(g)} km/h` : ''}`);
+    const hTxt = v >= 8 && Math.abs(head) >= 5 && kk !== 'head' && kk !== 'tail' ? (head > 0 ? TX(`, davon etwa ${Math.round(head)} km/h von vorne`, `, about ${Math.round(head)} km/h of it from the front`) : TX(`, davon etwa ${Math.round(-head)} km/h von hinten`, `, about ${Math.round(-head)} km/h of it from behind`)) : '';
+    lines.push(TX(`${label} (bis km ${kmi(sec.k1)}, ${fmtClock(t0)}–${fmtClock(t1)}): ${kind}, ${vTxt}${hTxt}.${pTxt}`, `${label} (to km ${kmi(sec.k1)}, ${fmtClock(t0)}–${fmtClock(t1)}): ${kind}, ${vTxt}${hTxt}.${pTxt}`));
+    says.push(TX(`${si === 0 ? `Die nächsten ${kmi(sec.k1 - sec.k0)} Kilometer` : `Bis Kilometer ${kmi(sec.k1)}`}: ${kind}, ${Math.round(v)} km/h aus ${from}${g >= v + 10 ? `, Böen bis ${Math.round(g)}` : ''}.${pSay}`,
+      `${si === 0 ? `The next ${kmi(sec.k1 - sec.k0)} kilometres` : `Up to kilometre ${kmi(sec.k1)}`}: ${kind}, ${Math.round(v)} km/h from ${from}${g >= v + 10 ? `, gusts up to ${Math.round(g)}` : ''}.${pSay}`));
+    if (!big) big = (v < 8 ? TX('Kaum Wind', 'Hardly any wind') : `${kk === 'var' ? TX('Wechselnd', 'Changing') : kind.split(',')[0]} ${Math.round(v)} km/h`) + (Math.abs(pw) >= 3 ? ` · ${pw > 0 ? '+' : '−'}${Math.abs(pw)} %` : '');
   });
-  if (!lines.length) { const l = 'Für diese Zeit gibt es keine Vorhersage.'; return { title: 'Wind auf der Strecke', big: '–', lines: [l], speak: l }; }
-  if (plan.sections[plan.sections.length - 1].k1 >= total - 0.01 && total - km < WIND_SECTIONS[WIND_SECTIONS.length - 1]) lines.push('Danach ist das Ziel erreicht.');
-  lines.push('Leistung: in der Ebene gerechnet, Tempo nach Plan (Luft- und Rollwiderstand, typische Langstrecken-Haltung). Bergauf ist der Anteil kleiner.');
+  if (!lines.length) { const l = TX('Für diese Zeit gibt es keine Vorhersage.', 'There is no forecast for this time.'); return { title: WT, big: '–', lines: [l], speak: l }; }
+  if (plan.sections[plan.sections.length - 1].k1 >= total - 0.01 && total - km < WIND_SECTIONS[WIND_SECTIONS.length - 1]) lines.push(TX('Danach ist das Ziel erreicht.', 'After that you reach the finish.'));
+  lines.push(TX('Leistung: in der Ebene gerechnet, Tempo nach Plan (Luft- und Rollwiderstand, typische Langstrecken-Haltung). Bergauf ist der Anteil kleiner.', 'Power: calculated on the flat at planned pace (air and rolling resistance, typical long-distance position). Uphill the share is smaller.'));
   if (note) lines.push(note);
-  return { title: 'Wind auf der Strecke', big, lines, speak: says.join(' ') };
+  return { title: WT, big, lines, speak: says.join(' ') };
 }
 // Stündliche Open-Meteo-Werte (timeformat=unixtime) zur Zeit t interpolieren
 function windAt(h, t) {
@@ -462,65 +479,76 @@ function motivation(c) {
   const F = [], add = (score, big, text) => F.push({ score: score + rnd() * 10, big, text });
   const { total, km, ascAt, eleAt } = c, rest = Math.max(0, total - km), pct = km / total;
   // Strecke
-  if (rest < 1) add(200, 'Ziel!', `${w.Du} ${w.bist} so gut wie im Ziel. Die letzten Meter genießen!`);
-  else if (rest <= 30) add(100, `Nur noch ${kmi(rest)} km`, `Nur noch ${kmi(rest)} km bis ins Ziel. Das ${w.hastdu} gleich!`);
-  else if (rest <= 100) add(78, `Nur noch ${kmi(rest)} km`, `Nur noch ${kmi(rest)} km bis ins Ziel. Das ist die Zielgerade.`);
+  if (rest < 1) add(200, TX('Ziel!', 'Finish!'), TX(`${w.Du} ${w.bist} so gut wie im Ziel. Die letzten Meter genießen!`, 'You are as good as at the finish. Enjoy the last metres!'));
+  else if (rest <= 30) add(100, TX(`Nur noch ${kmi(rest)} km`, `Only ${kmi(rest)} km left`), TX(`Nur noch ${kmi(rest)} km bis ins Ziel. Das ${w.hastdu} gleich!`, `Only ${kmi(rest)} km to the finish. You are nearly there!`));
+  else if (rest <= 100) add(78, TX(`Nur noch ${kmi(rest)} km`, `Only ${kmi(rest)} km left`), TX(`Nur noch ${kmi(rest)} km bis ins Ziel. Das ist die Zielgerade.`, `Only ${kmi(rest)} km to the finish. This is the home straight.`));
   if (pct >= 0.5 && rest > 30) {
-    const frac = pct >= 0.9 ? 'Über 90 %' : pct >= 0.75 ? 'Drei Viertel' : pct >= 2 / 3 ? 'Zwei Drittel' : 'Mehr als die Hälfte';
-    add(55 + pct * 25, `${frac} geschafft`, `${frac} der Strecke ${w.hastdu} geschafft: ${kmi(km)} von ${kmi(total)} km. Ab jetzt ist der Rest kürzer als das, was hinter ${w.dir} liegt.`);
+    const frac = pct >= 0.9 ? TX('Über 90 %', 'Over 90 %') : pct >= 0.75 ? TX('Drei Viertel', 'Three quarters') : pct >= 2 / 3 ? TX('Zwei Drittel', 'Two thirds') : TX('Mehr als die Hälfte', 'More than half');
+    add(55 + pct * 25, TX(`${frac} geschafft`, `${frac} done`), TX(`${frac} der Strecke ${w.hastdu} geschafft: ${kmi(km)} von ${kmi(total)} km. Ab jetzt ist der Rest kürzer als das, was hinter ${w.dir} liegt.`, `${frac} of the route done: ${kmi(km)} of ${kmi(total)} km. From here, what’s left is shorter than what’s behind you.`));
   }
   if (km >= 20) {
     const b = [1200, 1000, 600, 400, 300, 200].find(x => km >= x);
-    add(b ? 52 : 40, `${kmi(km)} km geschafft`, `Schon ${kmi(km)} km in den Beinen${b ? `, mehr als ein ganzer ${b}er-Brevet` : ''}. Die nimmt ${w.dir} keiner mehr.`);
+    add(b ? 52 : 40, TX(`${kmi(km)} km geschafft`, `${kmi(km)} km done`), TX(`Schon ${kmi(km)} km in den Beinen${b ? `, mehr als ein ganzer ${b}er-Brevet` : ''}. Die nimmt ${w.dir} keiner mehr.`, `Already ${kmi(km)} km in your legs${b ? `, more than a whole ${b} km brevet` : ''}. Nobody can take those away from you.`));
   }
   // Höhenmeter
   const hmTot = ascAt(total), hmDone = ascAt(km), hmRest = hmTot - hmDone;
   if (hmTot > 300) {
     const hp = hmDone / hmTot;
-    if (hp >= 0.55 && hmRest > 50) add(55 + hp * 30, `${Math.round(hp * 100)} % der Höhenmeter`, `Die meisten Höhenmeter ${w.hastdu} hinter ${w.dir}: ${hmf(hmDone)} von ${hmf(hmTot)} hm sind geschafft, es bleiben ${hmf(hmRest)}.`);
+    if (hp >= 0.55 && hmRest > 50) add(55 + hp * 30, TX(`${Math.round(hp * 100)} % der Höhenmeter`, `${Math.round(hp * 100)} % of the climbing`), TX(`Die meisten Höhenmeter ${w.hastdu} hinter ${w.dir}: ${hmf(hmDone)} von ${hmf(hmTot)} hm sind geschafft, es bleiben ${hmf(hmRest)}.`, `Most of the climbing is behind you: ${hmf(hmDone)} of ${hmf(hmTot)} m done, ${hmf(hmRest)} m left.`));
     const rb = hmDone / Math.max(1, km) * 10, ra = hmRest / Math.max(1, rest) * 10;
-    if (km > 30 && rest > 30 && rb > 30 && ra < rb * 0.7) add(66, 'Ab hier flacher', `Ab hier wird es flacher: im Schnitt noch ${Math.round(ra)} hm je 10 km, bisher waren es ${Math.round(rb)}.`);
+    if (km > 30 && rest > 30 && rb > 30 && ra < rb * 0.7) add(66, TX('Ab hier flacher', 'Flatter from here'), TX(`Ab hier wird es flacher: im Schnitt noch ${Math.round(ra)} hm je 10 km, bisher waren es ${Math.round(rb)}.`, `It gets flatter from here: on average ${Math.round(ra)} m of climbing per 10 km, so far it was ${Math.round(rb)}.`));
     const nc = (c.climbs || []).find(x => x.km1 > km);
     if (nc && km >= nc.km0) { const left = Math.max(0, ascAt(nc.km1) - hmDone);
-      add(90, `Noch ${hmf(left)} hm bis oben`, `Nur noch ${kmf(nc.km1 - km)} km und ${hmf(left)} hm bis oben${nc.name ? ` (${nc.name})` : ''}. Danach geht es wieder runter.`); }
-    else if (!nc && rest > 10) add(82, 'Kein Berg mehr', 'Kein großer Anstieg mehr bis ins Ziel. Die Berge sind erledigt.');
-    else if (nc && nc.km0 - km > 40) add(48, 'Erst mal kein Berg', `Der nächste Anstieg kommt erst in ${kmi(nc.km0 - km)} km.`);
+      add(90, TX(`Noch ${hmf(left)} hm bis oben`, `${hmf(left)} m to the top`), TX(`Nur noch ${kmf(nc.km1 - km)} km und ${hmf(left)} hm bis oben${nc.name ? ` (${nc.name})` : ''}. Danach geht es wieder runter.`, `Only ${kmf(nc.km1 - km)} km and ${hmf(left)} m of climbing to the top${nc.name ? ` (${nc.name})` : ''}. Then it goes down again.`)); }
+    else if (!nc && rest > 10) add(82, TX('Kein Berg mehr', 'No more climbs'), TX('Kein großer Anstieg mehr bis ins Ziel. Die Berge sind erledigt.', 'No big climb left until the finish. The mountains are done.'));
+    else if (nc && nc.km0 - km > 40) add(48, TX('Erst mal kein Berg', 'No climb for a while'), TX(`Der nächste Anstieg kommt erst in ${kmi(nc.km0 - km)} km.`, `The next climb is only in ${kmi(nc.km0 - km)} km.`));
   }
   const k1 = Math.min(total, km + 20), up = ascAt(k1) - hmDone, down = Math.max(0, up - (eleAt(k1) - eleAt(km)));
-  if (k1 - km >= 5 && down > up + 50 && up < 150) add(76, 'Es rollt bergab', `Die nächsten ${kmi(k1 - km)} km gehen eher bergab: ${hmf(down)} hm runter, nur ${hmf(up)} hm hoch.`);
-  else if (k1 - km >= 10 && up < 40) add(56, 'Flach voraus', `Die nächsten ${kmi(k1 - km)} km sind flach, nur ${hmf(up)} hm. Rollen lassen.`);
+  if (k1 - km >= 5 && down > up + 50 && up < 150) add(76, TX('Es rollt bergab', 'Rolling downhill'), TX(`Die nächsten ${kmi(k1 - km)} km gehen eher bergab: ${hmf(down)} hm runter, nur ${hmf(up)} hm hoch.`, `The next ${kmi(k1 - km)} km are mostly downhill: ${hmf(down)} m down, only ${hmf(up)} m up.`));
+  else if (k1 - km >= 10 && up < 40) add(56, TX('Flach voraus', 'Flat ahead'), TX(`Die nächsten ${kmi(k1 - km)} km sind flach, nur ${hmf(up)} hm. Rollen lassen.`, `The next ${kmi(k1 - km)} km are flat, only ${hmf(up)} m of climbing. Let it roll.`));
   // Wind
   const ws = c.wind || [];
   if (ws.length) {
     const s0 = ws[0], tail = ws.slice(1).find(s => s.v >= 8 && s.head <= -6);
-    if (s0.v >= 8 && s0.head <= -6) add(92, 'Rückenwind!', `Ab jetzt Rückenwind: Etwa ${Math.round(-s0.head)} km/h schieben ${w.dich} auf den nächsten ${kmi(s0.k1 - s0.k0)} km.`);
-    else if (tail) add(84, 'Bald Rückenwind', `Ab km ${kmi(tail.k0)} dreht der Wind, dann geht es in den Rückenwind.`);
+    if (s0.v >= 8 && s0.head <= -6) add(92, TX('Rückenwind!', 'Tailwind!'), TX(`Ab jetzt Rückenwind: Etwa ${Math.round(-s0.head)} km/h schieben ${w.dich} auf den nächsten ${kmi(s0.k1 - s0.k0)} km.`, `Tailwind from now on: about ${Math.round(-s0.head)} km/h pushing you along the next ${kmi(s0.k1 - s0.k0)} km.`));
+    else if (tail) add(84, TX('Bald Rückenwind', 'Tailwind soon'), TX(`Ab km ${kmi(tail.k0)} dreht der Wind, dann geht es in den Rückenwind.`, `From km ${kmi(tail.k0)} the wind turns and you get a tailwind.`));
     else if (s0.head >= 8) { const less = ws.slice(1).find(s => s.head < s0.head - 6);
-      if (less) add(80, 'Der Wind lässt nach', `Der Gegenwind lässt nach: Ab km ${kmi(less.k0)} kommen nur noch etwa ${Math.max(0, Math.round(less.head))} km/h von vorne.`); }
-    else if (s0.v < 8) add(50, 'Kaum Wind', 'Kaum Wind auf den nächsten Kilometern. Gute Bedingungen.');
+      if (less) add(80, TX('Der Wind lässt nach', 'The wind eases'), TX(`Der Gegenwind lässt nach: Ab km ${kmi(less.k0)} kommen nur noch etwa ${Math.max(0, Math.round(less.head))} km/h von vorne.`, `The headwind eases: from km ${kmi(less.k0)} only about ${Math.max(0, Math.round(less.head))} km/h come from the front.`)); }
+    else if (s0.v < 8) add(50, TX('Kaum Wind', 'Hardly any wind'), TX('Kaum Wind auf den nächsten Kilometern. Gute Bedingungen.', 'Hardly any wind over the next kilometres. Good conditions.'));
   }
   // Plan
   if (c.delta != null && !c.atStop) {
-    if (c.delta < -10 * MIN) add(72, `${dur(c.delta)} Vorsprung`, `${w.Du} ${w.bist} ${dur(c.delta)} vor dem Plan. Stark!`);
-    else if (c.trend != null && c.trend < -5 * MIN) add(68, `${w.Du} ${w.holst} auf`, `${w.Du} ${w.holst} gerade etwa ${dur(c.trend)} pro Stunde auf den Plan auf. Weiter so!`);
-    else if (Math.abs(c.delta) <= 10 * MIN) add(50, 'Voll im Plan', `${w.Du} ${w.bist} genau im Plan.`);
+    if (c.delta < -10 * MIN) add(72, TX(`${dur(c.delta)} Vorsprung`, `${dur(c.delta)} ahead`), TX(`${w.Du} ${w.bist} ${dur(c.delta)} vor dem Plan. Stark!`, `You are ${dur(c.delta)} ahead of plan. Strong!`));
+    else if (c.trend != null && c.trend < -5 * MIN) add(68, TX(`${w.Du} ${w.holst} auf`, 'You are catching up'), TX(`${w.Du} ${w.holst} gerade etwa ${dur(c.trend)} pro Stunde auf den Plan auf. Weiter so!`, `You are gaining about ${dur(c.trend)} per hour on your plan right now. Keep it up!`));
+    else if (Math.abs(c.delta) <= 10 * MIN) add(50, TX('Voll im Plan', 'Right on plan'), TX(`${w.Du} ${w.bist} genau im Plan.`, 'You are right on plan.'));
   }
   // Schlafstopp
-  if (c.stop && !c.atStop) { const r = c.stop.km - km; if (r > 0 && r <= 60) add(74, `${kmi(r)} km bis ${c.stop.name}`, `Nur noch ${kmi(r)} km bis zum Schlafstopp in ${c.stop.name}. Dann gibt es ein Bett.`); }
+  if (c.stop && !c.atStop) { const r = c.stop.km - km; if (r > 0 && r <= 60) add(74, TX(`${kmi(r)} km bis ${c.stop.name}`, `${kmi(r)} km to ${c.stop.name}`), TX(`Nur noch ${kmi(r)} km bis zum Schlafstopp in ${c.stop.name}. Dann gibt es ein Bett.`, `Only ${kmi(r)} km to the sleep stop in ${c.stop.name}. Then there’s a bed.`)); }
   // Licht
-  if (c.dawn && c.dawn > c.now && c.dawn - c.now < 2.5 * H) add(70, 'Bald wird es hell', `In ${dur(c.dawn - c.now)} wird es hell. Die Nacht ist fast geschafft.`);
-  if (!F.length) add(1, 'Weiter!', `Jeder Tritt bringt ${w.dich} näher: noch ${kmi(rest)} km.`);
+  if (c.dawn && c.dawn > c.now && c.dawn - c.now < 2.5 * H) add(70, TX('Bald wird es hell', 'Daylight soon'), TX(`In ${dur(c.dawn - c.now)} wird es hell. Die Nacht ist fast geschafft.`, `It gets light in ${dur(c.dawn - c.now)}. The night is almost done.`));
+  if (!F.length) add(1, TX('Weiter!', 'Keep going!'), TX(`Jeder Tritt bringt ${w.dich} näher: noch ${kmi(rest)} km.`, `Every pedal stroke brings you closer: ${kmi(rest)} km to go.`));
   F.sort((a, b) => b.score - a.score);
   const top = F.slice(0, 3);
   // Namen aus den Einstellungen: einmal pro Ansage, im Schlusssatz („Du schaffst das, Christian!“)
-  const nm = (c.names || []).filter(Boolean), who = nm.length > 1 ? nm.slice(0, -1).join(', ') + ' und ' + nm[nm.length - 1] : nm[0] || '', n = who ? ', ' + who : '';
-  const end = pick(c.team ? [`Ihr schafft das${n}!`, `Weiter so${n}, ihr seid stark!`, `Kurbel rund, trinken, essen. Weiter${n}!`, `Kopf hoch${n}, ihr seid auf einem guten Weg!`, `Genau dafür habt ihr trainiert${n}.`]
+  const nm = (c.names || []).filter(Boolean), who = nm.length > 1 ? nm.slice(0, -1).join(', ') + TX(' und ', ' and ') + nm[nm.length - 1] : nm[0] || '', n = who ? ', ' + who : '';
+  const end = pick(EN ? [`You’ve got this${n}!`, `Keep it up${n}, you’re strong!`, `Spin, drink, eat. Keep going${n}!`, `Chin up${n}, you’re on a good path!`, `This is exactly what you trained for${n}.`]
+    : c.team ? [`Ihr schafft das${n}!`, `Weiter so${n}, ihr seid stark!`, `Kurbel rund, trinken, essen. Weiter${n}!`, `Kopf hoch${n}, ihr seid auf einem guten Weg!`, `Genau dafür habt ihr trainiert${n}.`]
     : [`Du schaffst das${n}!`, `Weiter so${n}, du bist stark!`, `Kurbel rund, trinken, essen. Weiter${n}!`, `Kopf hoch${n}, du bist auf einem guten Weg!`, `Genau dafür hast du trainiert${n}.`]);
   const lines = [...top.map(f => f.text), end];
   return { title: 'Motivation', big: top[0].big, lines, speak: lines.join(' ') };
 }
 
+// Englisch vorlesen: Einheiten ausschreiben, Uhrzeiten so lassen (24 h liest die Stimme als „fourteen thirty“)
+function speakableEn(x) {
+  return x.replace(/(\d),(\d{3})/g, '$1$2').replace(/km\/h\b/g, 'kilometres per hour').replace(/\b1 h\b/g, '1 hour').replace(/(\d+) h\b/g, '$1 hours').replace(/\b1 min\b/g, '1 minute').replace(/(\d+) min\b/g, '$1 minutes')
+    .replace(/(\d) m↑/g, '$1 metres of climbing').replace(/\bkm (\d)/g, 'kilometre $1').replace(/\b1 km\b/g, '1 kilometre').replace(/(\d) km\b/g, '$1 kilometres').replace(/(\d) W\b/g, '$1 watts')
+    .replace(/\bMon /g, 'Monday ').replace(/\bTue /g, 'Tuesday ').replace(/\bWed /g, 'Wednesday ').replace(/\bThu /g, 'Thursday ').replace(/\bFri /g, 'Friday ').replace(/\bSat /g, 'Saturday ').replace(/\bSun /g, 'Sunday ')
+    .replace(/(\d)\s?–\s?(\d)/g, '$1 to $2').replace(/(\d) m\b/g, '$1 metres').replace(/ · /g, ', ').replace(/(\d) %/g, '$1 percent')
+    .replace(/−/g, 'minus ').replace(/~/g, 'about ').replace(/\s*\(([^()]*)\)/g, ', $1,').replace(/,\s*([,.:;!?])/g, '$1')
+    .replace(/,\s*$/, '').replace(/\s{2,}/g, ' ');
+}
 function speakable(x) {
+  if (EN) return speakableEn(x);
   return x.replace(/(\d)\.(\d{3})/g, '$1$2').replace(/km\/h\b/g, 'Kilometer pro Stunde').replace(/\b1 h\b/g, '1 Stunde').replace(/(\d+) h\b/g, '$1 Stunden').replace(/\b1 min\b/g, '1 Minute').replace(/(\d+) min\b/g, '$1 Minuten')
     .replace(/(\d) hm\b/g, '$1 Höhenmeter').replace(/\bkm (\d)/g, 'Kilometer $1').replace(/(\d) km\b/g, '$1 Kilometer').replace(/(\d) W\b/g, '$1 Watt')
     .replace(/\bMo\. /g, 'Montag ').replace(/\bDi\. /g, 'Dienstag ').replace(/\bMi\. /g, 'Mittwoch ').replace(/\bDo\. /g, 'Donnerstag ').replace(/\bFr\. /g, 'Freitag ').replace(/\bSa\. /g, 'Samstag ').replace(/\bSo\. /g, 'Sonntag ')
@@ -534,15 +562,16 @@ function speakable(x) {
 
 function parseCommand(text) {
   const s = text.toLowerCase().replace(/[„“"!?.]/g, ' ').trim();
-  const m = s.match(/(?:km|kilometer)\s*(\d{1,4}(?:[.,]\d+)?)/) || s.match(/^(\d{1,4}(?:[.,]\d+)?)\s*(?:km|kilometer)?$/);
+  // Deutsch und Englisch zugleich: Spracheingabe und Tippen gehen in beiden Sprachen
+  const m = s.match(/(?:km|kilometers?|kilometres?)\s*(\d{1,4}(?:[.,]\d+)?)/) || s.match(/^(\d{1,4}(?:[.,]\d+)?)\s*(?:km|kilometers?|kilometres?)?$/);
   if (m) return { type: 'km', km: parseFloat(m[1].replace(',', '.')) };
-  if (/\b(fragen|menü|menu|optionen|auswahl|hilfe)\b/.test(s)) return { type: 'menu' };
+  if (/\b(fragen|menü|menu|optionen|auswahl|hilfe|questions|options|help)\b/.test(s)) return { type: 'menu' };
   const map = [
-    ['motiv', /(motiv|aufmunter|ermutig|durchhalten|schaff ich|kann nicht mehr|keine lust)/],
-    ['verlegen', /(früher|später|verleg|verschieb|ausweich|woanders)/], ['schlaf', /(schlaf|hotel|unterkunft|übernacht|pension)/], ['essen', /(essensstop|essenspause|mittagspause|mittagessen|abendessen|essensstopp)/],
-    ['wind', /(wind|böe|boe|sturm)/], ['cutoff', /(cut ?off|zeitlimit|kontrollschluss|karenz)/], ['puffer', /(puffer|zielzeit|zeitziel|reserve|luft)/], ['plan', /(plan|vorsprung|rückstand|hinterher|liegen wir|wie stehen)/],
-    ['hm10', /(nächsten? (10|zehn)|höhenmeter|\bhm\b|wie steil|steigung|wie hügelig|profil)/], ['anstieg', /(anstieg|berg|klettern|steig|pass\b)/],
-    ['licht', /(dunkel|hell|sonne|licht|nacht)/], ['ziel', /(ziel|rest|wie weit|noch weit|insgesamt)/], ['etappe', /(etappe|hinweis|notiz)/],
+    ['motiv', /(motiv|aufmunter|ermutig|durchhalten|schaff ich|kann nicht mehr|keine lust|cheer me|encourag|can't go on|can’t go on)/],
+    ['verlegen', /(früher|später|verleg|verschieb|ausweich|woanders|earlier|later|move the|elsewhere)/], ['schlaf', /(schlaf|hotel|unterkunft|übernacht|pension|sleep|accommodation|overnight|\bbed\b)/], ['essen', /(essensstop|essenspause|mittagspause|mittagessen|abendessen|essensstopp|food stop|meal|lunch|dinner)/],
+    ['wind', /(wind|böe|boe|sturm|gust|storm)/], ['cutoff', /(cut ?off|zeitlimit|kontrollschluss|karenz|time limit)/], ['puffer', /(puffer|zielzeit|zeitziel|reserve|luft|buffer|target time|spare time)/], ['plan', /(plan|vorsprung|rückstand|hinterher|liegen wir|wie stehen|ahead|behind|how am i doing|how are we doing)/],
+    ['hm10', /(nächsten? (10|zehn)|höhenmeter|\bhm\b|wie steil|steigung|wie hügelig|profil|next (10|ten)|elevation|how steep|gradient|hilly|profile)/], ['anstieg', /(anstieg|berg|klettern|steig|pass\b|climb|hill|mountain)/],
+    ['licht', /(dunkel|hell|sonne|licht|nacht|dark|light|sun|night)/], ['ziel', /(ziel|rest|wie weit|noch weit|insgesamt|finish|how far|remaining|to go)/], ['etappe', /(etappe|hinweis|notiz|stage|notes?)/],
   ];
   for (const [q, re] of map) if (re.test(s)) return { type: 'q', q };
   return { type: 'free', text };
@@ -550,9 +579,9 @@ function parseCommand(text) {
 
 // ---------- Ernährung ----------
 const PACK_DEFAULT = [
-  { id: 'd-n90h', name: 'Nrgy Drink 90, ½ Flasche', kh: 67, kcal: 270, def: true, keys: 'flasche|nrgy ?drink|drink 90' },
-  { id: 'd-n90p', name: 'Nrgy Drink 90, 1 Portion', kh: 90, kcal: 360, def: true },
-  { id: 'd-d21', name: '2:1 Drink', kh: 30, kcal: 120, def: true, keys: '2:1 ?drink|elektrolyt' },
+  { id: 'd-n90h', name: TX('Nrgy Drink 90, ½ Flasche', 'Nrgy Drink 90, ½ bottle'), kh: 67, kcal: 270, def: true, keys: 'flasche|bottle|nrgy ?drink|drink 90' },
+  { id: 'd-n90p', name: TX('Nrgy Drink 90, 1 Portion', 'Nrgy Drink 90, 1 serving'), kh: 90, kcal: 360, def: true },
+  { id: 'd-d21', name: '2:1 Drink', kh: 30, kcal: 120, def: true, keys: '2:1 ?drink|elektrolyt|electrolyte' },
   { id: 'd-gel', name: 'Nrgy Gel 45', kh: 45, kcal: 180, def: true, keys: 'nrgy ?gel|gel 45|\\bgels?\\b' },
   { id: 'd-bar', name: '2:1 Bar', kh: 30, kcal: 175, def: true, keys: '2:1 ?bar|\\bbars?\\b|riegel' },
   { id: 'd-jel', name: '2:1 Jelly', kh: 20, kcal: 80, def: true, keys: 'jelly|jellies' },
@@ -579,11 +608,32 @@ const FOOD_DB = [
   [/magnum|eis am stiel|\beis\b/, 'Eis', 'st', 260, 25], [/joghurt/, 'Joghurt', 'st', 150, 20], [/kartoffelsalat/, 'Kartoffelsalat', 'st', 400, 35],
   [/frühstück|fruhstuck|buffet/, 'Frühstück', 'st', 800, 90], [/abendessen|dinner/, 'Großes Abendessen', 'st', 1500, 160], [/\bgels?\b/, 'Gel', 'st', 100, 25], [/riegel/, 'Energieriegel', 'st', 200, 36],
 ];
-const NUMW = { ein: 1, eine: 1, einen: 1, einem: 1, einer: 1, eins: 1, zwei: 2, drei: 3, vier: 4, fünf: 5, sechs: 6, halbe: 0.5, halber: 0.5, halbes: 0.5, halb: 0.5, viertel: 0.25, doppelte: 2, doppelt: 2 };
+// Englische Stichwörter für dieselben Lebensmittel (stehen hinten, Deutsch geht vor); Name auf Englisch aus FOOD_EN_NAME
+const FOOD_EN = [
+  [/chocolate bar|candy bar/, 'Schokoriegel klein'], [/cereal bar|granola bar|muesli bar/, 'Müsliriegel'], [/gummy|gummies|jelly beans|wine gums/, 'Fruchtgummi'],
+  [/chocolate/, 'Schokolade'], [/crisps/, 'Chips'], [/pretzel sticks/, 'Salzstangen'], [/peanuts?|nuts/, 'Nüsse'], [/biscuits?|cookie/, 'Kekse'],
+  [/\bwater\b|sparkling water/, 'ohne Kalorien'], [/lemonade|soda|soft drink/, 'Limo'], [/beer/, 'Bier alkoholfrei'], [/juice/, 'Saft'], [/hot chocolate|chocolate milk|cocoa/, 'Kakao'],
+  [/rice pudding/, 'Milchreis'], [/flat white|milk coffee/, 'Milchkaffee'], [/coffee/, 'Kaffee mit Zucker'], [/slice of pizza|pizza slice/, 'Pizzastück'],
+  [/fries/, 'Pommes'], [/noodles|pasta/, 'Nudeln mit Soße'], [/\brice\b/, 'Reisgericht'], [/dumplings?/, 'Knödel (Portion)'], [/apple strudel/, 'Apfelstrudel'],
+  [/\bcake\b|slice of cake/, 'Kuchen (Stück)'], [/doughnut|donut/, 'Berliner'], [/pastry|cinnamon roll|danish/, 'Plunderteilchen'], [/\broll\b|bread roll|\bbun\b|sub\b/, 'Belegtes Brötchen'],
+  [/bread|toast/, 'Brot mit Belag'], [/banana/, 'Banane'], [/\bapple\b/, 'Apfel'], [/raisins|dates|dried fruit/, 'Trockenobst'], [/ice cream|ice lolly/, 'Eis'], [/yoghurt|yogurt/, 'Joghurt'],
+  [/potato salad/, 'Kartoffelsalat'], [/breakfast/, 'Frühstück'], [/big dinner|dinner|supper/, 'Großes Abendessen'], [/energy bar|\bbar\b/, 'Energieriegel'], [/sausage|hot dog/, 'Bratwurst im Brötchen'],
+];
+const FOOD_EN_NAME = { 'Schokoriegel klein': 'Small chocolate bar', 'Müsliriegel': 'Cereal bar', 'Fruchtgummi': 'Fruit gums', 'Schokolade': 'Chocolate', 'Salzstangen': 'Pretzel sticks', 'Nüsse': 'Nuts', 'Kekse': 'Biscuits',
+  'ohne Kalorien': 'no calories', 'Limo': 'Lemonade', 'Energydrink': 'Energy drink', 'Apfelschorle': 'Apple spritzer', 'Bier alkoholfrei': 'Alcohol-free beer', 'Eistee': 'Iced tea', 'Saft': 'Juice', 'Kakao': 'Cocoa',
+  'Trinkjoghurt': 'Drinking yoghurt', 'Milchreis': 'Rice pudding', 'Milchkaffee': 'Milky coffee', 'Kaffee mit Zucker': 'Coffee with sugar', 'Döner': 'Doner kebab', 'Pizzastück': 'Slice of pizza',
+  'Schnitzel mit Beilage': 'Schnitzel with sides', 'Currywurst mit Pommes': 'Currywurst with fries', 'Bratwurst im Brötchen': 'Sausage in a roll', 'Leberkässemmel': 'Leberkäse roll', 'Pierogi (Portion)': 'Pierogi (portion)',
+  'Pommes': 'Fries', 'Nudeln mit Soße': 'Pasta with sauce', 'Reisgericht': 'Rice dish', 'Gulasch mit Knödel': 'Goulash with dumpling', 'Knödel (Portion)': 'Dumplings (portion)', 'Apfelstrudel': 'Apple strudel',
+  'Kuchen (Stück)': 'Cake (slice)', 'Berliner': 'Doughnut', 'Schokocroissant': 'Chocolate croissant', 'Butterbrezel': 'Butter pretzel', 'Brezel': 'Pretzel', 'Plunderteilchen': 'Pastry', 'Belegtes Brötchen': 'Filled roll',
+  'Brot mit Belag': 'Bread with topping', 'Banane': 'Banana', 'Apfel': 'Apple', 'Trockenobst': 'Dried fruit', 'Eis': 'Ice cream', 'Joghurt': 'Yoghurt', 'Kartoffelsalat': 'Potato salad', 'Frühstück': 'Breakfast',
+  'Großes Abendessen': 'Big dinner', 'Energieriegel': 'Energy bar' };
+FOOD_EN.forEach(([re, nm]) => { const e = FOOD_DB.find(x => x[1] === nm); if (e) FOOD_DB.push([re, nm, e[2], e[3], e[4]]); });
+const NUMW = { ein: 1, eine: 1, einen: 1, einem: 1, einer: 1, eins: 1, zwei: 2, drei: 3, vier: 4, fünf: 5, sechs: 6, halbe: 0.5, halber: 0.5, halbes: 0.5, halb: 0.5, viertel: 0.25, doppelte: 2, doppelt: 2,
+  a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, half: 0.5, quarter: 0.25, double: 2 };
 function parseAmount(s) {
-  let m = s.match(/^(\d+(?:[.,]\d+)?)\s*(l|liter|ml|g|gramm)\b\s*(.*)$/);
-  if (m) { const v = parseFloat(m[1].replace(',', '.')), u = m[2]; return { ml: u === 'l' || u === 'liter' ? v * 1000 : u === 'ml' ? v : null, g: u === 'g' || u === 'gramm' ? v : null, rest: m[3] }; }
-  m = s.match(/^(\d+(?:[.,]\d+)?)\s*(?:x|×|stück|stk\.?|mal)?\s*(.*)$/);
+  let m = s.match(/^(\d+(?:[.,]\d+)?)\s*(l|liter|litre|liters|litres|ml|g|gramm|grams?)\b\s*(?:of\s+)?(.*)$/);
+  if (m) { const v = parseFloat(m[1].replace(',', '.')), u = m[2]; return { ml: /^l/.test(u) ? v * 1000 : u === 'ml' ? v : null, g: /^g/.test(u) ? v : null, rest: m[3] }; }
+  m = s.match(/^(\d+(?:[.,]\d+)?)\s*(?:x|×|stück|stk\.?|mal|pieces?|pcs)?\s*(.*)$/);
   if (m) return { n: parseFloat(m[1].replace(',', '.')), rest: m[2] };
   m = s.match(/^(\S+)\s+(.*)$/);
   if (m && NUMW[m[1]] != null) { const r = parseAmount(m[2]); return r.n != null ? { ...r, n: r.n * NUMW[m[1]] } : { ...r, n: NUMW[m[1]] * (r.n ?? 1) }; }
@@ -601,21 +651,21 @@ function parseFoodPart(text, pack) {
   const s = norm(text); if (!s) return null;
   const a = parseAmount(s), qty = a.n ?? 1, rest = a.rest || s;
   const p = matchPack(rest, pack);
-  if (p) { const half = /(^|\s)(halbe?|½)(\s|$)/, q = /½/.test(p.name) && half.test(s) && !half.test(rest) ? qty * 2 : qty; return { name: p.name, qty: q, kh: p.kh * q, kcal: p.kcal * q, known: true, pack: p.id }; }
+  if (p) { const half = /(^|\s)(halbe?|half|½)(\s|$)/, q = /½/.test(p.name) && half.test(s) && !half.test(rest) ? qty * 2 : qty; return { name: p.name, qty: q, kh: p.kh * q, kcal: p.kcal * q, known: true, pack: p.id }; }
   for (const [re, name, per, kcal, kh] of FOOD_DB) {
     if (!re.test(rest)) continue;
     let f = qty;
     if (per !== 'st' && per.g && a.g != null) f = a.g / per.g; else if (per !== 'st' && per.ml && a.ml != null) f = a.ml / per.ml;
     const own = rest.split(' ').length > name.split(' ').length + 1 || /^(gel|energieriegel)$/i.test(name) && rest.split(' ').length > 1;
-    const nm = own ? rest.charAt(0).toUpperCase() + rest.slice(1) : name;
+    const nm = own ? rest.charAt(0).toUpperCase() + rest.slice(1) : EN ? FOOD_EN_NAME[name] || name : name;
     return { name: nm, qty: f, kh: Math.round(kh * f), kcal: Math.round(kcal * f), known: true, guess: own };
   }
   return { name: text.trim().replace(/^\d+(?:[.,]\d+)?\s*(x|×)?\s*/, '') || text.trim(), qty, kh: null, kcal: null, known: false };
 }
-const parseFood = (text, pack) => text.split(/,(?!\d)|\bund\b|\+|;/).map(x => parseFoodPart(x, pack)).filter(Boolean);
+const parseFood = (text, pack) => text.split(/,(?!\d)|\bund\b|\band\b|\+|;/).map(x => parseFoodPart(x, pack)).filter(Boolean);
 
 // Verbrauchsmodell je Fahrer: mechanische Arbeit kJ = (a + c·(T−15)) je km + b je hm (bei Systemgewicht ref)
-const MODEL_DEFAULT = { a: 18.4, c: -0.12, b: 0.595, ref: 97, src: 'Standardwerte' };
+const MODEL_DEFAULT = { a: 18.4, c: -0.12, b: 0.595, ref: 97, src: TX('Standardwerte', 'default values') };
 const KCAL_PER_KJ = 1.087, T_DEFAULT = 12;
 function tempAt(km, temps) { let T = T_DEFAULT; for (const s of temps || []) { if (s.km <= km) T = s.T; else break; } return T; }
 function mechKJ(R, km, rider, temps, draft) {
@@ -700,29 +750,30 @@ function ohParse1(s) {
 const hmS = m => m === 1440 ? '24:00' : `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 function ohAt(s, t) {
   const o = ohParse(s);
-  if (!o) return { open: null, txt: s ? 'Zeiten: ' + s : '' };
-  if (o.all) return { open: true, txt: '24 h offen' };
+  if (!o) return { open: null, txt: s ? TX('Zeiten: ', 'Hours: ') + s : '' };
+  if (o.all) return { open: true, txt: TX('24 h offen', 'open 24 h') };
   const p = zParts(t), wd = (new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay() + 6) % 7, min = (p.hour % 24) * 60 + p.minute, mo = p.month - 1;
   const W = o.week.slice(); (o.mon || []).forEach(x => { if (x.months.has(mo)) x.week.forEach((iv, d) => { if (iv) W[d] = iv; }); });
   const prev = (wd + 6) % 7;
-  for (const [a, b] of W[wd]) if (min >= a && min < b) return { open: true, txt: `offen bis ${hmS(b)}` };
-  for (const [a, b] of W[prev]) if (b > 1440 && min < b - 1440) return { open: true, txt: `offen bis ${hmS(b)}` };
+  for (const [a, b] of W[wd]) if (min >= a && min < b) return { open: true, txt: TX(`offen bis ${hmS(b)}`, `open until ${hmS(b)}`) };
+  for (const [a, b] of W[prev]) if (b > 1440 && min < b - 1440) return { open: true, txt: TX(`offen bis ${hmS(b)}`, `open until ${hmS(b)}`) };
   for (let k = 0; k < 7; k++) { const d = (wd + k) % 7; const nx = W[d].filter(([a]) => k > 0 || a > min).sort((x, y) => x[0] - y[0])[0];
-    if (nx) return { open: false, txt: `zu, öffnet ${k === 0 ? '' : k === 1 ? 'morgen ' : WDDE[d] + ' '}${hmS(nx[0])}` }; }
-  return { open: false, txt: 'zu' };
+    if (nx) return { open: false, txt: TX(`zu, öffnet ${k === 0 ? '' : k === 1 ? 'morgen ' : WDDE[d] + ' '}${hmS(nx[0])}`, `closed, opens ${k === 0 ? '' : k === 1 ? 'tomorrow ' : WD[d] + ' '}${hmS(nx[0])}`) }; }
+  return { open: false, txt: TX('zu', 'closed') };
 }
 
 // Verpflegungs-Kategorien (OSM)
+// [Schlüssel, Name, Symbol, Farbe, Stichwörter für Fragen (Deutsch und Englisch)]
 const VPC = [
-  ['wasser', 'Wasserstelle', '💧', '#2f7fd8', /wasser|trinkwasser|brunnen/],
-  ['baeckerei', 'Bäckerei', '🥐', '#c98a2b', /b(ä|ae)cker|backwaren|brötchen/],
-  ['metzgerei', 'Metzgerei', '🥩', '#b23a3a', /metzger|fleischer|schlachter/],
-  ['imbiss', 'Imbiss', '🌭', '#e07b20', /imbiss|imbiß|döner|kebab|fast ?food|pommes|pizza/],
-  ['restaurant', 'Restaurant', '🍽️', '#7a4fb5', /restaurant|gasthaus|gasthof|wirtshaus|kneipe|abendessen/],
-  ['tankstelle', 'Tankstelle', '⛽', '#3a7d44', /tankstelle|tanke/],
-  ['supermarkt', 'Supermarkt / Laden', '🛒', '#1f8f8f', /supermarkt|laden|einkaufen|lebensmittel/],
-  ['cafe', 'Café', '☕', '#8a6a4a', /caf(é|e)|kaffee|kuchen/],
-  ['friedhof', 'Friedhof (Wasser)', '🪦', '#6b7280', /friedhof/],
+  ['wasser', TX('Wasserstelle', 'Water'), '💧', '#2f7fd8', /wasser|trinkwasser|brunnen|water|fountain/],
+  ['baeckerei', TX('Bäckerei', 'Bakery'), '🥐', '#c98a2b', /b(ä|ae)cker|backwaren|brötchen|bakery|bakeries/],
+  ['metzgerei', TX('Metzgerei', 'Butcher'), '🥩', '#b23a3a', /metzger|fleischer|schlachter|butcher/],
+  ['imbiss', TX('Imbiss', 'Snack bar'), '🌭', '#e07b20', /imbiss|imbiß|döner|kebab|fast ?food|pommes|pizza|snack bar|takeaway|take-away/],
+  ['restaurant', 'Restaurant', '🍽️', '#7a4fb5', /restaurant|gasthaus|gasthof|wirtshaus|kneipe|abendessen|\bpub\b|dinner/],
+  ['tankstelle', TX('Tankstelle', 'Petrol station'), '⛽', '#3a7d44', /tankstelle|tanke|petrol|gas station|fuel/],
+  ['supermarkt', TX('Supermarkt / Laden', 'Supermarket / shop'), '🛒', '#1f8f8f', /supermarkt|laden|einkaufen|lebensmittel|supermarket|\bshop\b|grocer|store/],
+  ['cafe', 'Café', '☕', '#8a6a4a', /caf(é|e)|kaffee|kuchen|coffee|cake/],
+  ['friedhof', TX('Friedhof (Wasser)', 'Cemetery (water)'), '🪦', '#6b7280', /friedhof|cemetery|graveyard/],
 ];
 function osmCat(t) {
   const a = t.amenity, s = t.shop;
@@ -796,7 +847,7 @@ function osmEl(e, places) {
   const la = e.lat ?? (e.center && e.center.lat), lo = e.lon ?? (e.center && e.center.lon); if (la == null || lo == null) return null;
   const nm = t.name || t.brand || t.operator || '', refill = c === 0 && (t['drinking_water:refill'] === 'yes' || t.refill === 'yes') && !/^(drinking_water|water_point)$/.test(t.amenity || ''),
     wc = c === 0 && t.amenity === 'toilets';
-  return [String(e.type)[0] + e.id, +(+la).toFixed(5), +(+lo).toFixed(5), c, refill ? `Refill${nm ? ': ' + nm : ''}` : wc ? `Toilette mit Trinkwasser${nm ? ': ' + nm : ''}` : nm,
+  return [String(e.type)[0] + e.id, +(+la).toFixed(5), +(+lo).toFixed(5), c, refill ? `Refill${nm ? ': ' + nm : ''}` : wc ? TX('Toilette mit Trinkwasser', 'Toilet with drinking water') + (nm ? ': ' + nm : '') : nm,
     c === 0 && t.seasonal ? 'saisonal: ' + t.seasonal : (t.opening_hours || ''), osmAddr(t, places ? nearTown(places, +la, +lo) : '')];
 }
 // Orte-Kacheln: Raster von 0,25° (etwa 28 × 18 km in Mitteleuropa), Schlüssel „Zeile_Spalte“ aus floor(Grad × 4)
@@ -835,6 +886,6 @@ function placePOIs(R, els, max = 300) {
   return out;
 }
 
-const CORE = { MIN, H, STEP, K_HM, haversine, parseGPX, buildTrack, findClimbs, Route, sunTimes, setTZ, fmtT, fmtClock, fmtDate, zonedToMs, msToZoned, dur, hhmm, kmf, kmi, hmf, kc, answer, speakable, parseCommand, windPlan, windAnswer, windAt, windHeads, motivation, windPower, windSpeed, bearing, compass,
+const CORE = { MIN, H, STEP, K_HM, TX, setLang, get EN() { return EN; }, haversine, parseGPX, buildTrack, findClimbs, Route, sunTimes, setTZ, fmtT, fmtClock, fmtDate, zonedToMs, msToZoned, dur, hhmm, kmf, kmi, hmf, kc, answer, speakable, parseCommand, windPlan, windAnswer, windAt, windHeads, motivation, windPower, windSpeed, bearing, compass,
   PACK_DEFAULT, FOOD_DB, parseFood, parseFoodPart, MODEL_DEFAULT, mechKJ, burned, nutrition, fitModel, ohAt, VPC, osmCat, osmAddr, osmPlace, nearTown, pickPlace, osmEl, TILE, tileKey, rectTiles, inRect, kvmEls, KVM_SRC, placePOIs, norm, get TZ() { return TZ; } };
 if (typeof module !== 'undefined') module.exports = CORE; else window.CORE = CORE;

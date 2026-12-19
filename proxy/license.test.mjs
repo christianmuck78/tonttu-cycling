@@ -252,6 +252,27 @@ test('Anrede der Willkommens-Mail: immer locker', async () => {
   assert.match(welcomeText('Anna Berg', 'https://x/a.pdf').text, /\n---\n\nHi Anna Berg,\n\ngreat to have/);
 });
 
+test('Willkommens-Mail in der Sprache der App', async () => {
+  const { welcomeText } = await import('./worker.js');
+  const de = welcomeText('Anna', 'https://x/a.pdf', 'de'), en = welcomeText('Anna', 'https://x/a.pdf', 'en');
+  assert.equal(de.subject, 'Willkommen bei Tonttu Cycling, Anna! 🚴'); assert.match(de.text, /^Hi Anna,\n\nschön/); assert.doesNotMatch(de.text, /great to have|---|Seite 13/);
+  assert.equal(en.subject, 'Welcome to Tonttu Cycling, Anna! 🚴'); assert.match(en.text, /^Hi Anna,\n\ngreat to have/); assert.doesNotMatch(en.text, /schön|Testmodus/); assert.match(en.text, /“Clear race history”/);
+  assert.match(welcomeText('Anna', 'x', 'fr').text, /---/); // unbekannt: beide Teile
+});
+
+test('Sprache aus der App: landet beim Code und bestimmt die Willkommens-Mail', async () => {
+  const m = mailMock();
+  try {
+    const e = envS(), [c1, c2] = (await call(e, '/v1/admin/codes', { n: 2 }, adm)).j.codes;
+    await call(e, '/v1/license/mail', { code: c1, email: 'en@example.org', name: 'Tom', lang: 'en' });
+    assert.equal(m.sent[0].subject, 'Welcome to Tonttu Cycling, Tom! 🚴');
+    const list = (await call(e, '/v1/admin/codes', undefined, adm)).j.codes;
+    assert.equal(list.find(c => c.code === c1).lang, 'en');
+    await call(e, '/v1/license/mail', { code: c2, email: 'de@example.org', name: 'Uwe', lang: 'xx' });
+    assert.match(m.sent[1].subject, /Welcome!$/); // unbekannte Sprache: beide Teile
+  } finally { m.done(); }
+});
+
 test('Willkommens-Mail als Test über die Verwaltung, markiert die Adresse nicht', async () => {
   const m = mailMock();
   try {
