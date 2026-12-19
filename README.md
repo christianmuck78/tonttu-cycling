@@ -11,6 +11,8 @@ Begleiter für lange Radrennen und Brevets, als installierbare Web-App: https://
 
 Sprache: Deutsch oder Englisch, ohne eigene Wahl wie das Handy (⚙ › Allgemein › Sprache). Texte stehen im Code als `TX('Deutsch', 'English')` (`js/i18n.js`), statische Texte in `index.html` über `data-en`. Neue Texte immer in beiden Sprachen anlegen, auch in `js/news.js`. Die Willkommens-Mail kommt in der Sprache, in der freigeschaltet wurde.
 
+Einheiten: metrisch (km, m, km/h, °C) oder imperial (mi, ft, mph, °F), ohne eigene Wahl nach der Handy-Region (USA, Liberia, Myanmar imperial). Intern rechnet alles in km und m; nur die Anzeige rechnet um. Zahlen mit Einheit immer über `kmi`/`kmf` + `DU()`, `hmf` + `HMU()`/`HM()`, `elv` + `EU()`, `spdf` + `SU()` und `tmp` aus `js/core.js` ausgeben, nie „km“ oder „m“ fest in den Text schreiben. Eingaben (Kilometer-Feld, „km 470“, Stopps „km 450“) gelten ohne Einheit in der eingestellten Einheit, mit „km“ oder „mi“/„Meile“ in der genannten. Verpflegungsmengen (l, ml, g), Gewicht (kg) und das Verbrauchsmodell (kJ je km) bleiben metrisch.
+
 Alle Daten bleiben auf dem Gerät (IndexedDB/localStorage), auch der intervals.icu-Schlüssel. Kein Server, kein Konto.
 
 Neue Funktionen: Katalog „Neu in Tonttu Cycling“ ganz unten in ⚙ Einstellungen. Bei jeder Änderung mit Nutzen für Fahrer einen Eintrag oben in `js/news.js` ergänzen (neuester Drop zuerst); der Punkt „Neu“ erscheint, bis man den Katalog aufklappt.

@@ -17,6 +17,10 @@ try { Object.assign(SET, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch
 // Tonttu ist eine Ein-Fahrer-App: von früher gespeicherte weitere Fahrer fallen weg.
 if (Array.isArray(SET.riders) && SET.riders.length > 1) SET.riders = SET.riders.slice(0, 1);
 if (!SET.pack) SET.pack = C.PACK_DEFAULT.map(x => ({ ...x }));
+// Einheiten: SET.units '' = nach Handy-Region (USA, Liberia, Myanmar: imperial), sonst 'metric' / 'imperial'
+const unitsDevice = () => /-(US|LR|MM)\b/i.test((navigator.languages && navigator.languages[0]) || navigator.language || '') ? 'imperial' : 'metric';
+const UNITS = () => SET.units || unitsDevice();
+C.setUnits(UNITS());
 const saveSet = () => { try { localStorage.setItem(KEY, JSON.stringify(SET)); } catch (e) {} };
 // Dienst-Server (Cloudflare Worker, Ordner proxy/): Wetter über Apple WeatherKit, Orte und Ortssuche über Geoapify.
 // Leer = bisherige freie Dienste (Open-Meteo, Overpass, Nominatim). Adresse kommt aus js/config.js oder zum Testen aus ⚙ › Dienste.
@@ -102,18 +106,18 @@ function setTab(t) {
 const QS = EN ? [
   ['motiv', 'Motivate me!', 'when the going gets tough'],
   ['plan', 'How am I doing vs. plan?', 'ahead or behind'], ['puffer', 'Buffer to target time', 'forecast vs. plan'], ['cutoff', 'Buffer to cutoff', 'forecast vs. time limit'],
-  ['schlaf', 'To the sleep stop', 'km, elevation, arrival'], ['essen', 'To the food stop', 'time, km, elevation'], ['verlegen', 'Stop earlier or later?', 'with alternative km'],
-  ['anstieg', 'Next climb', 'when, how high'], ['hm10', 'Elevation next 10 km', 'up, down, steepest bit'],
+  ['schlaf', 'To the sleep stop', `${C.DU()}, elevation, arrival`], ['essen', 'To the food stop', `time, ${C.DU()}, elevation`], ['verlegen', 'Stop earlier or later?', `with alternative ${C.DU()}`],
+  ['anstieg', 'Next climb', 'when, how high'], ['hm10', `Elevation next ${C.kmi(C.NEAR())} ${C.DU()}`, 'up, down, steepest bit'],
   ['ziel', 'To the finish', 'remaining and arrival'], ['licht', 'When does it get dark?', 'or light again'],
-  ['wind', 'Wind on the route', 'next 10, 50, 100 km'],
+  ['wind', 'Wind on the route', C.IMP ? 'next 5, 30, 60 mi' : 'next 10, 50, 100 km'],
   ['vp', 'Next refill', 'based on your selection'], ['etappe', 'Stage notes', 'your notes'],
 ] : [
   ['motiv', 'Motivier mich!', 'wenn es gerade zäh ist'],
   ['plan', 'Wie liege ich zum Plan?', 'Vorsprung oder Rückstand'], ['puffer', 'Puffer zur Zielzeit', 'Prognose gegen Plan'], ['cutoff', 'Puffer zum Cutoff', 'Prognose gegen Zeitlimit'],
-  ['schlaf', 'Bis zum Schlafstopp', 'km, hm, Ankunft'], ['essen', 'Bis zum Essensstopp', 'Zeit, km, hm'], ['verlegen', 'Stopp früher oder später?', 'mit Ausweich-km'],
-  ['anstieg', 'Nächster Anstieg', 'wann, wie hoch'], ['hm10', 'Höhenmeter nächste 10 km', 'hoch, runter, steilstes Stück'],
+  ['schlaf', 'Bis zum Schlafstopp', `${C.DU()}, ${C.HMU()}, Ankunft`], ['essen', 'Bis zum Essensstopp', `Zeit, ${C.DU()}, ${C.HMU()}`], ['verlegen', 'Stopp früher oder später?', `mit Ausweich-${C.DU()}`],
+  ['anstieg', 'Nächster Anstieg', 'wann, wie hoch'], ['hm10', `Höhenmeter nächste ${C.kmi(C.NEAR())} ${C.DU()}`, 'hoch, runter, steilstes Stück'],
   ['ziel', 'Bis ins Ziel', 'Rest und Ankunft'], ['licht', 'Wann wird es dunkel?', 'oder wieder hell'],
-  ['wind', 'Wind auf der Strecke', 'nächste 10, 50, 100 km'],
+  ['wind', 'Wind auf der Strecke', C.IMP ? 'nächste 5, 30, 60 mi' : 'nächste 10, 50, 100 km'],
   ['vp', 'Nächste Verpflegung', 'nach deiner Auswahl'], ['etappe', 'Hinweise zur Etappe', 'deine Notizen'],
 ];
 // Welche Fragen auf der Hauptseite stehen, wählt man in den Einstellungen (SET.qHide: ausgeblendete; neue Fragen erscheinen von selbst)
@@ -134,8 +138,8 @@ function render() {
   $('title').textContent = `${ROUTE.name} · Tonttu`;
   document.title = `${ROUTE.name} · Tonttu Cycling`;
   $('clock').textContent = C.fmtT(n) + (SET.test.on ? ' (Test)' : '');
-  $('kmBig').textContent = rc.km == null ? 'km –' : 'km ' + C.kmi(rc.km);
-  if (document.activeElement !== $('kmIn')) $('kmIn').value = rc.km ?? '';
+  $('kmBig').textContent = rc.km == null ? `${C.DU()} –` : `${C.DU()} ${C.kmi(rc.km)}`;
+  if (document.activeElement !== $('kmIn')) $('kmIn').value = rc.km == null ? '' : Math.round(C.toDU(rc.km) * 10) / 10;
   const el = $('delta'); el.className = 'num';
   if (!R.timed) el.textContent = '–';
   else if (rc.km == null || notStarted()) el.textContent = notStarted() ? 'Start ' + C.fmtClock(ROUTE.start) : '–';
@@ -144,7 +148,7 @@ function render() {
     el.classList.add(d > 5 * MIN ? 'late' : d < -5 * MIN ? 'early' : 'x'); }
   const age = rc.kmT ? n - rc.kmT : 0;
   $('stale').textContent = rc.km != null && age > 30 * MIN && !notStarted() ? TX(`Position von ${C.fmtClock(rc.kmT)}, vor ${C.dur(age)}.`, `Position from ${C.fmtClock(rc.kmT)}, ${C.dur(age)} ago.`) + (SET.gps ? TX(' GPS wartet auf Empfang.', ' GPS is waiting for a signal.') : TX(' GPS einschalten oder km sagen.', ' Switch on GPS or say the km.')) : '';
-  $('tempNow').textContent = rc.temps.length ? `${Math.round(rc.temps[rc.temps.length - 1].T)} °C` : '';
+  $('tempNow').textContent = rc.temps.length ? C.tmp(rc.temps[rc.temps.length - 1].T) : '';
   $('banner').textContent = SET.test.on ? TX('Testmodus: Uhrzeit ist vorgegeben', 'Test mode: the time is set by hand') : '';
   $('testOn').checked = !!SET.test.on;
   if (!$('testT').value || (SET.test.on && document.activeElement !== $('testT'))) $('testT').value = C.msToZoned(SET.test.on ? n : (ROUTE.start || n));
@@ -183,11 +187,11 @@ function drawProfile() {
   let planM = '';
   if (R.timed && n >= ROUTE.start && n <= ROUTE.finish + 6 * H) {
     const pk = Math.min(tot, R.kmAtPlanTime(n)), px = x(pk), right = race().km == null ? px < w - 90 : (pk >= k ? px < w - 90 : px < 90);
-    if (vis(pk)) planM = `<line x1="${px}" x2="${px}" y1="${top + 8}" y2="${h - bot}" stroke="#8fd3ff" stroke-width="2" stroke-dasharray="4 3"/><circle cx="${px}" cy="${y(R.eleAt(pk))}" r="4.5" fill="none" stroke="#8fd3ff" stroke-width="2"/><text x="${right ? px + 5 : px - 5}" y="${top + 6}" fill="#8fd3ff" font-size="11" font-weight="600" text-anchor="${right ? 'start' : 'end'}">Plan km ${C.kmi(pk)}</text>`;
+    if (vis(pk)) planM = `<line x1="${px}" x2="${px}" y1="${top + 8}" y2="${h - bot}" stroke="#8fd3ff" stroke-width="2" stroke-dasharray="4 3"/><circle cx="${px}" cy="${y(R.eleAt(pk))}" r="4.5" fill="none" stroke="#8fd3ff" stroke-width="2"/><text x="${right ? px + 5 : px - 5}" y="${top + 6}" fill="#8fd3ff" font-size="11" font-weight="600" text-anchor="${right ? 'start' : 'end'}">Plan ${C.DU()} ${C.kmi(pk)}</text>`;
   }
-  const axis = PZ ? `<text x="0" y="${h - 1}" fill="#aab0b6" font-size="11">km ${C.kmi(v0)}</text><text x="${w}" y="${h - 1}" fill="#aab0b6" font-size="11" text-anchor="end">km ${C.kmi(v1)}</text>` +
+  const axis = PZ ? `<text x="0" y="${h - 1}" fill="#aab0b6" font-size="11">${C.DU()} ${C.kmi(v0)}</text><text x="${w}" y="${h - 1}" fill="#aab0b6" font-size="11" text-anchor="end">${C.DU()} ${C.kmi(v1)}</text>` +
       `<g data-reset style="cursor:pointer"><rect x="${w / 2 - 65}" y="${h - 16}" width="130" height="16" fill="transparent"/><text x="${w / 2}" y="${h - 1}" fill="#fff" font-size="11" font-weight="600" text-anchor="middle">${TX('✕ ganze Strecke', '✕ whole route')}</text></g>`
-    : `<text x="0" y="${h - 1}" fill="#aab0b6" font-size="11">0</text><text x="${w}" y="${h - 1}" fill="#aab0b6" font-size="11" text-anchor="end">${C.kmi(tot)} km · ${C.kmi(R.ascAt(tot))} ${TX('hm', 'm↑')}</text>`;
+    : `<text x="0" y="${h - 1}" fill="#aab0b6" font-size="11">0</text><text x="${w}" y="${h - 1}" fill="#aab0b6" font-size="11" text-anchor="end">${C.kmi(tot)} ${C.DU()} · ${C.hmf(R.ascAt(tot))} ${C.HM()}</text>`;
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
   svg.innerHTML = `<defs><clipPath id="done"><rect x="0" y="0" width="${Math.max(0, x(k))}" height="${h}"/></clipPath></defs><path d="${p}" fill="#3a4046"/><path d="${p}" fill="#d7193c" clip-path="url(#done)"/>${stops}${planM}` +
     (race().km != null && vis(k) ? `<line x1="${x(k)}" x2="${x(k)}" y1="${top - 4}" y2="${h - bot}" stroke="#fff" stroke-width="2"/><circle cx="${x(k)}" cy="${y(R.eleAt(k))}" r="5" fill="#fff"/>` : '') + axis;
@@ -248,7 +252,7 @@ const state = () => ({ now: now(), km: race().km ?? 0, kmT: race().kmT, arrivals
 function ask(q) {
   document.querySelectorAll('#grid button').forEach(b => b.classList.toggle('sel', b.dataset.q === q));
   if (q === 'vp') return vpCommand('nächste verpflegung', true);
-  if (race().km == null && q !== 'licht') return show({ title: TX('Erst die Position', 'Position first'), big: 'km?', lines: [TX('Oben „GPS an“ tippen oder den Kilometer sagen, z. B. „km 470“.', 'Tap “GPS on” at the top or say the kilometre, e.g. “km 470”.')], speak: TX('Schalte das GPS ein oder sag den Kilometer.', 'Switch on GPS or tell me the kilometre.') });
+  if (race().km == null && q !== 'licht') return show({ title: TX('Erst die Position', 'Position first'), big: `${C.DU()}?`, lines: [C.IMP ? TX('Oben „GPS an“ tippen oder die Meile sagen, z. B. „Meile 290“.', 'Tap “GPS on” at the top or say the mile, e.g. “mile 290”.') : TX('Oben „GPS an“ tippen oder den Kilometer sagen, z. B. „km 470“.', 'Tap “GPS on” at the top or say the kilometre, e.g. “km 470”.')], speak: TX('Schalte das GPS ein oder sag den Kilometer.', 'Switch on GPS or tell me the kilometre.') });
   if (notStarted() && ['plan', 'puffer', 'cutoff', 'schlaf', 'essen', 'verlegen'].includes(q)) return show({ title: TX('Noch vor dem Start', 'Before the start'), big: C.fmtT(ROUTE.start), lines: [TX(`Start ist ${C.fmtDate(ROUTE.start)}. Bis dahin kannst du alles im Testmodus ausprobieren (Einstellungen).`, `The start is ${C.fmtDate(ROUTE.start)}. Until then you can try everything in test mode (settings).`)], speak: TX(`Start ist ${C.fmtT(ROUTE.start)}.`, `The start is ${C.fmtT(ROUTE.start)}.`) });
   if (q === 'wind') return windAsk();
   if (q === 'motiv') return motivAsk();
@@ -270,7 +274,7 @@ function run(text) {
   const c = C.parseCommand(text);
   if (c.type !== 'km' && c.type !== 'menu' && foodCommand(text)) return;
   if (c.type === 'km') { setKm(c.km); const extra = R.timed && !notStarted() ? ' ' + C.answer(R, 'plan', state()).lines[0] : '';
-    show({ title: TX('Kilometer gesetzt', 'Kilometre set'), big: 'km ' + C.kmi(race().km), lines: [TX(`Position km ${C.kmf(race().km)} um ${C.fmtClock(race().kmT)}.${extra}`, `Position km ${C.kmf(race().km)} at ${C.fmtClock(race().kmT)}.${extra}`)], speak: TX(`Kilometer ${C.kmi(race().km)}.${extra}`, `Kilometre ${C.kmi(race().km)}.${extra}`) }); }
+    show({ title: TX('Kilometer gesetzt', 'Kilometre set'), big: `${C.DU()} ${C.kmi(race().km)}`, lines: [TX(`Position ${C.DU()} ${C.kmf(race().km)} um ${C.fmtClock(race().kmT)}.${extra}`, `Position ${C.DU()} ${C.kmf(race().km)} at ${C.fmtClock(race().kmT)}.${extra}`)], speak: `${C.DU()} ${C.kmi(race().km)}.${extra}` }); }
   else if (c.type === 'menu') { $('grid').scrollIntoView({ block: 'start' }); say(TX('Wähle eine Frage aus der Liste.', 'Pick a question from the list.')); }
   else if (c.type === 'q') ask(c.q);
   else show({ title: TX('Nicht verstanden', 'Not understood'), big: '?', lines: [TX(`„${c.text}“ kenne ich nicht.`, `I don’t know “${c.text}”.`), TX('Sag zum Beispiel: Motivation, Plan, Puffer, Cutoff, Schlafstopp, früher schlafen, Anstieg, Wind, Ziel, dunkel, nächste Bäckerei, km 812 oder „2 Gels“.', 'Say for example: motivation, plan, buffer, cutoff, sleep stop, sleep earlier, climb, wind, finish, dark, next bakery, km 812 or “2 gels”.')], speak: TX('Das habe ich nicht verstanden.', 'Sorry, I didn’t get that.') });
@@ -384,8 +388,8 @@ function gpsOn(on) {
     POS = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() }; vpShowMe();
     if (!R) return;
     const s = R.snap(POS.lat, POS.lon, race().km);
-    if (s.off) { $('gpsInfo').textContent = TX(`${C.kmf(s.off / 1000)} km neben der Strecke, km bleibt`, `${C.kmf(s.off / 1000)} km off the route, km unchanged`); return; }
-    $('gpsInfo').textContent = TX(`GPS ${C.fmtClock(Date.now())}, ${Math.round(s.d)} m zur Strecke`, `GPS ${C.fmtClock(Date.now())}, ${Math.round(s.d)} m from route`);
+    if (s.off) { $('gpsInfo').textContent = TX(`${C.kmf(s.off / 1000)} ${C.DU()} neben der Strecke, ${C.DU()} bleibt`, `${C.kmf(s.off / 1000)} ${C.DU()} off the route, ${C.DU()} unchanged`); return; }
+    $('gpsInfo').textContent = TX(`GPS ${C.fmtClock(Date.now())}, ${C.elv(s.d)} ${C.EU()} zur Strecke`, `GPS ${C.fmtClock(Date.now())}, ${C.elv(s.d)} ${C.EU()} from route`);
     if (SET.test.on) return;
     const t = Date.now();
     if (t - lastFix > 60000 || race().km == null || Math.abs(s.km - race().km) > 2) { lastFix = t; setKm(s.km); }
@@ -407,17 +411,17 @@ function shareData(gp) {
   lines.push(`📍 ${who ? who + ' · ' : ''}${ROUTE.name}`);
   if (km != null) {
     const hmLeft = R.ascAt(tot) - R.ascAt(km), pct = Math.round(km / tot * 100);
-    lines.push(TX(`km ${C.kmi(km)} von ${C.kmi(tot)} (${pct} %), Stand ${C.fmtT(rc.km != null && rc.kmT ? rc.kmT : n)}`, `km ${C.kmi(km)} of ${C.kmi(tot)} (${pct} %), as of ${C.fmtT(rc.km != null && rc.kmT ? rc.kmT : n)}`));
-    lines.push(TX(`Noch ${C.kmi(tot - km)} km und ${C.hmf(hmLeft)} hm bis ins Ziel.`, `${C.kmi(tot - km)} km and ${C.hmf(hmLeft)} m of climbing to the finish.`));
-    foot.push(TX(`Noch ${C.kmi(tot - km)} km · ${C.hmf(hmLeft)} hm bis ins Ziel`, `${C.kmi(tot - km)} km · ${C.hmf(hmLeft)} m↑ to the finish`));
-  } else lines.push(TX(`Gesamtstrecke: ${C.kmi(tot)} km und ${C.hmf(R.ascAt(tot))} hm.`, `Whole route: ${C.kmi(tot)} km and ${C.hmf(R.ascAt(tot))} m of climbing.`));
+    lines.push(TX(`${C.DU()} ${C.kmi(km)} von ${C.kmi(tot)} (${pct} %), Stand ${C.fmtT(rc.km != null && rc.kmT ? rc.kmT : n)}`, `${C.DU()} ${C.kmi(km)} of ${C.kmi(tot)} (${pct} %), as of ${C.fmtT(rc.km != null && rc.kmT ? rc.kmT : n)}`));
+    lines.push(TX(`Noch ${C.kmi(tot - km)} ${C.DU()} und ${C.hmf(hmLeft)} ${C.HMU()} bis ins Ziel.`, `${C.kmi(tot - km)} ${C.DU()} and ${C.hmf(hmLeft)} ${C.HMU()} of climbing to the finish.`));
+    foot.push(TX(`Noch ${C.kmi(tot - km)} ${C.DU()} · ${C.hmf(hmLeft)} ${C.HMU()} bis ins Ziel`, `${C.kmi(tot - km)} ${C.DU()} · ${C.hmf(hmLeft)} ${C.HMU()}↑ to the finish`));
+  } else lines.push(TX(`Gesamtstrecke: ${C.kmi(tot)} ${C.DU()} und ${C.hmf(R.ascAt(tot))} ${C.HMU()}.`, `Whole route: ${C.kmi(tot)} ${C.DU()} and ${C.hmf(R.ascAt(tot))} ${C.HMU()} of climbing.`));
   if (R.timed && before) { lines.push(TX(`Start: ${C.fmtDate(ROUTE.start)}. Geplante Ankunft: ${C.fmtDate(ROUTE.finish)}.`, `Start: ${C.fmtDate(ROUTE.start)}. Planned arrival: ${C.fmtDate(ROUTE.finish)}.`)); foot.push(TX(`Start ${C.fmtDate(ROUTE.start)} · Ankunft geplant ${C.fmtDate(ROUTE.finish)}`, `Start ${C.fmtDate(ROUTE.start)} · planned arrival ${C.fmtDate(ROUTE.finish)}`)); }
   else if (R.timed && km != null) {
     const sit = R.situation(n, km, rc.arrivals, rc.kmT), d = sit.delta, ni = R.nextStopIndex(km), ns = R.stops[ni];
     const lage = sit.atStop >= 0 && !sit.overdue ? TX(`Gerade im Schlafstopp ${sit.stop.name}, Abfahrt etwa ${C.fmtT(sit.depNew)}.`, `Currently at the sleep stop ${sit.stop.name}, leaving around ${C.fmtT(sit.depNew)}.`)
       : TX(`Lage: ${Math.abs(d) < 5 * MIN ? 'im Plan' : C.dur(d) + (d > 0 ? ' hinter dem Plan' : ' vor dem Plan')}.`, `Status: ${Math.abs(d) < 5 * MIN ? 'on plan' : C.dur(d) + (d > 0 ? ' behind plan' : ' ahead of plan')}.`);
     lines.push(lage);
-    if (ns && !(sit.atStop >= 0 && !sit.overdue)) lines.push(TX(`Nächster Schlafstopp: ${ns.name} (km ${C.kmi(ns.km)}), Ankunft etwa ${C.fmtT(R.eta(km, d, ns.km, 0, n))}.`, `Next sleep stop: ${ns.name} (km ${C.kmi(ns.km)}), arriving around ${C.fmtT(R.eta(km, d, ns.km, 0, n))}.`));
+    if (ns && !(sit.atStop >= 0 && !sit.overdue)) lines.push(TX(`Nächster Schlafstopp: ${ns.name} (${C.DU()} ${C.kmi(ns.km)}), Ankunft etwa ${C.fmtT(R.eta(km, d, ns.km, 0, n))}.`, `Next sleep stop: ${ns.name} (${C.DU()} ${C.kmi(ns.km)}), arriving around ${C.fmtT(R.eta(km, d, ns.km, 0, n))}.`));
     const fin = R.eta(km, d, tot, 0, n);
     lines.push(TX(`Ankunft im Ziel etwa ${C.fmtDate(fin)}.`, `Finish around ${C.fmtDate(fin)}.`));
     foot.push(TX(`Ankunft im Ziel etwa ${C.fmtDate(fin)}`, `Finish around ${C.fmtDate(fin)}`) + (Math.abs(d) >= 5 * MIN ? ` · ${C.dur(d)} ${d > 0 ? TX('hinter', 'behind') : TX('vor', 'ahead of')} Plan` : TX(' · im Plan', ' · on plan')));
@@ -430,16 +434,16 @@ function shareData(gp) {
   pts.push([R.T.lat[R.N - 1], R.T.lon[R.N - 1]]);
   foot.push(TX(`Stand ${C.fmtT(n)} · Tonttu Cycling`, `As of ${C.fmtT(n)} · Tonttu Cycling`));
   return {
-    title: `${ROUTE.name}${km != null ? ' · km ' + C.kmi(km) : ''}`,
+    title: `${ROUTE.name}${km != null ? ` · ${C.DU()} ` + C.kmi(km) : ''}`,
     text: lines.join('\n'),
     gpxName: ROUTE.name,
     gpxPts: () => Array.from({ length: R.N }, (_, i) => [R.T.lat[i], R.T.lon[i], R.T.ele[i]]),
-    img: { title: ROUTE.name, big: km != null ? TX(`km ${C.kmi(km)} von ${C.kmi(tot)} · ${Math.round(km / tot * 100)} %`, `km ${C.kmi(km)} of ${C.kmi(tot)} · ${Math.round(km / tot * 100)} %`) : `${C.kmi(tot)} km · ${C.hmf(R.ascAt(tot))} ${TX('hm', 'm↑')}`,
+    img: { title: ROUTE.name, big: km != null ? TX(`${C.DU()} ${C.kmi(km)} von ${C.kmi(tot)} · ${Math.round(km / tot * 100)} %`, `${C.DU()} ${C.kmi(km)} of ${C.kmi(tot)} · ${Math.round(km / tot * 100)} %`) : `${C.kmi(tot)} ${C.DU()} · ${C.hmf(R.ascAt(tot))} ${C.HM()}`,
       sub: (who ? who + ' · ' : '') + TX(`Stand ${C.fmtT(n)}`, `As of ${C.fmtT(n)}`) + (SET.test.on ? ' (Test)' : ''), foot,
-      pts, kmStep: STEP * step, ele: R.T.ele, eleStep: STEP, total: tot, km, pos: km != null || pos ? pos : null, posLabel: km != null ? `km ${C.kmi(km)}` : TX('hier', 'here'),
+      pts, kmStep: STEP * step, ele: R.T.ele, eleStep: STEP, total: tot, km, pos: km != null || pos ? pos : null, posLabel: km != null ? `${C.DU()} ${C.kmi(km)}` : TX('hier', 'here'),
       stops: R.stops.map(s => { const [lat, lon] = R.posAt(s.km); return { lat, lon, km: s.km, name: s.name.split(/[ ,]/)[0] }; }),
       map: MAPP() && SET.mapInfo ? { url: `${MAPP()}/v1/map/{z}/{x}/{y}.mvt?v=${encodeURIComponent(SET.mapInfo.file)}`, maxzoom: SET.mapInfo.maxzoom } : null,
-      profRight: `${C.kmi(tot)} km · ${C.kmi(R.ascAt(tot))} ${TX('hm', 'm↑')}` }
+      profRight: `${C.kmi(tot)} ${C.DU()} · ${C.hmf(R.ascAt(tot))} ${C.HM()}` }
   };
 }
 $('shareBtn').addEventListener('click', () => {
@@ -468,8 +472,8 @@ function renderRider() {
   if (!r.weight) { $('nBig').textContent = TX('Gewicht fehlt', 'Weight missing'); $('nNote').textContent = TX('In den Einstellungen (⚙) beim Fahrer eintragen oder aus intervals.icu holen.', 'Enter it under rider in the settings (⚙) or fetch it from intervals.icu.'); }
   else if (rc.km == null) { $('nBig').textContent = '–'; $('nNote').textContent = TX('Im Reiter „Overview“ GPS einschalten, dann rechnet die App den Verbrauch.', 'Switch on GPS in the “Overview” tab, then the app calculates what you burn.'); }
   else { $('nBig').textContent = n.deficit > 0 ? `−${C.kc(n.deficit)} kcal` : `+${C.kc(-n.deficit)} kcal`;
-    $('nNote').textContent = TX((n.deficit > 0 ? 'Defizit' : 'Überschuss') + ` bis km ${C.kmi(rc.km)}, grobe Schätzung` + (n.unknown ? `. ${n.unknown} Einträge ohne Kalorien zählen nicht mit.` : '.'),
-      (n.deficit > 0 ? 'Deficit' : 'Surplus') + ` up to km ${C.kmi(rc.km)}, rough estimate` + (n.unknown ? `. ${n.unknown} entries without calories are not counted.` : '.')); }
+    $('nNote').textContent = TX((n.deficit > 0 ? 'Defizit' : 'Überschuss') + ` bis ${C.DU()} ${C.kmi(rc.km)}, grobe Schätzung` + (n.unknown ? `. ${n.unknown} Einträge ohne Kalorien zählen nicht mit.` : '.'),
+      (n.deficit > 0 ? 'Deficit' : 'Surplus') + ` up to ${C.DU()} ${C.kmi(rc.km)}, rough estimate` + (n.unknown ? `. ${n.unknown} entries without calories are not counted.` : '.')); }
   $('nUsed').textContent = r.weight && rc.km != null ? `≈ ${C.kc(n.used)} kcal` : '–';
   $('nAte').textContent = `${C.kc(n.ate)} kcal`;
   $('nHour').textContent = `${C.kc(n.hour)} g`; $('nHourLab').textContent = TX(`KH letzte Stunde, Ziel ${n.khHour[0]}–${n.khHour[1]} g`, `carbs last hour, target ${n.khHour[0]}–${n.khHour[1]} g`);
@@ -480,7 +484,7 @@ function renderRider() {
   $('packGrid').innerHTML = packSorted().map(p => `<button type="button" data-id="${esc(p.id)}">${esc(p.name)}<small>${C.kc(p.kh)} g ${TX('KH', 'carbs')} · ${C.kc(p.kcal)} kcal${cnt[p.name] ? ` · ${num(cnt[p.name])}× in 1 h` : ''}</small></button>`).join('') ||
     `<p class="hint">${TX('Noch keine Buttons. Unten frei eingeben und „Als Button merken“ wählen, oder in den Einstellungen anlegen.', 'No buttons yet. Type below and choose “Save as button”, or create them in the settings.')}</p>`;
   const last = [...log].sort((a, b) => b.t - a.t).slice(0, 40);
-  $('logList').innerHTML = last.length ? last.map(e => `<li><span class="t">${C.fmtClock(e.t)}${e.km != null ? `<br>km ${C.kmi(e.km)}` : ''}</span><span>${esc((e.qty && e.qty !== 1 ? num(e.qty) + '× ' : '') + e.name)}</span><span class="v">${e.kcal == null ? '? kcal' : C.kc(e.kcal) + ' kcal'} · ${e.kh == null ? '?' : C.kc(e.kh)} g</span><button type="button" data-del="${e.id}" aria-label="${TX('Eintrag löschen', 'Delete entry')}">×</button></li>`).join('') : `<li><span></span><span class="t">${TX('Noch nichts eingetragen.', 'Nothing logged yet.')}</span></li>`;
+  $('logList').innerHTML = last.length ? last.map(e => `<li><span class="t">${C.fmtClock(e.t)}${e.km != null ? `<br>${C.DU()} ${C.kmi(e.km)}` : ''}</span><span>${esc((e.qty && e.qty !== 1 ? num(e.qty) + '× ' : '') + e.name)}</span><span class="v">${e.kcal == null ? '? kcal' : C.kc(e.kcal) + ' kcal'} · ${e.kh == null ? '?' : C.kc(e.kh)} g</span><button type="button" data-del="${e.id}" aria-label="${TX('Eintrag löschen', 'Delete entry')}">×</button></li>`).join('') : `<li><span></span><span class="t">${TX('Noch nichts eingetragen.', 'Nothing logged yet.')}</span></li>`;
   const m = r.model || C.MODEL_DEFAULT;
   $('modelNote').textContent = TX(`Verbrauch: ${m.src === 'intervals.icu' ? `kalibriert aus ${m.n} langen Fahrten in intervals.icu (Abweichung im Schnitt ${m.err} %)` : 'Standardwerte, in den Einstellungen mit intervals.icu kalibrierbar'}. Je km ${String(m.a).replace('.', ',')} kJ bei 15 °C, je Höhenmeter ${String(m.b).replace('.', ',')} kJ${ROUTE.draft ? ', Windschatten −8 %' : ''}, dazu Grundumsatz in den Schlafstopps.`,
     `Energy use: ${m.src === 'intervals.icu' ? `calibrated from ${m.n} long rides in intervals.icu (average deviation ${m.err} %)` : 'default values, can be calibrated with intervals.icu in the settings'}. ${m.a} kJ per km at 15 °C, ${m.b} kJ per metre of climbing${ROUTE.draft ? ', drafting −8 %' : ''}, plus basal metabolism at the sleep stops.`);
@@ -693,14 +697,14 @@ function vpStatus() {
     if (d && d.running) html = `<p class="hint"><b>${TX('Lade Orte für diesen Abschnitt …', 'Loading places for this section …')}</b>${d.err ? ' ' + esc(d.err) : ''}</p>`;
     else if (!navigator.onLine) html = `<p class="hint">${TX('Kein Netz: Du siehst nur Orte, die schon geladen sind.', 'No connection: you only see places that are already loaded.')}</p>`;
     else if (d && d.err) html = `<p class="hint">${esc(d.err)}</p>`;
-  } else if (d && d.running) html = `<div class="box"><b>${TX('Lade Verpflegungsorte …', 'Loading refill places …')} ${Math.round(doneN / NB * 100)} %</b><div class="prog"><i style="width:${doneN / NB * 100}%"></i></div><p class="hint">${TX(`${C.kmi(doneN * 5)} von ${C.kmi(R.total)} km. Die App kann dabei offen bleiben und benutzt werden.`, `${C.kmi(doneN * 5)} of ${C.kmi(R.total)} km. You can keep the app open and use it meanwhile.`)}${d.err ? ' ' + esc(d.err) : ''}</p></div>`;
-  else if (!complete) html = `<div class="box"><b>${doneN ? TX(`Verpflegungsorte für ${C.kmi(doneN * 5)} von ${C.kmi(R.total)} km geladen`, `Refill places loaded for ${C.kmi(doneN * 5)} of ${C.kmi(R.total)} km`) : TX('Verpflegungsorte noch nicht geladen', 'Refill places not loaded yet')}</b><p class="hint">${TX('Einmal mit Netz laden, danach gehen sie auch offline.', 'Load once with a connection, after that they also work offline.')} ${POIP() ? TX('Dauert meist nur Sekunden.', 'Usually takes just seconds.') : TX('Dauert je nach Strecke einige Minuten.', 'Takes a few minutes depending on the route.')}${d && d.err ? ' ' + esc(d.err) : ''}</p><div class="row"><button type="button" class="main" data-dl="1">${doneN ? TX('Weiter laden', 'Continue loading') : TX('Jetzt laden', 'Load now')}</button></div></div>`;
+  } else if (d && d.running) html = `<div class="box"><b>${TX('Lade Verpflegungsorte …', 'Loading refill places …')} ${Math.round(doneN / NB * 100)} %</b><div class="prog"><i style="width:${doneN / NB * 100}%"></i></div><p class="hint">${TX(`${C.kmi(doneN * 5)} von ${C.kmi(R.total)} ${C.DU()}. Die App kann dabei offen bleiben und benutzt werden.`, `${C.kmi(doneN * 5)} of ${C.kmi(R.total)} ${C.DU()}. You can keep the app open and use it meanwhile.`)}${d.err ? ' ' + esc(d.err) : ''}</p></div>`;
+  else if (!complete) html = `<div class="box"><b>${doneN ? TX(`Verpflegungsorte für ${C.kmi(doneN * 5)} von ${C.kmi(R.total)} ${C.DU()} geladen`, `Refill places loaded for ${C.kmi(doneN * 5)} of ${C.kmi(R.total)} ${C.DU()}`) : TX('Verpflegungsorte noch nicht geladen', 'Refill places not loaded yet')}</b><p class="hint">${TX('Einmal mit Netz laden, danach gehen sie auch offline.', 'Load once with a connection, after that they also work offline.')} ${POIP() ? TX('Dauert meist nur Sekunden.', 'Usually takes just seconds.') : TX('Dauert je nach Strecke einige Minuten.', 'Takes a few minutes depending on the route.')}${d && d.err ? ' ' + esc(d.err) : ''}</p><div class="row"><button type="button" class="main" data-dl="1">${doneN ? TX('Weiter laden', 'Continue loading') : TX('Jetzt laden', 'Load now')}</button></div></div>`;
   if (p && doneN) html += `<p class="hint">${TX('Orte: © OpenStreetMap-Mitwirkende', 'Places: © OpenStreetMap contributors')}${PLP() ? ' · Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a>' : ''} · ${TX('Refill-Stationen', 'Refill stations')}: <a href="${KVM_LINK}" target="_blank" rel="noopener">Karte von morgen</a> (ODbL)</p>`;
   box.innerHTML = html;
   const modeHtml = `<div class="chips seg" role="group" aria-label="${TX('Verpflegungsorte laden', 'Load refill places')}"><button type="button" data-vpmode="all" aria-pressed="${!vpOnline()}">${TX('Ganze Strecke vorab', 'Whole route in advance')}</button><button type="button" data-vpmode="view" aria-pressed="${vpOnline()}">${TX('Nur online im Ausschnitt', 'Online only, map view')}</button></div>` +
     `<p class="hint">${vpOnline() ? TX('Die App lädt Orte erst, wenn sie gebraucht werden: für den Kartenausschnitt und die Vorausschau. Ohne Netz siehst du nur, was schon geladen ist.', 'The app only loads places when they are needed: for the map view and the look-ahead. Without a connection you only see what is already loaded.') : TX('Die App lädt einmal alle Orte entlang der Strecke. Danach gehen sie auch ohne Netz.', 'The app loads all places along the route once. After that they also work offline.')}</p>`;
   const delBtn = `<button type="button" data-dl="del">${TX('Orte löschen', 'Delete places')}</button>`, more = doneN ? TX('Weiter laden', 'Continue loading') : TX('Jetzt laden', 'Load now');
-  if (set && vpOnline()) { set.innerHTML = modeHtml + `<p class="hint">${TX(`Geladen: Orte für ${C.kmi(Math.min(R.total, doneN * 5))} von ${C.kmi(R.total)} km`, `Loaded: places for ${C.kmi(Math.min(R.total, doneN * 5))} of ${C.kmi(R.total)} km`)}${p && doneN ? `, ${C.kc(p.e.length)} ${TX('Orte', 'places')}` : ''}.</p>` +
+  if (set && vpOnline()) { set.innerHTML = modeHtml + `<p class="hint">${TX(`Geladen: Orte für ${C.kmi(Math.min(R.total, doneN * 5))} von ${C.kmi(R.total)} ${C.DU()}`, `Loaded: places for ${C.kmi(Math.min(R.total, doneN * 5))} of ${C.kmi(R.total)} ${C.DU()}`)}${p && doneN ? `, ${C.kc(p.e.length)} ${TX('Orte', 'places')}` : ''}.</p>` +
     (p && doneN ? `<div class="row">${delBtn}</div>` : ''); return; }
   if (set) set.innerHTML = modeHtml + (complete ? TX(`Alle Orte geladen: ${C.kc(p.e.length)} Orte, Stand ${new Date(p.built).toLocaleDateString(LOC)}.`, `All places loaded: ${C.kc(p.e.length)} places, as of ${new Date(p.built).toLocaleDateString(LOC)}.`) : html ? '' : '') +
     `<div class="row">${complete ? `<button type="button" data-dl="new">${TX('Neu laden (aktualisieren)', 'Reload (update)')}</button>` : d && d.running ? '' : `<button type="button" class="main" data-dl="1">${more}</button>`}${p && doneN ? delBtn : ''}</div>` + (d && d.running ? `<div class="prog"><i style="width:${doneN / NB * 100}%"></i></div>` : '');
@@ -786,7 +790,7 @@ function vpPlaceUrl(p) {
   if (IS_ANDROID) return q ? `geo:${ll}?z=18&q=${encodeURIComponent(q)}` : `geo:${ll}?q=${encodeURIComponent(`${ll}(${vpName(p)})`)}`;
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q || ll)}`;
 }
-const vpOffTxt = p => p.off < 25 ? TX('direkt an der Strecke', 'right on the route') : TX(`${Math.round(p.off / 10) * 10} m neben der Strecke`, `${Math.round(p.off / 10) * 10} m off the route`);
+const vpOffTxt = p => p.off < 25 ? TX('direkt an der Strecke', 'right on the route') : TX(`${C.hmf(p.off)} ${C.EU()} neben der Strecke`, `${C.hmf(p.off)} ${C.EU()} off the route`);
 function vpSt(p) {
   if (p.c === 0 || p.c === 8) return { open: null, txt: p.oh || '' };
   const t = vpEta(p.km); if (t == null) return { open: null, txt: p.oh ? TX('Zeiten: ', 'Hours: ') + p.oh : '' };
@@ -796,33 +800,35 @@ function vpSt(p) {
 }
 const ohCls = s => s.open === true ? 'oh-open' : s.open === false ? 'oh-closed' : '';
 function vpFiltered() { if (!POIS) return []; const on = new Set(SET.vp.cats.map(c => VPI[c])); return POIS.filter(p => on.has(p.c) && p.off <= SET.vp.off); }
+// Vorausschau in der Anzeige-Einheit (gespeichert in km)
+const AHEAD = () => C.IMP ? [5, 15, 30, 60] : [10, 25, 50, 100];
 function vpAheadList() { const k0 = vpK0() - 0.3, k1 = vpK0() + SET.vp.ahead; return vpFiltered().filter(p => p.km >= k0 && p.km <= k1); }
 let vpShown = 40;
 function vpRenderControls() {
   const cnt = VPC.map(() => 0), k0 = vpK0() - 0.3, k1 = vpK0() + SET.vp.ahead;
   (POIS || []).forEach(p => { if (p.off <= SET.vp.off && p.km >= k0 && p.km <= k1) cnt[p.c]++; });
   $('vpCats').innerHTML = VPC.map(([k, l, e], i) => `<button type="button" data-c="${k}" aria-pressed="${SET.vp.cats.includes(k)}"><i>${e}</i>${l}${POIS ? ` <small>${cnt[i]}</small>` : ''}</button>`).join('');
-  $('vpOff').innerHTML = [[50, TX('direkt (50 m)', 'on route (50 m)')], [150, '150 m'], [300, '300 m']].map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${SET.vp.off === v}">${l}</button>`).join('');
-  $('vpAhead').innerHTML = [10, 25, 50, 100].map(v => `<button type="button" data-v="${v}" aria-pressed="${SET.vp.ahead === v}">${v} km</button>`).join('');
+  $('vpOff').innerHTML = [[50, TX(`direkt (${C.hmf(50)} ${C.EU()})`, `on route (${C.hmf(50)} ${C.EU()})`)], [150, `${C.hmf(150)} ${C.EU()}`], [300, `${C.hmf(300)} ${C.EU()}`]].map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${SET.vp.off === v}">${l}</button>`).join('');
+  $('vpAhead').innerHTML = AHEAD().map(v => `<button type="button" data-v="${v}" aria-pressed="${Math.abs(SET.vp.ahead - C.fromDU(v)) < 0.1}">${v} ${C.DU()}</button>`).join('');
 }
 $('vpCats').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset.c; SET.vp.cats = SET.vp.cats.includes(k) ? SET.vp.cats.filter(x => x !== k) : [...SET.vp.cats, k]; saveSet(); vpShown = 40; vpRender(); });
 $('vpOff').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; SET.vp.off = +b.dataset.v; saveSet(); vpRender(); });
-$('vpAhead').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; SET.vp.ahead = +b.dataset.v; saveSet(); vpShown = 40; vpRender(); vpFitAhead(); });
+$('vpAhead').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; SET.vp.ahead = C.fromDU(+b.dataset.v); saveSet(); vpShown = 40; vpRender(); vpFitAhead(); });
 function vpRender() {
   if (!ROUTE) return;
   vpNeedSoon(1500);
   vpRenderControls(); vpStatus();
   const list = vpAheadList(), k0 = vpK0(), nx = list[0];
-  $('vpNextT').textContent = race().km == null ? TX('Ab dem Start (GPS aus)', 'From the start (GPS off)') : TX(`Ab km ${C.kmf(k0)}`, `From km ${C.kmf(k0)}`);
+  $('vpNextT').textContent = race().km == null ? TX('Ab dem Start (GPS aus)', 'From the start (GPS off)') : TX(`Ab ${C.DU()} ${C.kmf(k0)}`, `From ${C.DU()} ${C.kmf(k0)}`);
   if (!POIS) { $('vpNextBig').textContent = '–'; $('vpNextL').textContent = TX('Erst die Orte laden (oben).', 'Load the places first (above).'); }
   else if (!SET.vp.cats.length) { $('vpNextBig').textContent = '–'; $('vpNextL').textContent = TX('Unten mindestens eine Art auswählen.', 'Select at least one kind below.'); }
-  else if (!nx) { $('vpNextBig').textContent = TX(`nichts in ${SET.vp.ahead} km`, `nothing in ${SET.vp.ahead} km`); $('vpNextL').textContent = TX('Vorausschau erhöhen oder mehr Abstand zur Strecke erlauben.', 'Increase the look-ahead or allow more distance from the route.'); }
-  else { const st = vpSt(nx); $('vpNextBig').textContent = `${VPC[nx.c][2]} ${TX('in', 'in')} ${C.kmf(Math.max(0, nx.km - k0))} km`;
+  else if (!nx) { $('vpNextBig').textContent = TX(`nichts in ${C.kmi(SET.vp.ahead)} ${C.DU()}`, `nothing in ${C.kmi(SET.vp.ahead)} ${C.DU()}`); $('vpNextL').textContent = TX('Vorausschau erhöhen oder mehr Abstand zur Strecke erlauben.', 'Increase the look-ahead or allow more distance from the route.'); }
+  else { const st = vpSt(nx); $('vpNextBig').textContent = `${VPC[nx.c][2]} ${TX('in', 'in')} ${C.kmf(Math.max(0, nx.km - k0))} ${C.DU()}`;
     $('vpNextL').innerHTML = `<b>${esc(vpName(nx))}</b> · ${VPC[nx.c][1]} · ${vpOffTxt(nx)}${st.txt ? `<br><span class="${ohCls(st)}">${esc(st.txt)}</span>` : ''}`; }
-  $('vpListT').textContent = TX(`Vor dir: ${list.length} ${list.length === 1 ? 'Ort' : 'Orte'} in ${SET.vp.ahead} km`, `Ahead of you: ${list.length} ${list.length === 1 ? 'place' : 'places'} in ${SET.vp.ahead} km`);
+  $('vpListT').textContent = TX(`Vor dir: ${list.length} ${list.length === 1 ? 'Ort' : 'Orte'} in ${C.kmi(SET.vp.ahead)} ${C.DU()}`, `Ahead of you: ${list.length} ${list.length === 1 ? 'place' : 'places'} in ${C.kmi(SET.vp.ahead)} ${C.DU()}`);
   $('vpList').innerHTML = list.slice(0, vpShown).map(p => { const st = vpSt(p), c = VPC[p.c];
-    return `<li><button type="button" data-id="${p.id}"><span class="e" style="background:${c[3]}22">${c[2]}</span><span><span class="n">${esc(vpName(p))}</span><span class="m">${p.name ? c[1] + ' · ' : ''}km ${C.kmf(p.km)} · ${vpOffTxt(p)}${st.txt ? `<br><span class="${ohCls(st)}">${esc(st.txt)}</span>` : ''}</span></span><span class="d">${C.kmf(Math.max(0, p.km - k0))}<small>km</small></span></button></li>`; }).join('') ||
-    `<li class="hint" style="padding:10px 0">${POIS ? TX(`Keine passenden Orte in den nächsten ${SET.vp.ahead} km.`, `No matching places in the next ${SET.vp.ahead} km.`) : ''}</li>`;
+    return `<li><button type="button" data-id="${p.id}"><span class="e" style="background:${c[3]}22">${c[2]}</span><span><span class="n">${esc(vpName(p))}</span><span class="m">${p.name ? c[1] + ' · ' : ''}${C.DU()} ${C.kmf(p.km)} · ${vpOffTxt(p)}${st.txt ? `<br><span class="${ohCls(st)}">${esc(st.txt)}</span>` : ''}</span></span><span class="d">${C.kmf(Math.max(0, p.km - k0))}<small>km</small></span></button></li>`; }).join('') ||
+    `<li class="hint" style="padding:10px 0">${POIS ? TX(`Keine passenden Orte in den nächsten ${C.kmi(SET.vp.ahead)} ${C.DU()}.`, `No matching places in the next ${C.kmi(SET.vp.ahead)} ${C.DU()}.`) : ''}</li>`;
   $('vpMore').innerHTML = list.length > vpShown ? `<button type="button" id="vpMoreB">${TX(`${Math.min(40, list.length - vpShown)} weitere zeigen`, `Show ${Math.min(40, list.length - vpShown)} more`)}</button>` : '';
   vpMapUpdate();
 }
@@ -909,7 +915,7 @@ function vpMapUpdate(force) {
   if (force != null && POIS && !pts.some(p => p.id === force)) pts.push(POIS[force]);
   pts.forEach(p => { if (keep && keep._vpid === p.id) return; const c = VPC[p.c], st = vpSt(p);
     const ico = L.divIcon({ className: '', html: `<div class="vpi" style="background:${c[3]}">${c[2]}</div>`, iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -14] });
-    vpMarkers[p.id] = L.marker([p.lat, p.lon], { icon: ico, title: vpName(p) }).bindPopup(`<b>${esc(vpName(p))}</b><br>${c[1]} · km ${C.kmf(p.km)} · ${vpOffTxt(p)}` + (p.km >= k0 ? TX(`<br>noch ${C.kmf(p.km - k0)} km`, `<br>${C.kmf(p.km - k0)} km to go`) : '') +
+    vpMarkers[p.id] = L.marker([p.lat, p.lon], { icon: ico, title: vpName(p) }).bindPopup(`<b>${esc(vpName(p))}</b><br>${c[1]} · ${C.DU()} ${C.kmf(p.km)} · ${vpOffTxt(p)}` + (p.km >= k0 ? TX(`<br>noch ${C.kmf(p.km - k0)} ${C.DU()}`, `<br>${C.kmf(p.km - k0)} ${C.DU()} to go`) : '') +
       (st.txt ? `<br><span class="${ohCls(st)}">${esc(st.txt)}</span>` : '') + (p.oh && p.c !== 0 ? `<br><small>${esc(p.oh)}</small>` : '') +
       (vpHoursOk(p) ? `<div class="gh" data-ghout="${p.id}"><button type="button" class="ghb" data-gh="${p.id}">${TX('Öffnungszeiten von Google', 'Opening hours from Google')}</button></div>` : '') +
       `<br><a href="${vpPlaceUrl(p)}"${IS_ANDROID ? '' : ' target="_blank" rel="noopener"'}>${TX('Ort ansehen (Google Maps)', 'View place (Google Maps)')}</a>` +
@@ -940,7 +946,7 @@ const vpFoodStopAt = p => (ROUTE.stops || []).some(s => s.type === 'food' && s.k
 function vpAddFoodStop(id) {
   if (!POIS || !ROUTE) return;
   const p = POIS.find(x => String(x.id) === String(id)); if (!p) return;
-  const nm = vpName(p), a = prompt(TX(`„${nm}“ (km ${C.kmf(p.km)}) als Essensstopp übernehmen?\n\nWie lange willst du dort bleiben? Minuten:`, `Add “${nm}” (km ${C.kmf(p.km)}) as a food stop?\n\nHow long do you want to stay there? Minutes:`), '30');
+  const nm = vpName(p), a = prompt(TX(`„${nm}“ (${C.DU()} ${C.kmf(p.km)}) als Essensstopp übernehmen?\n\nWie lange willst du dort bleiben? Minuten:`, `Add “${nm}” (${C.DU()} ${C.kmf(p.km)}) as a food stop?\n\nHow long do you want to stay there? Minutes:`), '30');
   if (a == null) return;
   const min = parseFloat(String(a).replace(',', '.'));
   if (!(min > 0 && min <= 600)) { alert(TX('Bitte die Dauer in Minuten angeben, z. B. 30.', 'Please enter the duration in minutes, e.g. 30.')); return; }
@@ -980,12 +986,12 @@ function vpCommand(text, force) {
   const k0 = vpK0(), lab = ci < 0 ? TX('Verpflegung', 'Refill') : VPC[ci][1], tit = TX(`${lab} voraus`, `${lab} ahead`);
   const cand = POIS.filter(p => (ci < 0 ? SET.vp.cats.includes(VPC[p.c][0]) : p.c === ci) && p.off <= Math.max(SET.vp.off, 150) && p.km >= k0 - 0.2);
   if (!cand.length) { show({ title: tit, big: '–', lines: [TX('Bis ins Ziel nichts gefunden.', 'Nothing found up to the finish.')], speak: TX(`Keine ${lab} mehr gefunden.`, `No more ${lab.toLowerCase()} found.`) }); return true; }
-  const p = cand[0], st = vpSt(p), d = Math.max(0, p.km - k0), lines = [`${vpName(p)}, ${VPC[p.c][1]}, km ${C.kmf(p.km)}, ${vpOffTxt(p)}.`];
+  const p = cand[0], st = vpSt(p), d = Math.max(0, p.km - k0), lines = [`${vpName(p)}, ${VPC[p.c][1]}, ${C.DU()} ${C.kmf(p.km)}, ${vpOffTxt(p)}.`];
   if (st.txt) lines.push(st.txt);
-  let sp = TX(`${VPC[p.c][1]} in ${C.kmf(d)} Kilometern${p.name ? ': ' + p.name : ''}. ${st.open === false ? 'Bei Ankunft wohl geschlossen.' : st.open ? 'Bei Ankunft offen.' : ''}`,
-    `${VPC[p.c][1]} in ${C.kmf(d)} kilometres${p.name ? ': ' + p.name : ''}. ${st.open === false ? 'Probably closed when you get there.' : st.open ? 'Open when you get there.' : ''}`);
-  if (st.open === false) { const q = cand.slice(1, 200).find(x => vpSt(x).open === true); if (q) { lines.push(TX(`Nächste offene: ${vpName(q)}, in ${C.kmf(q.km - k0)} km (km ${C.kmf(q.km)}).`, `Next open one: ${vpName(q)}, in ${C.kmf(q.km - k0)} km (km ${C.kmf(q.km)}).`)); sp += TX(` Die nächste offene in ${C.kmf(q.km - k0)} Kilometern.`, ` The next open one in ${C.kmf(q.km - k0)} kilometres.`); } }
-  show({ title: tit, big: `in ${C.kmf(d)} km`, lines, speak: sp }); return true;
+  let sp = TX(`${VPC[p.c][1]} in ${C.kmf(d)} ${C.IMP ? 'Meilen' : 'Kilometern'}${p.name ? ': ' + p.name : ''}. ${st.open === false ? 'Bei Ankunft wohl geschlossen.' : st.open ? 'Bei Ankunft offen.' : ''}`,
+    `${VPC[p.c][1]} in ${C.kmf(d)} ${C.IMP ? 'miles' : 'kilometres'}${p.name ? ': ' + p.name : ''}. ${st.open === false ? 'Probably closed when you get there.' : st.open ? 'Open when you get there.' : ''}`);
+  if (st.open === false) { const q = cand.slice(1, 200).find(x => vpSt(x).open === true); if (q) { lines.push(TX(`Nächste offene: ${vpName(q)}, in ${C.kmf(q.km - k0)} ${C.DU()} (${C.DU()} ${C.kmf(q.km)}).`, `Next open one: ${vpName(q)}, in ${C.kmf(q.km - k0)} ${C.DU()} (${C.DU()} ${C.kmf(q.km)}).`)); sp += TX(` Die nächste offene in ${C.kmf(q.km - k0)} Kilometern.`, ` The next open one in ${C.kmf(q.km - k0)} kilometres.`); } }
+  show({ title: tit, big: `in ${C.kmf(d)} ${C.DU()}`, lines, speak: sp }); return true;
 }
 
 // ---------- intervals.icu ----------
@@ -1046,13 +1052,15 @@ async function placeNear(R0, k) {
   const a = (await r.json()).address || {}, nm = a.hamlet || a.village || a.town || a.city;
   return nm ? { name: nm, km: k, off: 0 } : null;
 }
-const KM_RE = /^(?:km\s*)?(\d+(?:[.,]\d+)?)(?:\s*km)?$/i;
+// „km 450“, „mi 280“, „450“ (Zahl allein in der eingestellten Einheit)
+const KM_RE = /^(km|mi|miles?|meilen?)?\s*(\d+(?:[.,]\d+)?)\s*(km|mi|miles?|meilen?)?$/i;
+const reKm = m => { const v = parseFloat(m[2].replace(',', '.')), u = (m[1] || m[3] || '').toLowerCase(); return u ? (u === 'km' ? v : v * C.MI) : C.fromDU(v); };
 // Stopp auflösen: "km 450", "450" oder Ortsname -> {km, off, lat, lon, cands}
 async function resolveStop(st, R0, minKm) {
   const m = st.name.trim().match(KM_RE);
-  if (m) { const k = Math.min(R0.total, parseFloat(m[1].replace(',', '.'))); const [la, lo] = R0.posAt(k);
+  if (m) { const k = Math.min(R0.total, reKm(m)); const [la, lo] = R0.posAt(k);
     const pl = await placeNear(R0, k).catch(() => null);
-    Object.assign(st, { km: k, off: 0, lat: la, lon: lo, label: pl ? (Math.abs(pl.km - k) >= 0.5 ? `${pl.name} (km ${C.kmf(pl.km)})` : pl.name) : '', place: pl ? pl.name : null, cands: null }); return st; }
+    Object.assign(st, { km: k, off: 0, lat: la, lon: lo, label: pl ? (Math.abs(pl.km - k) >= 0.5 ? `${pl.name} (${C.DU()} ${C.kmf(pl.km)})` : pl.name) : '', place: pl ? pl.name : null, cands: null }); return st; }
   st.place = null;
   const c = await geocode(st.name, R0);
   if (!c.length) throw new Error(TX(`„${st.name}“ nicht gefunden`, `“${st.name}” not found`));
@@ -1060,14 +1068,14 @@ async function resolveStop(st, R0, minKm) {
   const b = ranked[0]; Object.assign(st, { km: b.km, off: b.off, lat: b.lat, lon: b.lon, label: b.label, cands: ranked.slice(0, 5) });
   return st;
 }
-const stopInfo = s => s.km == null ? `<small class="warn">${TX('Ort noch nicht gesucht', 'Place not searched yet')}</small>` : `<small class="${s.off > 5000 ? 'warn' : ''}">${s.label ? esc(s.label) + ': ' : ''}km ${C.kmf(s.km)}${s.off > 300 ? TX(`, ${C.kmf(s.off / 1000)} km abseits`, `, ${C.kmf(s.off / 1000)} km off route`) : TX(', an der Strecke', ', on the route')}</small>`;
+const stopInfo = s => s.km == null ? `<small class="warn">${TX('Ort noch nicht gesucht', 'Place not searched yet')}</small>` : `<small class="${s.off > 5000 ? 'warn' : ''}">${s.label ? esc(s.label) + ': ' : ''}${C.DU()} ${C.kmf(s.km)}${s.off > 300 ? TX(`, ${C.kmf(s.off / 1000)} ${C.DU()} abseits`, `, ${C.kmf(s.off / 1000)} ${C.DU()} off route`) : TX(', an der Strecke', ', on the route')}</small>`;
 
 // Editor für Schlaf- und Essensstopps (Einführung und Einstellungen)
 const FOOD_H = 0.5, SLEEP_H = 5;
 function stopEditor(box, stops, R0, onChange) {
   const draw = () => {
     box.innerHTML = stops.map((s, i) => `<div class="stop${s.type === 'food' ? ' food' : ''}" data-i="${i}"><select data-f="type" aria-label="${TX('Art des Stopps', 'Type of stop')}"><option value="sleep"${s.type !== 'food' ? ' selected' : ''}>🛏 ${TX('Schlafstopp', 'Sleep stop')}</option><option value="food"${s.type === 'food' ? ' selected' : ''}>🍴 ${TX('Essensstopp', 'Food stop')}</option></select><div class="sh"><input data-f="name" value="${esc(s.name)}" placeholder="${TX('Ort, z. B. Cham oder km 450', 'Place, e.g. Cham or km 450')}" aria-label="${TX('Ort', 'Place')}"><input data-f="hours" type="number" inputmode="decimal" step="0.25" min="0" value="${s.hours ?? ''}" placeholder="${TX('Std.', 'hrs')}" aria-label="${TX('Standzeit in Stunden', 'Stop time in hours')}"><button type="button" data-x="${i}" aria-label="${TX('Stopp entfernen', 'Remove stop')}">×</button></div>
-      ${stopInfo(s)}${s.cands && s.cands.length > 1 ? `<select data-f="cand" aria-label="${TX('Anderen Treffer wählen', 'Choose another match')}">${s.cands.map((c, j) => `<option value="${j}"${c.lat === s.lat && c.lon === s.lon ? ' selected' : ''}>${esc(c.label)} (km ${C.kmi(c.km)}, ${C.kmf(c.off / 1000)} ${TX('km abseits', 'km off route')})</option>`).join('')}</select>` : ''}
+      ${stopInfo(s)}${s.cands && s.cands.length > 1 ? `<select data-f="cand" aria-label="${TX('Anderen Treffer wählen', 'Choose another match')}">${s.cands.map((c, j) => `<option value="${j}"${c.lat === s.lat && c.lon === s.lon ? ' selected' : ''}>${esc(c.label)} (${C.DU()} ${C.kmi(c.km)}, ${C.kmf(c.off / 1000)} ${C.DU() + TX(' abseits', ' off route')})</option>`).join('')}</select>` : ''}
       <button type="button" class="ssave" data-save="${i}">${s.km == null ? TX('Speichern und Ort suchen', 'Save and find place') : TX('Gespeichert ✓', 'Saved ✓')}</button></div>`).join('') +
       `<div class="row"><button type="button" data-add="sleep">+ ${TX('Schlafstopp', 'Sleep stop')}</button><button type="button" data-add="food">+ ${TX('Essensstopp', 'Food stop')}</button>${stops.length ? `<button type="button" data-find="1">${TX('Orte suchen', 'Find places')}</button>` : ''}</div><p class="err" data-err></p>`;
   };
@@ -1122,7 +1130,7 @@ renderNews();
 
 async function renderSettings() {
   ROUTES = await dbAll();
-  $('routeList').innerHTML = ROUTES.sort((a, b) => a.created - b.created).map(r => `<li class="${ROUTE && r.id === ROUTE.id ? 'on' : ''}"><input type="radio" name="ract" value="${r.id}"${ROUTE && r.id === ROUTE.id ? ' checked' : ''} aria-label="${esc(r.name)} ${TX('aktiv', 'active')}"><span><b>${esc(r.name)}</b><small>${C.kmi(r.track.total)} km · ${C.kmi(r.track.asc[r.track.N - 1])} ${TX('hm', 'm↑')} · ${(r.stops || []).filter(s => s.type !== 'food').length} ${TX('Schlafstopps', 'sleep stops')}${(r.stops || []).some(s => s.type === 'food') ? ` · ${(r.stops || []).filter(s => s.type === 'food').length} ${TX('Essensstopps', 'food stops')}` : ''} · ${kb(sizeOf(r))}</small></span><span><button type="button" data-rexp="${r.id}" aria-label="${TX('Exportieren', 'Export')}">⤓</button> <button type="button" data-rdel="${r.id}" aria-label="${TX('Löschen', 'Delete')}">🗑</button></span></li>`).join('');
+  $('routeList').innerHTML = ROUTES.sort((a, b) => a.created - b.created).map(r => `<li class="${ROUTE && r.id === ROUTE.id ? 'on' : ''}"><input type="radio" name="ract" value="${r.id}"${ROUTE && r.id === ROUTE.id ? ' checked' : ''} aria-label="${esc(r.name)} ${TX('aktiv', 'active')}"><span><b>${esc(r.name)}</b><small>${C.kmi(r.track.total)} ${C.DU()} · ${C.hmf(r.track.asc[r.track.N - 1])} ${C.HM()} · ${(r.stops || []).filter(s => s.type !== 'food').length} ${TX('Schlafstopps', 'sleep stops')}${(r.stops || []).some(s => s.type === 'food') ? ` · ${(r.stops || []).filter(s => s.type === 'food').length} ${TX('Essensstopps', 'food stops')}` : ''} · ${kb(sizeOf(r))}</small></span><span><button type="button" data-rexp="${r.id}" aria-label="${TX('Exportieren', 'Export')}">⤓</button> <button type="button" data-rdel="${r.id}" aria-label="${TX('Löschen', 'Delete')}">🗑</button></span></li>`).join('');
   // Höchstens MAX_ROUTES Strecken, damit Speicher und Liste übersichtlich bleiben
   const full = ROUTES.length >= MAX_ROUTES; $('routeNew').disabled = $('routeImport').disabled = full;
   $('routeMax').textContent = full ? TX(`Du hast ${MAX_ROUTES} Strecken, mehr gehen nicht. Lösch zuerst eine alte Strecke (🗑), dann kannst du eine neue anlegen.`, `You have ${MAX_ROUTES} routes, that’s the maximum. Delete an old route first (🗑), then you can add a new one.`)
@@ -1188,7 +1196,7 @@ function renderRouteSet() {
     <div class="two"><label class="fld"><span>${TX('Zeitzone', 'Time zone')}</span><select id="rsTz">${tzList().map(z => `<option${z === tz ? ' selected' : ''}>${z}</option>`).join('')}</select></label><label class="fld"><span>${TX('Zeitlimit (optional)', 'Time limit (optional)')}</span><input type="datetime-local" id="rsCut" value="${ROUTE.cutoff ? C.msToZoned(ROUTE.cutoff) : ''}"></label></div>
     <label class="fld" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="rsDraft"${ROUTE.draft ? ' checked' : ''}> ${TX('Im Windschatten fahren (Verbrauch −8 %)', 'Ride in the draft (energy −8 %)')}</label>
     <p class="hint" style="margin-top:-4px">${TX('Sinnvoll, wenn du als Pair oder im Team fährst und ihr euch vorne abwechselt.', 'Useful if you ride as a pair or team and take turns at the front.')}</p>
-    <p class="hint">${R.timed ? TX(`Fahrzeit laut Plan: ${C.dur(R.ride)} für ${C.kmi(R.total)} km, Standzeiten ${C.dur(R.allStops.reduce((a, s) => a + (+s.hours || 0), 0) * H)}.`, `Planned riding time: ${C.dur(R.ride)} for ${C.kmi(R.total)} km, stop time ${C.dur(R.allStops.reduce((a, s) => a + (+s.hours || 0), 0) * H)}.`) : TX('Start und Ankunft eintragen, dann rechnet die App die Planzeiten.', 'Enter start and arrival, then the app calculates the planned times.')}</p>
+    <p class="hint">${R.timed ? TX(`Fahrzeit laut Plan: ${C.dur(R.ride)} für ${C.kmi(R.total)} ${C.DU()}, Standzeiten ${C.dur(R.allStops.reduce((a, s) => a + (+s.hours || 0), 0) * H)}.`, `Planned riding time: ${C.dur(R.ride)} for ${C.kmi(R.total)} ${C.DU()}, stop time ${C.dur(R.allStops.reduce((a, s) => a + (+s.hours || 0), 0) * H)}.`) : TX('Start und Ankunft eintragen, dann rechnet die App die Planzeiten.', 'Enter start and arrival, then the app calculates the planned times.')}</p>
     <div class="fld"><span>${TX('Schlaf- und Essensstopps (Art, Ort und Standzeit in Stunden, 0,5 = 30 min)', 'Sleep and food stops (type, place and stop time in hours, 0.5 = 30 min)')}</span></div><div id="rsStops"></div>
     ${R.timed && R.allStops.length ? `<p class="hint">${R.allStops.map(s => `${s.type === 'food' ? '🍴 ' : ''}${esc(s.name)}: ${TX('an', 'arr.')} ${C.fmtT(s.arr)}, ${TX('ab', 'dep.')} ${C.fmtT(s.dep)}`).join(' · ')}</p>` : ''}
     <div class="fld"><span>${TX('Verpflegungsorte', 'Refill places')}</span></div><div id="poiStatus"></div><div id="poiPacks"></div></div>`;
@@ -1247,6 +1255,23 @@ function renderLang() { const cur = window.I18N ? I18N.lang : 'de';
 $('langSel').addEventListener('click', e => { const b = e.target.closest('[data-lang]'); if (!b || !window.I18N) return;
   const l = b.dataset.lang; if (l === I18N.lang) return; saveSet(); I18N.set(l === I18N.device() ? '' : l); });
 renderLang();
+// Einheiten: metrisch (km, m, km/h, °C) oder imperial (mi, ft, mph, °F); Umschalten lädt die App neu
+function renderUnits() { $('unitSel').querySelectorAll('[data-units]').forEach(b => b.setAttribute('aria-pressed', b.dataset.units === UNITS())); }
+$('unitSel').addEventListener('click', e => { const b = e.target.closest('[data-units]'); if (!b) return;
+  const u = b.dataset.units; if (u === UNITS()) return; SET.units = u === unitsDevice() ? '' : u;
+  // Vorausschau der Verpflegung auf den nächsten Wert der neuen Einheit setzen
+  const opts = u === 'imperial' ? [5, 15, 30, 60].map(v => v * C.MI) : [10, 25, 50, 100];
+  SET.vp.ahead = opts.reduce((a, v) => Math.abs(v - SET.vp.ahead) < Math.abs(a - SET.vp.ahead) ? v : a, opts[0]);
+  saveSet(); location.reload(); });
+renderUnits();
+// Feste Texte mit km in der Seite: bei imperial auf Meilen umstellen
+if (C.IMP) {
+  $('setKm').textContent = TX('mi übernehmen', 'Apply mi'); $('planKm').textContent = TX('Plan-mi', 'Plan mi');
+  $('kmIn').setAttribute('aria-label', TX('Meile auf der Strecke', 'Mile on the route'));
+  const h = $('kmHint'); if (h) h.textContent = TX('Meilen von Hand (ohne GPS oder zum Simulieren; per Sprache: „Meile 505“). „Plan-mi“ setzt dich genau dorthin, wo der Plan dich zur Testzeit sieht.', 'Miles by hand (without GPS or to simulate; by voice: “mile 505”). “Plan mi” puts you exactly where the plan has you at the test time.');
+  const a = $('askHint'); if (a) a.textContent = a.textContent.replace(/km 812/g, TX('Meile 505', 'mile 505'));
+  const v = $('vpHint'); if (v) v.textContent = v.textContent.replace(/300 m/g, `${C.hmf(300)} ft`);
+}
 const rateTxt = r => r === 1 ? 'normal' : (r < 1 ? TX('ruhiger', 'slower') : TX('schneller', 'faster')) + ` (${Math.round(r * 100)} %)`;
 function renderVoice() { VOICE.fill($('voiceSel'), SET.voice); $('rate').value = SET.rate || 1; $('rateV').textContent = rateTxt(+(SET.rate || 1)); }
 VOICE.onChange(() => VOICE.fill($('voiceSel'), SET.voice));
@@ -1260,13 +1285,13 @@ let lock = null;
 const wake = async on => { SET.wake = on; saveSet(); try { if (on && navigator.wakeLock) lock = await navigator.wakeLock.request('screen'); else if (lock) { await lock.release(); lock = null; } } catch (e) {} };
 $('wake').addEventListener('change', e => wake(e.target.checked));
 document.querySelectorAll('.kmrow [data-step]').forEach(b => b.addEventListener('click', () => { const v = parseFloat($('kmIn').value) || 0; $('kmIn').value = Math.max(0, Math.round((v + +b.dataset.step) * 10) / 10); }));
-$('setKm').addEventListener('click', () => { setKm(parseFloat($('kmIn').value)); });
+$('setKm').addEventListener('click', () => { setKm(C.fromDU(parseFloat($('kmIn').value))); });
 $('testOn').addEventListener('change', e => { if (e.target.checked) SET.test = { on: true, base: C.zonedToMs($('testT').value || C.msToZoned(ROUTE.start || Date.now())), at: Date.now() }; else SET.test.on = false; saveSet(); render(); });
 $('testApply').addEventListener('click', () => { if (!$('testT').value) return; SET.test = { on: true, base: C.zonedToMs($('testT').value), at: Date.now() }; $('testOn').checked = true; saveSet(); render(); say(TX(`Testzeit ${C.fmtT(now())}.`, `Test time ${C.fmtT(now())}.`)); });
 document.querySelectorAll('[data-tjump]').forEach(b => b.addEventListener('click', () => {
   const t = (SET.test.on ? now() : C.zonedToMs($('testT').value || C.msToZoned(ROUTE.start || Date.now()))) + +b.dataset.tjump * MIN;
   SET.test = { on: true, base: t, at: Date.now() }; saveSet(); render(); }));
-$('planKm').addEventListener('click', () => { if (!R.timed) return; const k = Math.max(0, Math.min(R.total, R.kmAtPlanTime(now()))); setKm(k); $('kmIn').value = race().km; });
+$('planKm').addEventListener('click', () => { if (!R.timed) return; const k = Math.max(0, Math.min(R.total, R.kmAtPlanTime(now()))); setKm(k); $('kmIn').value = Math.round(C.toDU(race().km) * 10) / 10; });
 $('raceReset').addEventListener('click', e => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = TX('Wirklich löschen?', 'Really delete?'); setTimeout(() => { delete b.dataset.sure; b.textContent = TX('Rennverlauf löschen', 'Clear race history'); }, 3500); return; }
   ROUTE.race = null; useRoute(ROUTE); saveRoute(); SET.test = { on: false, base: null, at: null }; saveSet(); $('testT').value = C.msToZoned(ROUTE.start || Date.now());
   delete b.dataset.sure; b.textContent = TX('Rennverlauf löschen', 'Clear race history'); $('kmIn').value = ''; renderAll(); say(TX('Rennverlauf gelöscht, Testmodus beendet.', 'Race history cleared, test mode ended.')); });
@@ -1319,14 +1344,14 @@ function wizDraw() {
     W.se = stopEditor($('wzStops'), d.stops, d.R, () => {}); }
   if (st === 'done') { $('wizT').textContent = TX('Fertig!', 'Done!');
     const RR = C.Route({ track: d.track, start: d.start, finish: d.finish, stops: d.stops.filter(s => s.km != null) });
-    b.innerHTML = `<p><b>${esc(d.name)}</b>: ${C.kmi(RR.total)} km, ${C.kmi(RR.ascAt(RR.total))} ${TX('hm', 'm of climbing')}${RR.timed ? TX(`, Fahrzeit laut Plan ${C.dur(RR.ride)}`, `, planned riding time ${C.dur(RR.ride)}`) : ''}.</p>
-    ${RR.allStops.map(s => `<p>${s.type === 'food' ? '🍴 ' : ''}${esc(s.name)} (km ${C.kmi(s.km)}): ${RR.timed ? TX(`an ${C.fmtT(s.arr)}, ab ${C.fmtT(s.dep)}`, `arrive ${C.fmtT(s.arr)}, leave ${C.fmtT(s.dep)}`) : `${num(s.hours)} h`}</p>`).join('')}
+    b.innerHTML = `<p><b>${esc(d.name)}</b>: ${C.kmi(RR.total)} ${C.DU()}, ${C.hmf(RR.ascAt(RR.total))} ${C.IMP ? TX('ft', 'ft of climbing') : TX('hm', 'm of climbing')}${RR.timed ? TX(`, Fahrzeit laut Plan ${C.dur(RR.ride)}`, `, planned riding time ${C.dur(RR.ride)}`) : ''}.</p>
+    ${RR.allStops.map(s => `<p>${s.type === 'food' ? '🍴 ' : ''}${esc(s.name)} (${C.DU()} ${C.kmi(s.km)}): ${RR.timed ? TX(`an ${C.fmtT(s.arr)}, ab ${C.fmtT(s.dep)}`, `arrive ${C.fmtT(s.arr)}, leave ${C.fmtT(s.dep)}`) : `${num(s.hours)} h`}</p>`).join('')}
     <p>${TX('Gleich lädt die App die Verpflegungsorte entlang der Strecke (Wasser, Bäckereien, Tankstellen …). Das dauert ein paar Minuten und läuft im Hintergrund, solange die App offen ist.', 'Next the app loads the refill places along the route (water, bakeries, petrol stations …). This takes a few minutes and runs in the background while the app is open.')}</p>`;
     $('wizNext').textContent = TX('Zur App', 'Open the app'); }
 }
 function trackSummary(d) {
   const t = d.track;
-  return `<div class="found"><b>${C.kmi(t.total)} km, ${C.kmi(t.asc[t.N - 1])} ${TX('hm', 'm of climbing')}</b>${t.hasEle ? '' : ` <span class="hint">${TX('(ohne Höhendaten)', '(no elevation data)')}</span>`}<br><span class="hint">${TX(`${t.climbs.length} Anstiege erkannt`, `${t.climbs.length} climbs found`)}</span></div>
+  return `<div class="found"><b>${C.kmi(t.total)} ${C.DU()}, ${C.hmf(t.asc[t.N - 1])} ${C.IMP ? TX('ft', 'ft of climbing') : TX('hm', 'm of climbing')}</b>${t.hasEle ? '' : ` <span class="hint">${TX('(ohne Höhendaten)', '(no elevation data)')}</span>`}<br><span class="hint">${TX(`${t.climbs.length} Anstiege erkannt`, `${t.climbs.length} climbs found`)}</span></div>
   <label class="fld"><span>${TX('Name des Vorhabens (erscheint oben in der App)', 'Name of the ride (shown at the top of the app)')}</span><input id="wzRN" value="${esc(d.name || '')}" placeholder="${TX('z. B. Race Through Poland 2027', 'e.g. Race Through Poland 2027')}"></label>`;
 }
 $('wizBack').addEventListener('click', () => { wizSave(); if (W.i > 0) { W.i--; wizDraw(); } });
