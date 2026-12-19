@@ -8,7 +8,8 @@ window.TONTTU_NEWS = [
   { d: '2026-12-19', t: 'Tonttu spricht Englisch', en: 'Tonttu speaks English', items: [
     ['Deutsch oder Englisch', 'Tonttu nimmt die Sprache deines Handys. Umstellen kannst du sie in ⚙ Einstellungen › Allgemein › Sprache.', 'German or English', 'Tonttu uses your phone’s language. You can switch it in ⚙ Settings › General › Language.'],
     ['Ansagen und Spracheingabe', 'Antworten, Ansagen und die Stimme folgen der Sprache. Fragen per Sprache gehen auf Deutsch und Englisch.', 'Announcements and voice input', 'Answers, announcements and the voice follow the language. Voice questions work in German and English.'],
-    ['Willkommens-Mail', 'Die Willkommens-Mail kommt in der Sprache, in der du Tonttu freischaltest.', 'Welcome email', 'The welcome email arrives in the language you activate Tonttu in.']
+    ['Willkommens-Mail', 'Die Willkommens-Mail kommt in der Sprache, in der du Tonttu freischaltest.', 'Welcome email', 'The welcome email arrives in the language you activate Tonttu in.'],
+    ['Metrisch oder imperial', 'Strecken, Höhen, Wind und Temperatur in km, m, km/h und °C oder in Meilen, Fuß, mph und °F. Umstellen in ⚙ Einstellungen › Allgemein › Einheiten.', 'Metric or imperial', 'Distances, elevation, wind and temperature in km, m, km/h and °C or in miles, feet, mph and °F. Switch in ⚙ Settings › General › Units.']
   ] },
   { d: '2026-12-18', t: 'Tonttu spricht dich mit Namen an', en: 'Tonttu calls you by your name', items: [
     ['Wie darf ich dich nennen?', 'Beim Freischalten trägst du ein, wie Tonttu dich nennen darf. Wer schon freigeschaltet ist, trägt den Namen einmal nach, Code und E-Mail sind dann schon ausgefüllt.', 'What should I call you?', 'When activating you enter what Tonttu should call you. If you are already activated, you add the name once, code and email are already filled in.'],
