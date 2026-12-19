@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tonttu Cycling – Landingpage-Entwurf</title>
+<meta name="claude:search" content="Entwurf einer Landingpage für die Fahrrad-App Tonttu Cycling, einen Begleiter für Ultracycling-Rennen und Brevets. Dunkle Nachtoptik mit Promo-Video, Funktionen in Bildern, Preis, Installation und häufigen Fragen. Ähnlich einer App-Produktseite oder Startseite eines Software-Produkts.">
+<meta name="description" content="Tonttu Cycling: dein Begleiter für Ultracycling und Brevets. Der finnische Hauself, der dir bei Ultracycling und Brevets die Arbeit abnimmt: Plan, Puffer, Verpflegung, Wind und Energie. 14 Tage testen, dann 14,99 € einmalig.">
+<style>
+@font-face{font-family:Figtree;src:url(figtree-latin-wght-normal.woff2) format('woff2');font-weight:300 900;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:Figtree;src:url(figtree-latin-ext-wght-normal.woff2) format('woff2');font-weight:300 900;unicode-range:U+0100-02AF,U+0304,U+0308,U+0329,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+:root{color-scheme:dark;--bg:#0a1630;--deep:#060d1f;--band:#10234a;--card:#132a55;--ink:#eef2f8;--mute:#a9b6cc;--red:#d7193c;--red2:#ff4d6a;--line:#24406f}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Figtree,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+a{color:inherit}
+img,video{display:block;max-width:100%}
+h1,h2,h3{line-height:1.08;margin:0;font-weight:800;letter-spacing:-.01em}
+h1{font-size:clamp(38px,6vw,60px)}
+h2{font-size:clamp(30px,4.2vw,46px)}
+h3{font-size:21px;font-weight:700}
+p{margin:0}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+.draft{background:#f2b84b;color:#1d2125;font-size:14px;text-align:center;padding:7px 16px;font-weight:600}
+header{position:sticky;top:0;z-index:5;background:rgba(6,13,31,.88);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;gap:16px;height:62px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;text-decoration:none;margin-right:auto}
+.brand img{width:34px;height:34px;border-radius:9px}
+nav{display:flex;gap:22px;font-size:15px}
+nav a{text-decoration:none;color:var(--mute)}
+nav a:hover{color:var(--ink)}
+@media(max-width:820px){nav{display:none}}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 24px;border-radius:14px;font-weight:700;text-decoration:none;font-size:17px;border:0;cursor:pointer}
+.btn.red{background:var(--red);color:#fff}
+.btn.red:hover{background:#ec2349}
+.btn.ghost{background:rgba(255,255,255,.08);color:var(--ink);border:1px solid var(--line)}
+.btn.sm{min-height:40px;padding:0 16px;font-size:15px;border-radius:11px}
+a:focus-visible,.btn:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #fff;outline-offset:3px}
+
+.hero{background:linear-gradient(90deg,rgba(6,13,31,.88) 0%,rgba(6,13,31,.55) 50%,rgba(6,13,31,.15) 100%),linear-gradient(transparent 70%,var(--deep)),url(img/abend.jpg) center 70%/cover}
+.hero .lead{color:#e3e9f2;text-shadow:0 1px 3px rgba(0,0,0,.5)}
+@media(max-width:820px){.hero{background:linear-gradient(rgba(6,13,31,.72),rgba(6,13,31,.82) 60%,var(--deep)),url(img/abend.jpg) 30% center/cover}}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:48px;align-items:center;padding-block:56px 64px}
+.kicker{color:var(--red2);font-weight:700;font-size:16px;margin-bottom:14px}
+.lead{font-size:20px;color:#d3dbe8;margin:20px 0 28px;max-width:34em}
+.ctas{display:flex;flex-wrap:wrap;gap:12px}
+.facts{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:22px;color:var(--mute);font-size:15px;padding:0;list-style:none}
+.facts li::before{content:"✓";color:var(--red2);font-weight:800;margin-right:6px}
+.phone{justify-self:center;width:min(100%,330px);aspect-ratio:9/16;border-radius:34px;overflow:hidden;border:8px solid #000;box-shadow:0 30px 80px rgba(0,0,0,.55),0 0 0 1px #2c3e63;background:#000}
+.phone video{width:100%;height:100%;object-fit:cover}
+@media(max-width:820px){.hero .wrap{grid-template-columns:minmax(0,1fr);gap:36px;padding-block:36px 48px}.phone{width:min(78%,300px)}}
+
+section{padding-block:72px}
+.sec-head{max-width:720px;margin-bottom:36px}
+.sec-head p{color:var(--mute);margin-top:14px;font-size:18px}
+
+.qs{background:linear-gradient(rgba(6,13,31,.78),rgba(6,13,31,.9)),url(img/wald.jpg) center/cover}
+.qs .sec-head p{color:#d3dbe8}
+.elf{background:linear-gradient(90deg,rgba(6,13,31,.92) 0%,rgba(6,13,31,.7) 55%,rgba(6,13,31,.25) 100%),url(img/kanal.jpg) center/cover;padding-block:110px}
+.elf .wrap{max-width:1180px}
+.elf h2,.elf p{max-width:620px}
+.elf p{color:#e3e9f2;margin-top:14px;text-shadow:0 1px 3px rgba(0,0,0,.5)}
+@media(max-width:700px){.elf{background:linear-gradient(rgba(6,13,31,.8),rgba(6,13,31,.88)),url(img/kanal.jpg) center/cover;padding-block:72px}}
+.steps .top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:36px;align-items:center;margin-bottom:36px}
+.steps .top .sec-head{margin:0}
+.steps .top img{border-radius:22px;aspect-ratio:16/10;object-fit:cover;width:100%}
+@media(max-width:820px){.steps .top{grid-template-columns:minmax(0,1fr)}}
+.qrow{display:flex;flex-wrap:wrap;gap:10px}
+.q{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:10px 18px;font-size:16px}
+
+.feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:22px}
+.f{background:var(--band);border:1px solid var(--line);border-radius:22px;overflow:hidden;display:flex;flex-direction:column}
+.f img{aspect-ratio:9/12;object-fit:cover;object-position:top;width:100%}
+.f div{padding:18px 20px 22px}
+.f h3{margin-bottom:8px}
+.f p{color:#c8d1e0;font-size:16px}
+.note{color:var(--mute);font-size:14px;margin-top:16px}
+
+.steps{background:var(--band)}
+.st{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:20px;counter-reset:s;list-style:none;padding:0;margin:0}
+.st li{background:var(--card);border-radius:20px;padding:24px;border:1px solid var(--line)}
+.st li::before{counter-increment:s;content:counter(s);display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--red);font-weight:800;margin-bottom:14px}
+.st b{display:block;font-size:19px;margin-bottom:6px}
+.st span{color:#c8d1e0;font-size:16px}
+
+.privacy .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;align-items:center}
+.privacy img{border-radius:24px;width:100%;aspect-ratio:4/3;object-fit:cover}
+.privacy ul{margin:22px 0 0;padding-left:20px;color:#d3dbe8}
+.privacy li{margin-bottom:8px}
+@media(max-width:820px){.privacy .wrap{grid-template-columns:minmax(0,1fr)}}
+
+.price{background:linear-gradient(180deg,var(--deep),#0d1d40)}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:22px}
+.pgrid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:36px;align-items:stretch}
+.pgrid>img{border-radius:24px;width:100%;height:100%;object-fit:cover}
+@media(max-width:960px){.pgrid{grid-template-columns:minmax(0,1fr)}.pgrid>img{height:auto;aspect-ratio:4/3;object-position:center 60%}}
+#installieren{background:linear-gradient(rgba(10,22,48,.55),rgba(10,22,48,.8)),url(img/berg.jpg) center/cover}
+#installieren .sec-head p{color:#d3dbe8}
+#installieren .inst div{background:rgba(16,35,74,.85)}
+.plan{border-radius:24px;padding:28px;background:var(--band);border:1px solid var(--line)}
+.plan.main{border:2px solid var(--red);background:#16264f}
+.plan .amt{font-size:52px;font-weight:800;line-height:1;margin:14px 0 4px}
+.plan .per{color:var(--mute);font-size:15px}
+.plan ul{padding-left:20px;margin:18px 0 24px;color:#d3dbe8;font-size:16px}
+.pay{color:var(--mute);font-size:14px;margin-top:20px}
+
+.inst{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:22px}
+.inst div{background:var(--band);border:1px solid var(--line);border-radius:20px;padding:24px}
+.inst ol{margin:12px 0 0;padding-left:22px;color:#d3dbe8}
+.inst a{color:var(--red2)}
+.inst li{margin-bottom:6px}
+
+.faq{background:linear-gradient(rgba(6,13,31,.86),rgba(6,13,31,.93)),url(img/kurve.jpg) center/cover}
+details{border-bottom:1px solid var(--line);max-width:820px}
+summary{cursor:pointer;padding:18px 0;font-weight:700;font-size:18px;list-style:none;display:flex;justify-content:space-between;gap:16px}
+summary::after{content:"+";color:var(--red2);font-size:24px;line-height:1}
+details[open] summary::after{content:"–"}
+details p{padding:0 0 20px;color:#c8d1e0;max-width:68ch}
+
+.final{text-align:center;background:linear-gradient(var(--bg) 0%,rgba(10,22,48,.55) 40%,rgba(10,22,48,.35) 100%),url(img/daemmerung.jpg) center 75%/cover;padding-block:64px 300px}
+.final p{color:#eef2f8!important;text-shadow:0 1px 4px rgba(0,0,0,.6)}
+.final h2{text-shadow:0 2px 10px rgba(0,0,0,.5)}
+.final h2{margin-bottom:14px}
+.final p{color:var(--mute);margin-bottom:26px}
+.final .ctas{justify-content:center}
+
+footer{background:#040915;color:var(--mute);font-size:15px;padding-block:36px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
+footer a{text-decoration:none}
+footer a:hover{color:var(--ink)}
+footer .c{margin-right:auto}
+</style>
+</head>
+<body>
+
+<header><div class="wrap">
+  <a class="brand" href="#top"><img src="img/icon.png" alt="">Tonttu Cycling</a>
+  <nav><a href="#funktionen">Funktionen</a><a href="#so-gehts">So geht's</a><a href="#preis">Preis</a><a href="#faq">Fragen</a></nav>
+  <a class="btn red sm" href="#preis">Testen</a>
+</div></header>
+
+<main id="top">
+<section class="hero" style="padding:0"><div class="wrap">
+  <div>
+    <p class="kicker">Für Ultracycling, Brevets und Bikepacking-Rennen</p>
+    <h1>Du trittst. Dein Tonttu erledigt den Rest.</h1>
+    <p class="lead">In Finnland ist der Tonttu ein kleiner Hauself, der still im Hintergrund die Arbeit macht. Tonttu Cycling fährt bei langen Rennen mit: Er rechnet Plan und Puffer, sucht Wasser und Bäckereien, behält Wind und Energie im Blick und sagt dir Bescheid, wenn du ihn fragst.</p>
+    <div class="ctas">
+      <a class="btn red" href="#preis">14 Tage kostenlos testen</a>
+      <a class="btn ghost" href="#preis">Vollversion 14,99 €</a>
+    </div>
+    <ul class="facts"><li>iPhone und Android</li><li>Kein Abo, kein Konto</li><li>Funktioniert offline</li></ul>
+  </div>
+  <div class="phone"><video src="promo.mp4" poster="img/poster.jpg" autoplay muted loop playsinline controls aria-label="Promo-Video von Tonttu Cycling"></video></div>
+</div></section>
+
+<section class="elf"><div class="wrap">
+  <div>
+    <h2>Wer ist Tonttu?</h2>
+    <p>Im finnischen Volksglauben wohnt auf jedem Hof ein Tonttu. Man sieht ihn kaum, aber er passt auf, hält Ordnung und erledigt nachts die Arbeit, die sonst liegen bliebe. Wer ihn gut behandelt, dem geht es gut.</p>
+    <p>Genau so soll die App sein: unauffällig, zuverlässig und immer schon einen Schritt weiter. Du musst nach 30 Stunden im Sattel nicht mehr rechnen, suchen oder planen. Das macht dein Tonttu. Du trittst.</p>
+  </div>
+</div></section>
+
+<section class="qs"><div class="wrap">
+  <div class="sec-head"><h2>Frag deinen Tonttu.</h2><p>Tippen oder sprechen. Tonttu antwortet und liest auf Wunsch vor, damit die Augen auf der Straße bleiben.</p></div>
+  <div class="qrow" id="qs"></div>
+</div></section>
+
+<section id="funktionen"><div class="wrap">
+  <div class="sec-head"><h2>Was dein Tonttu im Hintergrund erledigt.</h2><p>Was du im Rennen sonst aus drei Apps, einem Zettel und dem müden Kopf zusammensuchst.</p></div>
+  <div class="feat" id="feat"></div>
+  <p class="note">Bilder: Beispielfahrt im Testmodus der App.</p>
+</div></section>
+
+<section class="steps" id="so-gehts"><div class="wrap">
+  <div class="top"><div class="sec-head"><h2>Einmal einweisen, dann arbeitet er.</h2><p>Am besten am Abend vor dem Rennen. Danach spielst du es im Testmodus einmal durch.</p></div><img src="img/rast.jpg" alt="Bikepacking-Rad mit Taschen an einer Holzbank am Feldweg" loading="lazy"></div>
+  <ol class="st">
+    <li><b>GPX-Datei laden</b><span>Deine Strecke aus Komoot, RideWithGPS oder vom Veranstalter. Start, geplante Ankunft und Zeitlimit dazu.</span></li>
+    <li><b>Stopps eintragen</b><span>Schlaf- und Essensstopps per Ortsname oder einfach „km 450“. Tonttu sucht den Ort direkt an der Strecke.</span></li>
+    <li><b>Losfahren</b><span>Der Plan steht. Verpflegungsorte sind geladen und auch ohne Netz da.</span></li>
+  </ol>
+</div></section>
+
+<section class="privacy"><div class="wrap">
+  <div>
+    <h2>Dein Tonttu bleibt bei dir.</h2>
+    <p class="lead" style="margin-bottom:0">Ein Tonttu gehört zu seinem Hof und erzählt nichts weiter. Kein Konto, keine Anmeldung, kein Tracking: Strecken, Verpflegung und Fahrerdaten liegen nur auf deinem Handy.</p>
+    <ul>
+      <li>Läuft als Web-App direkt vom Home-Bildschirm, ohne App Store.</li>
+      <li>Karte und Verpflegungsorte aus OpenStreetMap, Wetter vom norwegischen Wetterdienst.</li>
+      <li>Teilen nur, wenn du willst: ein Schnappschuss per WhatsApp oder Mail, kein Live-Tracking.</li>
+    </ul>
+  </div>
+  <img src="img/fahrer.jpg" alt="Radfahrer mit Lampe am Lenker auf einer Bergstraße in der Abenddämmerung" loading="lazy">
+</div></section>
+
+<section class="price" id="preis"><div class="wrap">
+  <div class="sec-head"><h2>Einmal zahlen, immer fahren.</h2><p>Früher bekam der Tonttu eine Schale Brei. Heute nimmst du ihn erst 14 Tage zur Probe mit und entscheidest dann. Kein Abo, keine versteckten Kosten.</p></div>
+  <div class="pgrid"><div><div class="plans">
+    <div class="plan">
+      <h3>Testphase</h3>
+      <p class="amt">0 €</p><p class="per">14 Tage, alle Funktionen</p>
+      <ul><li>Volle App mit Overview, Burn it! und Refill</li><li>Ideal für die Generalprobe vor dem nächsten Rennen</li><li>Endet von selbst, nichts zu kündigen</li></ul>
+      <a class="btn ghost" href="mailto:hello@tonttu.cc?subject=Testcode%20f%C3%BCr%20Tonttu%20Cycling">Testcode anfordern</a>
+      <p class="per" style="margin-top:10px">Schreib an hello@tonttu.cc, der Code kommt per E-Mail.</p>
+    </div>
+    <div class="plan main">
+      <h3>Vollversion</h3>
+      <p class="amt">14,99 €</p><p class="per">einmalig, Endpreis</p>
+      <ul><li>Ohne Ablauf, auf deinem Handy freigeschaltet</li><li>Freischaltcode kommt direkt per E-Mail</li><li>Neues Handy? Wir geben deinen Code um.</li></ul>
+      <span class="btn red" style="opacity:.6;cursor:default">Kauf startet in Kürze</span>
+    </div>
+  </div>
+  <p class="pay">Bezahlen mit Karte, PayPal, Apple Pay oder Google Pay. Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</p></div><img src="img/regenbogen.jpg" alt="Radfahrer mit Bikepacking-Tasche auf einer Landstraße, vorne ein Regenbogen" loading="lazy"></div>
+</div></section>
+
+<section id="installieren"><div class="wrap">
+  <div class="sec-head"><h2>So zieht Tonttu bei dir ein.</h2><p>Einmal installiert, startet Tonttu wie jede andere App vom Home-Bildschirm.</p></div>
+  <div class="inst">
+    <div><h3>iPhone</h3><ol><li><a href="https://christianmuck78.github.io/tonttu-cycling/">Tonttu</a> in Safari öffnen.</li><li>Auf Teilen tippen, dann „Zum Home-Bildschirm“.</li><li>Tonttu öffnen und den Freischaltcode eingeben.</li></ol></div>
+    <div><h3>Android</h3><ol><li><a href="https://christianmuck78.github.io/tonttu-cycling/">Tonttu</a> in Chrome öffnen.</li><li>Im Menü „App installieren“ wählen.</li><li>Tonttu öffnen und den Freischaltcode eingeben.</li></ol></div>
+  </div>
+</div></section>
+
+<section class="faq" id="faq"><div class="wrap">
+  <div class="sec-head"><h2>Häufige Fragen</h2></div>
+  <div id="faqs"></div>
+</div></section>
+
+<section class="final"><div class="wrap">
+  <h2>Unsupport me, please.</h2>
+  <p>Du fährst ohne Begleitfahrzeug. Aber nicht allein.</p>
+  <div class="ctas"><a class="btn red" href="#preis">14 Tage kostenlos testen</a></div>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <span class="c">© 2027 Tonttu Cycling</span>
+  <a href="impressum.html">Impressum</a><a href="datenschutz.html">Datenschutz</a><a href="#agb">AGB</a><a href="#widerruf">Widerruf</a><a href="#kontakt">Kontakt</a><a href="#instagram">Instagram</a><a href="#en">English</a>
+</div></footer>
+
+<script>
+{
+const qs=['Wie liege ich zum Plan?','Wie viel Puffer habe ich?','Wann kommt der Essensstopp?','Wo ist das nächste Wasser?','Was kommt an Wind?','Wann wird es hell?','Wie viele Höhenmeter noch?','Motivier mich!'];
+document.getElementById('qs').innerHTML=qs.map(q=>`<span class="q">„${q}“</span>`).join('');
+
+const feat=[
+ ['overview','Overview','Wo du bist und wie du zum Plan liegst. Vorsprung oder Rückstand in Minuten, Puffer zum Cutoff, Anstiege und Höhenprofil.'],
+ ['puffer','Puffer und Schlaf','Tonttu rechnet mit, ob dein Vorsprung für mehr Schlaf reicht und wann du am nächsten Stopp ankommst.'],
+ ['refill','Refill','Wasser, Bäckereien, Imbisse und Tankstellen bis 300 m neben der Strecke, mit Öffnungszeit bei deiner Ankunft. Einmal geladen, auch offline.'],
+ ['energie','Burn it!','Deine Energie-Bilanz im Rennen. „2 Gels“ sagen oder antippen, Tonttu rechnet Kalorien und Kohlenhydrate mit.'],
+ ['wind','Wind auf der Strecke','Gegen-, Rücken- oder Seitenwind auf den nächsten 10, 50 und 100 km, passend zu deiner Fahrtrichtung.'],
+ ['teilen','Teilen','Zu Hause wissen alle, wo du bist: Standort, Rest-km und Ankunft als Schnappschuss mit Karte per WhatsApp oder Mail.']
+];
+document.getElementById('feat').innerHTML=feat.map(([i,t,d])=>`<article class="f"><img src="img/${i}.jpg" alt="${t} in der App" loading="lazy"><div><h3>${t}</h3><p>${d}</p></div></article>`).join('');
+
+const faq=[
+ ['Brauche ich unterwegs Netz?','Nein. Strecke, Plan und Verpflegungsorte liegen nach dem Laden auf dem Handy. Netz brauchst du nur für Wetter und Wind und für die Karte in Gegenden, die du vorher nicht angesehen hast.'],
+ ['Läuft Tonttu auf meinem Handy?','Auf jedem aktuellen iPhone (Safari) und Android-Handy (Chrome). Tonttu ist eine Web-App: Du installierst sie direkt von dieser Seite, ohne App Store.'],
+ ['Was passiert nach den 14 Tagen?','Die Testphase endet einfach. Es gibt kein Abo und nichts zu kündigen. Wenn dir Tonttu gefällt, kaufst du die Vollversion für 14,99 € einmalig.'],
+ ['Ich habe ein neues Handy. Was nun?','Der Freischaltcode ist an dein Gerät gebunden. Schreib uns kurz, dann geben wir deinen Code für das neue Handy frei.'],
+ ['Wo landen meine Daten?','Auf deinem Handy und sonst nirgends. Es gibt kein Konto und keinen Server mit deinen Strecken. Teilen passiert nur, wenn du es antippst.'],
+ ['Kann ich Tonttu vorher ausprobieren, ohne zu fahren?','Ja. Im Testmodus stellst du eine Uhrzeit ein und spielst dein Rennen vorab durch. Danach löschst du den Rennverlauf mit einem Tipp.'],
+ ['Gibt es Tonttu auch auf Englisch?','Ja. Die App spricht Deutsch und Englisch, die Anleitung gibt es ebenfalls in beiden Sprachen.']
+];
+document.getElementById('faqs').innerHTML=faq.map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join('');
+
+if(matchMedia('(prefers-reduced-motion: reduce)').matches){const v=document.querySelector('video');v.removeAttribute('autoplay');v.pause()}
+}
+</script>
+</body>
+</html>
