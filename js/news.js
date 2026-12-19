@@ -5,6 +5,9 @@
 // Reine Fehlerbehebungen ohne spürbaren Nutzen und interne Umbauten gehören nicht hinein.
 'use strict';
 window.TONTTU_NEWS = [
+  { d: '2026-12-19', t: 'Neuer Look', en: 'New look', items: [
+    ['Wie die Website', 'Nachtblau, Fotos von der Strecke im Kopf und hinter den wichtigsten Werten, Buttons heben sich deutlicher ab. Hell und dunkel wie bisher nach dem Handy.', 'Like the website', 'Night blue, photos from the road in the header and behind the key numbers, buttons stand out more. Light and dark follow your phone as before.']
+  ] },
   { d: '2026-12-19', t: 'Neue Adresse und Umzugscode', en: 'New address and move code', items: [
     ['app.tonttu.cc', 'Tonttu wohnt jetzt unter app.tonttu.cc. Mit einem Umzugscode nimmst du Freischaltung, Einstellungen und Strecken in einem Schritt mit.', 'app.tonttu.cc', 'Tonttu now lives at app.tonttu.cc. With a move code you take your activation, settings and routes along in one step.'],
     ['Neues Handy ohne Nachfragen', 'In ⚙ Einstellungen › Weiteres › Umzug erstellst du einen Umzugscode und gibst ihn auf dem neuen Gerät ein. Der Code gilt 7 Tage und nur einmal.', 'New phone, no need to ask', 'In ⚙ Settings › More › Move you create a move code and enter it on the new device. The code is valid for 7 days and only once.'],
