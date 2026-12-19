@@ -32,7 +32,9 @@ details.box summary{font-weight:600;cursor:pointer;min-height:32px}
 .foot{font-size:14px;color:var(--soft);margin:18px 0 calc(28px + env(safe-area-inset-bottom,0px))}
 /* Kopf */
 header{background:var(--road);color:var(--roadink);padding-top:max(14px,env(safe-area-inset-top,0px));padding-bottom:10px}
-.top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:8px;min-width:0}
+.brand img{flex:none;border-radius:6px;box-shadow:0 0 0 1px rgba(255,255,255,.12)}
 .top h1{font-size:20px;font-weight:600;letter-spacing:.01em;color:#c9cdd1}
 #clock{font-size:15px;color:#c9cdd1}
 .stat{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 40px;gap:12px;margin-top:6px}
