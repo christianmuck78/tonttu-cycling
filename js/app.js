@@ -1407,3 +1407,13 @@ window.addEventListener('resize', debounce(() => ROUTE && drawProfile(), 200));
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 window.__ub = { get SET() { return SET; }, get vpMap() { return vpMap; }, get ROUTE() { return ROUTE; }, get POIS() { return POIS; }, setKm, svc: { PROXY, WXP, PLP, WX_DAYS, WX_SRC, geocode, resolveStop, stopInfo, stopEditor, px, pxPing, renderProxy } };
 })();
+
+// Versionsnummer unten in ⚙ (zum Prüfen, ob ein Update angekommen ist): Stand der Seite und der offline gespeicherte Stand
+(async () => {
+  const el = document.getElementById('appVer'); if (!el) return;
+  const page = (document.querySelector('meta[name=tonttu-version]') || {}).content || '?';
+  let off = '';
+  try { const k = (await caches.keys()).map(x => +(/^ucbuddy-v(\d+)$/.exec(x) || [])[1]).filter(Boolean); if (k.length) off = String(Math.max(...k)); } catch (e) {}
+  el.textContent = TX('Version ', 'Version ') + page + (off && off !== page ? TX(' · offline gespeichert: ', ' · stored offline: ') + off : '');
+})();
+
