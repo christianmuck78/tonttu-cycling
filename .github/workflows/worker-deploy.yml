@@ -80,4 +80,4 @@ jobs:
           [ -n "$sub" ] || { echo "Subdomain nicht lesbar, Prüfung übersprungen."; exit 0; }
           url="https://$WORKER.$sub.workers.dev/v1/ping"
           echo "Prüfe $url"
-          curl -sS --fail -H 'Origin: https://christianmuck78.github.io' "$url"; echo
+          curl -sS --fail -H 'Origin: https://app.tonttu.cc' "$url"; echo

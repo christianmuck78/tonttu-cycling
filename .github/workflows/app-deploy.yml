@@ -1,11 +1,16 @@
 # Stellt die App als Cloudflare-Pages-Projekt „tonttu-app“ unter https://app.tonttu.cc bereit.
 # Hochgeladen werden nur die App-Dateien (ohne web/, proxy/, tools/, .github/).
-# Vorerst nur von Hand: Actions › „App bereitstellen“ › Run workflow. Offline nehmen: aktion = offline.
+# Läuft bei jeder Änderung an den App-Dateien auf main von selbst, sonst von Hand: Actions › „App bereitstellen“ › Run workflow.
+# Offline nehmen: Run workflow mit aktion = offline.
+# GitHub Pages (christianmuck78.github.io/tonttu-cycling) läuft während des Umzugs weiter und zeigt dort den Umzugshinweis (js/move.js).
 # Legt nur den Eintrag „app“ im DNS an; tonttu.cc selbst, Mail (MX, SPF, Resend) und die Landingpage bleiben unberührt.
 # Secrets wie bei Landingpage und Worker: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID.
 name: App bereitstellen
 
 on:
+  push:
+    branches: [main, claude/project-thread-xcp3bt]
+    paths: ['index.html', 'admin.html', 'manifest.webmanifest', 'sw.js', 'css/**', 'js/**', 'lib/**', 'icons/**', 'fonts/**', 'anleitung/**', '.github/workflows/app-deploy.yml']
   workflow_dispatch:
     inputs:
       aktion:

@@ -94,6 +94,7 @@
       const inApp = standalone();
       gate.innerHTML = `<div class="wrap">
         <img src="icons/icon-192.png" alt="" width="72" height="72" class="licLogo">
+        ${/\.github\.io$/i.test(location.hostname) ? `<p class="licNote">${TX('<b>Tonttu ist umgezogen</b> nach <a href="https://app.tonttu.cc/">app.tonttu.cc</a>. Installiere die App bitte von dort.', '<b>Tonttu has moved</b> to <a href="https://app.tonttu.cc/">app.tonttu.cc</a>. Please install the app from there.')}</p>` : ''}
         <h2 id="licT">${inApp ? TX('Tonttu Cycling freischalten', 'Activate Tonttu Cycling') : TX('Willkommen bei Tonttu Cycling', 'Welcome to Tonttu Cycling')}</h2>
         <section id="licInst"${inApp ? ' hidden' : ''}>
           <p>${TX('Tonttu gibt es nicht im App Store oder bei Google Play. Du installierst die App direkt von dieser Seite, das dauert eine Minute.', 'Tonttu is not in the App Store or on Google Play. You install the app straight from this page, it takes a minute.')}</p>
@@ -147,7 +148,8 @@ ${TX(`
             <p id="licErr" class="err" role="alert"></p>
             <div class="row"><button type="submit" class="main" id="licGo">${TX('Freischalten', 'Activate')}</button>${BUY ? `<a class="licBuy" href="${BUY}" target="_blank" rel="noopener">${TX('Code kaufen', 'Buy a code')}</a>` : ''}</div>
           </form>
-          <p class="hint">${TX(`Neues Handy? Melde dich ${contact}, dann geben wir deinen Code für das neue Gerät frei. Ohne Internet startet Tonttu nach der Freischaltung trotzdem.`, `New phone? Get in touch ${contact} and we will release your code for the new device. Once activated, Tonttu also starts without internet.`)}</p>
+          <div class="row"><button type="button" id="licMove">${TX('Ich habe einen Umzugscode', 'I have a move code')}</button></div>
+          <p class="hint">${TX(`Neues Handy? Erstelle auf dem alten unter ⚙ › Weiteres › Umzug einen Umzugscode, oder melde dich ${contact}, dann geben wir deinen Code für das neue Gerät frei. Ohne Internet startet Tonttu nach der Freischaltung trotzdem.`, `New phone? Create a move code on the old one under ⚙ › More › Move, or get in touch ${contact} and we will release your code for the new device. Once activated, Tonttu also starts without internet.`)}</p>
         </section>
       </div>`;
       document.body.appendChild(gate);
@@ -163,6 +165,7 @@ ${TX(`
       showInstall = () => { if (gate && installEv) gate.querySelector('#licInstRow').hidden = false; };
       showInstall();
       setOs(isAndroid ? 'android' : 'ios');
+      gate.querySelector('#licMove').onclick = () => { if (window.TonttuMove) TonttuMove.open('claim'); };
       f.addEventListener('input', () => err(''));
       inp.addEventListener('input', () => { const p = inp.selectionStart === inp.value.length; const v = fmt(inp.value).slice(0, 14); if (v !== inp.value) { inp.value = v; if (p) inp.setSelectionRange(v.length, v.length); } });
       f.addEventListener('submit', e => { e.preventDefault(); activate(inp.value, gate.querySelector('#licMail').value, gate.querySelector('#licName').value); });

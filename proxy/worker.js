@@ -422,6 +422,11 @@ async function hours(url, env) {
 //   Freigeben setzt die Laufzeit nicht zurück.
 //   POST /v1/admin/release { code }         -> Code wieder frei für ein neues Gerät (Gerätewechsel)
 //   POST /v1/admin/revoke { code }          -> Code gesperrt (z. B. nach Erstattung)
+//   Umzug auf eine neue Adresse oder ein neues Gerät (Umzugscode, 7 Tage gültig, einmal einlösbar):
+//   POST /v1/license/move/start { data, code?, ts?, sig? } -> { ok, move: "ABCD-EFGH" }  data = Einstellungen und Strecken als Text;
+//                                     mit gebundenem Code unterschreibt das alte Gerät „move“, dann zieht die Freischaltung mit um
+//   POST /v1/license/move/claim { move, pub, ts, sig } -> { ok, data, license: { code, dev, exp } | null } | { ok:false, reason }
+//                                     sig = Unterschrift des neuen Geräts über „moveclaim“ und den Umzugscode
 
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // ohne 0/O und 1/I, damit niemand sich vertippt
 const MAX_SKEW = 10 * 60 * 1000, DAY = 864e5;
@@ -546,12 +551,15 @@ export async function license(req, path, env, ctx) {
   if (path === '/v1/stripe/webhook' && req.method === 'POST') return stripeHook(req, env);
   if (path.startsWith('/v1/admin/')) return admin(req, path, env);
   if (req.method !== 'POST') throw bad('not found', 404);
+  if (+(req.headers.get('Content-Length') || 0) > MOVE_MAX + 4096) throw bad('zu groß', 413);
   const b = await req.json().catch(() => { throw bad('JSON erwartet'); });
   if (path === '/v1/license/activate') return activate(b, env, ctx);
   if (path === '/v1/license/check') return check(b, env);
   if (path === '/v1/license/claim') return claim(b, env);
   if (path === '/v1/license/resend') return resend(b, env);
   if (path === '/v1/license/trial') return trial(b, env);
+  if (path === '/v1/license/move/start') return moveStart(b, env, req);
+  if (path === '/v1/license/move/claim') return moveClaim(b, env, req);
   if (path === '/v1/license/mail') { // Testphase ohne Gerätebindung: E-Mail zum Code ablegen
     const rec = normCode(b.code).length === 12 ? await load(env, b.code) : null;
     if (!rec || rec.s === 'off' || !mailOk(b.email)) return { ok: false };
@@ -627,7 +635,7 @@ Tonttu Cycling`;
 }
 async function sendCodes(env, to, codes, name, isTrial) {
   if (!env.RESEND_KEY || !codes.length) return false;
-  const one = codes.length === 1, app = env.APP_URL || 'https://christianmuck78.github.io/tonttu-cycling/';
+  const one = codes.length === 1, app = env.APP_URL || 'https://app.tonttu.cc/';
   const text = isTrial ? trialText(codes[0], name, app) : codesText(codes, name, app);
   const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const html = `<div style="font:16px/1.5 system-ui,sans-serif;max-width:520px">${esc(text).replace(/^ {4}(.+)$/gm, '<div style="font:700 22px ui-monospace,Menlo,monospace;letter-spacing:.06em;margin:6px 0">$1</div>').replace(/\n/g, '<br>')}</div>`;
@@ -645,7 +653,7 @@ const replyTo = env => { const r = env.REPLY_TO === undefined ? 'christianmuck@g
 // Immer derselbe lockere Text, mit dem Namen aus „Wie darf ich dich nennen?“ in der Anrede („Hi Ben,“).
 // Sprache wie in der App (lang 'de' oder 'en'); ohne bekannte Sprache (ältere App) beide Teile.
 const GUIDE_FILE = 'Tonttu-Cycling-Anleitung-DE-EN.pdf';
-const guideUrl = env => env.GUIDE_URL || (env.APP_URL || 'https://christianmuck78.github.io/tonttu-cycling/').replace(/\/?$/, '/') + 'anleitung/' + GUIDE_FILE;
+const guideUrl = env => env.GUIDE_URL || (env.APP_URL || 'https://app.tonttu.cc/').replace(/\/?$/, '/') + 'anleitung/' + GUIDE_FILE;
 export function welcomeText(name, guide, lang) {
   const n = cleanName(name), sp = n ? ' ' + n : '', l = cleanLang(lang);
   const de = `Hi${sp},
@@ -718,6 +726,56 @@ async function welcome(env, rec, ctx) {
     if (await sendWelcome(env, rec.email, rec.name, rec.lang)) await env.LICENSES.put(k, String(Date.now()));
   })().catch(() => {});
   if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(job); else await job;
+}
+
+// ---------- Umzug ----------
+// Das alte Gerät legt Einstellungen und Strecken unter einem kurzen Code ab, das neue holt sie damit einmal ab.
+// War der Code an das alte Gerät gebunden und hat es den Umzug unterschrieben, bindet das Abholen ihn an das neue Gerät.
+export const MOVE_MAX = 20 * 1024 * 1024, MOVE_TTL = 7 * 86400;
+const moveKey = m => 'm:' + normCode(m);
+async function limited(env, req, what, max) { // grobe Bremse je Adresse und Stunde gegen Durchprobieren
+  const ip = req.headers.get('CF-Connecting-IP') || 'x', k = `l:${what}:${ip}:${new Date().toISOString().slice(0, 13)}`;
+  const n = (parseInt(await env.LICENSES.get(k), 10) || 0) + 1;
+  await env.LICENSES.put(k, String(n), { expirationTtl: 7200 });
+  return n > max;
+}
+async function moveStart(b, env, req) {
+  if (typeof b.data !== 'string' || !b.data || b.data.length > MOVE_MAX) return { ok: false, reason: 'data' };
+  if (await limited(env, req, 'ms', 20)) return { ok: false, reason: 'limit' };
+  let lic = null;
+  const code = normCode(b.code), rec = code.length === 12 ? await load(env, code) : null;
+  if (rec && rec.s === 'bound') { // gebunden: nur mit Unterschrift des alten Geräts
+    if (!fresh(b.ts)) return { ok: false, reason: 'clock' };
+    if (!(await verify(rec.pub, signText('move', code, b.ts), b.sig))) return { ok: false, reason: 'other-device' };
+    lic = code;
+  }
+  let move;
+  do { move = newCode().slice(0, 9); } while (await env.LICENSES.get(moveKey(move)));
+  await env.LICENSES.put(moveKey(move), JSON.stringify({ data: b.data, lic, at: Date.now() }), { expirationTtl: MOVE_TTL });
+  return { ok: true, move };
+}
+async function moveClaim(b, env, req) {
+  const m = normCode(b.move);
+  if (m.length !== 8) return { ok: false, reason: 'unknown' };
+  if (await limited(env, req, 'mc', 30)) return { ok: false, reason: 'limit' };
+  const pub = cleanJwk(b.pub);
+  if (!fresh(b.ts)) return { ok: false, reason: 'clock' };
+  if (!(await verify(pub, signText('moveclaim', m, b.ts), b.sig))) return { ok: false, reason: 'signature' };
+  const raw = await env.LICENSES.get(moveKey(m));
+  if (!raw) return { ok: false, reason: 'unknown' };
+  const box = JSON.parse(raw);
+  let license = null;
+  if (box.lic) {
+    const rec = await load(env, box.lic);
+    if (rec && rec.s !== 'off') {
+      const dev = await devId(pub);
+      if (rec.dev !== dev) Object.assign(rec, { s: 'bound', dev, pub, bound: Date.now(), moves: (rec.moves || 0) + 1 });
+      await store(env, rec);
+      license = { code: fmtCode(rec.code), dev, exp: rec.exp || 0 };
+    }
+  }
+  await env.LICENSES.delete(moveKey(m));
+  return { ok: true, data: box.data, license };
 }
 
 // App fragt nach dem Bezahlen: gibt es einen Code für dieses Gerät? Dann gleich binden.
