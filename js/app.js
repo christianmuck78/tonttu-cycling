@@ -897,7 +897,7 @@ function vpMapUpdate(force) {
       (st.txt ? `<br><span class="${ohCls(st)}">${esc(st.txt)}</span>` : '') + (p.oh && p.c !== 0 ? `<br><small>${esc(p.oh)}</small>` : '') +
       (vpHoursOk(p) ? `<div class="gh" data-ghout="${p.id}"><button type="button" class="ghb" data-gh="${p.id}">Öffnungszeiten von Google</button></div>` : '') +
       `<br><a href="${vpPlaceUrl(p)}"${IS_ANDROID ? '' : ' target="_blank" rel="noopener"'}>Ort ansehen (Google Maps)</a>` +
-      (p.c !== 0 && p.c !== 8 ? (vpFoodStopAt(p) ? '<div class="gh"><small>🍴 als Essensstopp eingeplant</small></div>' : `<div class="gh"><button type="button" class="ghb stop" data-addstop="${p.id}">🍴 Als Essensstopp übernehmen</button></div>`) : '')).addTo(vpLayer);
+      (p.c !== 0 && p.c !== 8 ? (vpFoodStopAt(p) ? '<div class="gh stopw"><small>✓ 🍴 als Essensstopp eingeplant</small></div>' : `<div class="gh stopw"><button type="button" class="ghb stop" data-addstop="${p.id}" aria-label="Als Essensstopp übernehmen"><span class="plus" aria-hidden="true">+</span>Essensstopp</button></div>`) : '')).addTo(vpLayer);
     vpMarkers[p.id]._vpid = p.id; });
   $('vpMapNote').textContent = (POS ? `Du: blauer Punkt (${C.fmtClock(POS.t)}). ` : SET.gps ? 'Warte auf GPS … ' : 'GPS ist aus: „Meine Position“ tippen. ') + note;
 }

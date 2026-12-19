@@ -186,7 +186,10 @@ nav.tabs button.gear{flex:0 0 48px;font-size:20px}
 .gh{margin-top:6px}
 /* Das Leaflet-Popup ist immer hell, darum feste helle Farben statt der Dunkelmodus-Variablen */
 .ghb{min-height:36px;padding:0 12px;font-weight:600;border-radius:8px;border:2px solid #dfe2e5;background:#f3f4f5;color:#121416;cursor:pointer}
-.ghb.stop{background:#d7193c;border-color:#d7193c;color:#fff}
+.ghb.stop{background:#d7193c;border-color:#d7193c;color:#fff;display:inline-flex;align-items:center;gap:6px;padding:0 12px 0 6px;border-radius:18px}
+.ghb.stop .plus{width:24px;height:24px;border-radius:50%;background:#fff;color:#d7193c;font-size:20px;font-weight:800;line-height:24px;text-align:center}
+/* Essensstopp abgesetzt und rechts im Popup */
+.gh.stopw{display:flex;justify-content:flex-end;margin-top:10px;padding-top:8px;border-top:1px solid #dfe2e5}
 .pk{display:flex;gap:10px;align-items:flex-start;padding:6px 0}.pk small{display:block;color:var(--soft)}
 /* Einstiegsseite mit Freischaltcode (js/license.js) */
 #lic{position:fixed;inset:0;z-index:100;background:var(--bg);overflow-y:auto;padding-top:max(24px,env(safe-area-inset-top,0px));padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}
