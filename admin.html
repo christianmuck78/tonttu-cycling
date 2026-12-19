@@ -67,6 +67,17 @@
    <p class="hint" id="welOut"></p>
   </details>
 
+  <details class="box" id="mm">
+   <summary>Umzugsmail an alle Tester</summary>
+   <p class="hint">Schickt allen mit E-Mail-Adresse und gültigem Code die Mail „Tonttu ist umgezogen“ mit der neuen Adresse und dem Umzugscode, in ihrer Sprache. Jede Adresse bekommt sie höchstens einmal.</p>
+   <div class="row"><button type="button" id="mmList">Empfänger anzeigen</button></div>
+   <div class="new" id="mmTo" hidden></div>
+   <div class="two"><div><label for="mmTest">Probe an</label><input id="mmTest" type="email"></div>
+    <div><label for="mmLang">Sprache der Probe</label><select id="mmLang"><option value="de">Deutsch</option><option value="en">Englisch</option></select></div></div>
+   <div class="row"><button type="button" id="mmTestGo">Probe schicken</button><button type="button" class="main" id="mmGo">An alle senden</button></div>
+   <p class="hint" id="mmOut"></p>
+  </details>
+
   <h2 class="sec">Alle Codes</h2>
   <div class="two"><div><input id="q" type="text" placeholder="Suchen nach Code, Name, E-Mail oder Notiz" aria-label="Suchen"></div>
    <div><select id="kind" aria-label="Art"><option value="">Alle Codes</option><option value="t">Nur Testcodes</option><option value="v">Nur Vollversionen</option></select></div></div>
@@ -121,6 +132,18 @@
   $('welGo').addEventListener('click', async () => { $('welOut').textContent = 'Schicke …';
     try { const j = await api('/v1/admin/welcome', { email: $('welMail').value, name: $('welName').value, lang: $('welLang').value }); $('welOut').textContent = j.ok ? 'Verschickt.' : 'Resend hat den Versand abgelehnt.'; }
     catch (e) { $('welOut').textContent = e.message; } });
+  $('mmList').addEventListener('click', async () => { $('mmOut').textContent = '';
+    try { const j = await api('/v1/admin/move-mail', {}); $('mmTo').hidden = false; $('mmTo').textContent = `${j.count} Empfänger\n` + j.to.map(x => `${x.email}${x.name ? ' (' + x.name + ')' : ''}${x.lang ? ' ' + x.lang : ''}`).join('\n'); }
+    catch (x) { $('mmOut').textContent = x.message; } });
+  $('mmTestGo').addEventListener('click', async () => { $('mmOut').textContent = 'Schicke …';
+    try { const j = await api('/v1/admin/move-mail', { send: true, test: $('mmTest').value, name: 'Christian', lang: $('mmLang').value }); $('mmOut').textContent = j.sent ? 'Probe verschickt.' : 'Resend hat den Versand abgelehnt.'; }
+    catch (x) { $('mmOut').textContent = x.message; } });
+  $('mmGo').addEventListener('click', async () => { $('mmOut').textContent = '';
+    try { const d = await api('/v1/admin/move-mail', {}); if (!d.count) { $('mmOut').textContent = 'Keine Empfänger.'; return; }
+      if (!confirm(`Umzugsmail jetzt an ${d.count} Adressen schicken? Wer sie schon bekommen hat, wird übersprungen.`)) return;
+      $('mmOut').textContent = 'Schicke …'; const j = await api('/v1/admin/move-mail', { send: true });
+      $('mmOut').textContent = `${j.sent} verschickt${j.skipped ? `, ${j.skipped} hatten sie schon` : ''}${j.failed ? `, ${j.failed} fehlgeschlagen` : ''}.`; }
+    catch (x) { $('mmOut').textContent = x.message; } });
   $('impGo').addEventListener('click', async () => {
     const codes = [...new Set(($('impList').value.toUpperCase().match(/(?<![A-Z0-9-])[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}(?![A-Z0-9-])/g) || []))];
     if (!codes.length) { $('impOut').textContent = 'Keine Codes gefunden.'; return; }

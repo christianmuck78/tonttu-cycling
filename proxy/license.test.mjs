@@ -365,3 +365,25 @@ test('Umzug ohne gebundenen Code nimmt nur die Daten mit', async () => {
   assert.equal((await a.moveStart(e, '')).j.reason, 'data');
   assert.equal((await b.moveClaim(e, 'ABCD')).j.reason, 'unknown');
 });
+
+test('Umzugsmail: je Adresse einmal, nur gültige Codes, zweiter Versand überspringt', async () => {
+  const e = env(); e.RESEND_KEY = 'k'; const sentBodies = [];
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (u, o) => { sentBodies.push({ u: String(u), b: JSON.parse(o.body) }); return new Response('{}', { status: 200 }); };
+  try {
+    await call(e, '/v1/admin/codes', { n: 2, email: 'a@example.org', name: 'Anna' }, adm);
+    await call(e, '/v1/admin/codes', { n: 1, email: 'b@example.org' }, adm);
+    const [off] = (await call(e, '/v1/admin/codes', { n: 1, email: 'c@example.org' }, adm)).j.codes;
+    await call(e, '/v1/admin/revoke', { code: off }, adm);
+    sentBodies.length = 0;
+    const dry = (await call(e, '/v1/admin/move-mail', {}, adm)).j;
+    assert.equal(dry.count, 2); assert.deepEqual(dry.to.map(x => x.email), ['a@example.org', 'b@example.org']);
+    assert.equal(sentBodies.length, 0);
+    const r = (await call(e, '/v1/admin/move-mail', { send: true }, adm)).j;
+    assert.deepEqual(r, { sent: 2, skipped: 0, failed: 0 });
+    assert.match(sentBodies[0].u, /batch$/); assert.equal(sentBodies[0].b.length, 2);
+    assert.match(sentBodies[0].b[0].text, /Hallo Anna,[\s\S]*app\.tonttu\.cc[\s\S]*Umzugscode/);
+    assert.deepEqual((await call(e, '/v1/admin/move-mail', { send: true }, adm)).j, { sent: 0, skipped: 2, failed: 0 });
+    assert.equal((await call(e, '/v1/admin/move-mail', { send: true }, {})).status, 401);
+  } finally { globalThis.fetch = orig; }
+});

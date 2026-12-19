@@ -420,6 +420,9 @@ async function hours(url, env) {
 //   POST /v1/admin/import { codes, note, days }   -> { added, skipped } vorhandene Codes übernehmen (z. B. die Testcodes)
 //   days > 0 = Testcode: läuft so viele Tage ab der ersten Freischaltung (exp), danach reason 'expired'.
 //   Freigeben setzt die Laufzeit nicht zurück.
+//   POST /v1/admin/move-mail { send, test } -> Umzugsmail (app.tonttu.cc + Umzugscode) an alle Tester mit E-Mail und gültigem Code.
+//                                     ohne send: nur { count, to: [{ email, name, lang }] }; test = eine Adresse für eine Probe;
+//                                     send: true schickt jeder Adresse höchstens einmal (Merker mm:<E-Mail>) -> { sent, skipped, failed }
 //   POST /v1/admin/release { code }         -> Code wieder frei für ein neues Gerät (Gerätewechsel)
 //   POST /v1/admin/revoke { code }          -> Code gesperrt (z. B. nach Erstattung)
 //   Umzug auf eine neue Adresse oder ein neues Gerät (Umzugscode, 7 Tage gültig, einmal einlösbar):
@@ -537,6 +540,7 @@ async function admin(req, path, env) {
     if (!env.RESEND_KEY) throw bad('RESEND_KEY fehlt (GitHub-Secret RESEND_KEY anlegen, dann „Worker bereitstellen“ laufen lassen)', 501);
     return { ok: await sendWelcome(env, normMail(b.email), cleanName(b.name), b.lang) };
   }
+  if (path === '/v1/admin/move-mail' && req.method === 'POST') return moveMail(b, env);
   const rec = await load(env, b.code);
   if (!rec) throw bad('Code unbekannt', 404);
   if (path === '/v1/admin/release' && req.method === 'POST') { Object.assign(rec, { s: 'new', dev: null, pub: null, bound: 0, moves: (rec.moves || 0) + (rec.dev ? 1 : 0) }); await store(env, rec); return { ok: true, code: rec.code, s: rec.s }; }
@@ -612,6 +616,80 @@ Ein Code gilt für ein Gerät. Bekommst du ein neues Handy, antworte einfach auf
 Gute Fahrt!
 Tonttu Cycling`;
 }
+// Umzugsmail an die Tester: neue Adresse und Umzugscode
+export function moveMailText(name, lang, app) {
+  const n = cleanName(name), en = lang === 'en';
+  if (en) return `Hi${n ? ' ' + n : ''},
+
+Tonttu has a new home: ${app}
+
+The old address (christianmuck78.github.io/tonttu-cycling) will keep working for a while, but from now on it only shows a moving notice. Take your activation, settings and routes along in one step:
+
+1. Open your current Tonttu and tap “Move” at the bottom (or ⚙ › More › Move › “Create move code”). You get a code like ABCD-EFGH.
+   Don’t see the notice? Close Tonttu completely once and open it again.
+2. Open ${app} on your phone and install it
+   (iPhone: Safari › Share › Add to Home Screen, Android: Chrome › ⋮ › Install app).
+3. Open the new Tonttu, tap “I have a move code” and enter the code.
+4. Once everything works, you can delete the old Tonttu icon.
+
+The move code is valid for 7 days and only once. If anything gets stuck, just reply to this email.
+
+Enjoy the ride!
+Tonttu Cycling`;
+  return `Hallo${n ? ' ' + n : ''},
+
+Tonttu hat eine neue Adresse: ${app}
+
+Die alte Adresse (christianmuck78.github.io/tonttu-cycling) läuft noch eine Weile weiter, zeigt ab jetzt aber nur noch einen Umzugshinweis. Deine Freischaltung, Einstellungen und Strecken nimmst du in einem Schritt mit:
+
+1. Öffne dein bisheriges Tonttu und tippe unten auf „Umziehen“ (oder ⚙ › Weiteres › Umzug › „Umzugscode erstellen“). Du bekommst einen Code wie ABCD-EFGH.
+   Siehst du den Hinweis nicht? Schließ Tonttu einmal ganz und öffne es neu.
+2. Öffne ${app} auf deinem Handy und installiere die App
+   (iPhone: Safari › Teilen › Zum Home-Bildschirm, Android: Chrome › ⋮ › App installieren).
+3. Öffne das neue Tonttu, tippe auf „Ich habe einen Umzugscode“ und gib den Code ein.
+4. Klappt alles, kannst du das alte Tonttu-Symbol löschen.
+
+Der Umzugscode gilt 7 Tage und nur einmal. Wenn etwas hakt, antworte einfach auf diese E-Mail.
+
+Gute Fahrt!
+Tonttu Cycling`;
+}
+// Empfänger: je E-Mail-Adresse einmal, nur mit gültigem Code (nicht gesperrt, nicht abgelaufen); Name und Sprache vom neuesten Code
+export async function moveMailList(env) {
+  const by = new Map(); let cursor;
+  do { const r = await env.LICENSES.list({ prefix: 'c:', cursor });
+    for (const k of r.keys) { const m = k.metadata || {};
+      if (!mailOk(m.email) || m.s === 'off' || (m.exp && Date.now() > m.exp)) continue;
+      const e = normMail(m.email), o = by.get(e);
+      if (!o || (m.made || 0) > o.made) by.set(e, { email: e, name: m.name || (o && o.name) || '', lang: m.lang || (o && o.lang) || '', made: m.made || 0 }); }
+    cursor = r.list_complete ? null : r.cursor; } while (cursor);
+  return [...by.values()].sort((a, b) => a.email.localeCompare(b.email)).map(({ email, name, lang }) => ({ email, name, lang }));
+}
+const moveMailOne = (env, x) => { const text = moveMailText(x.name, x.lang, env.APP_URL || 'https://app.tonttu.cc/');
+  return { from: mailFrom(env), to: [x.email], ...replyTo(env), subject: x.lang === 'en' ? 'Tonttu has moved: app.tonttu.cc' : 'Tonttu ist umgezogen: app.tonttu.cc', text,
+    html: `<div style="font:16px/1.5 system-ui,sans-serif;max-width:560px">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/(https:\/\/app\.tonttu\.cc\/?)/g, '<a href="$1">$1</a>').replace(/\n/g, '<br>')}</div>` }; };
+async function moveMail(b, env) {
+  const list = await moveMailList(env);
+  if (!b.send) return { count: list.length, to: list };
+  if (!env.RESEND_KEY) throw bad('RESEND_KEY fehlt', 501);
+  if (b.test) { // Probe an eine Adresse, ohne Merker
+    if (!mailOk(b.test)) throw bad('Test-Adresse ungültig');
+    const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(moveMailOne(env, { email: normMail(b.test), name: cleanName(b.name), lang: cleanLang(b.lang) })) });
+    return { sent: r.ok ? 1 : 0, skipped: 0, failed: r.ok ? 0 : 1 };
+  }
+  const todo = [], skipped = [];
+  for (const x of list) (await env.LICENSES.get('mm:' + x.email) ? skipped : todo).push(x);
+  let sent = 0, failed = 0;
+  for (let i = 0; i < todo.length; i += 100) { // Resend-Sammelversand: bis 100 Mails je Anfrage
+    const part = todo.slice(i, i + 100);
+    const r = await fetch('https://api.resend.com/emails/batch', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(part.map(x => moveMailOne(env, x))) });
+    if (!r.ok) { failed += part.length; continue; }
+    for (const x of part) await env.LICENSES.put('mm:' + x.email, String(Date.now()));
+    sent += part.length;
+  }
+  return { sent, skipped: skipped.length, failed };
+}
+
 // Testcode von der Landingpage
 export function trialText(code, name, app) {
   const n = cleanName(name);
