@@ -10,7 +10,7 @@ name: App bereitstellen
 on:
   push:
     branches: [main, claude/project-thread-xcp3bt]
-    paths: ['index.html', 'admin.html', 'manifest.webmanifest', 'sw.js', 'css/**', 'js/**', 'lib/**', 'icons/**', 'fonts/**', 'anleitung/**', '.github/workflows/app-deploy.yml']
+    paths: ['index.html', 'admin.html', 'manifest.webmanifest', 'sw.js', 'css/**', 'js/**', 'lib/**', 'icons/**', 'img/**', 'fonts/**', 'anleitung/**', '.github/workflows/app-deploy.yml']
   workflow_dispatch:
     inputs:
       aktion:
@@ -52,7 +52,7 @@ jobs:
       - name: App-Dateien zusammenstellen
         run: |
           mkdir -p dist
-          cp -r index.html admin.html manifest.webmanifest sw.js .nojekyll css js lib icons fonts anleitung dist/
+          cp -r index.html admin.html manifest.webmanifest sw.js .nojekyll css js lib icons img fonts anleitung dist/
           # Service Worker und Manifest nie lange zwischenspeichern, damit Updates sofort ankommen
           printf '/sw.js\n  Cache-Control: no-cache\n/manifest.webmanifest\n  Cache-Control: no-cache\n' > dist/_headers
           find dist -type f | sort
