@@ -123,9 +123,11 @@ const QS = EN ? [
 // Welche Fragen auf der Hauptseite stehen, wählt man in den Einstellungen (SET.qHide: ausgeblendete; neue Fragen erscheinen von selbst)
 function buildGrid() {
   const vis = QS.filter(([k]) => !SET.qHide.includes(k));
-  // Motivation steht breit oben; bei ungerader Zahl der übrigen Fragen wird die letzte breit
-  const odd = vis.filter(([k]) => k !== 'motiv').length % 2 === 1;
-  $('grid').innerHTML = vis.map(([k, a, b], i) => `<button type="button" data-q="${k}"${odd && i === vis.length - 1 ? ' class="wide"' : ''}>${a}<small>${b}</small></button>`).join('')
+  // Motivation steht breit oben, die übrigen in drei Spalten (damit alles ohne Scrollen passt);
+  // bleibt in der letzten Reihe eine Frage übrig, wird sie breit, bei zweien teilen sie sich die Reihe
+  const rest = vis.filter(([k]) => k !== 'motiv').length % 3, last = vis.length - 1;
+  const cls = i => rest === 1 && i === last ? ' class="wide"' : rest === 2 && i >= last - 1 ? ' class="half"' : '';
+  $('grid').innerHTML = vis.map(([k, a, b], i) => `<button type="button" data-q="${k}"${cls(i)}>${a}<small>${b}</small></button>`).join('')
     || `<p class="hint">${TX('Alle Fragen sind ausgeblendet. Unter Einstellungen › Fragen auf der Hauptseite wieder einschalten, sprechen oder tippen geht trotzdem.', 'All questions are hidden. Switch them back on under Settings › Questions on the main page; speaking or typing still works.')}</p>`;
 }
 buildGrid();
@@ -161,7 +163,7 @@ function render() {
 let PZ = null;
 const PZ_MIN = 4; // kleinster Ausschnitt in km
 function drawProfile() {
-  const svg = $('prof'), w = svg.clientWidth || 360, h = 118, top = 18, bot = 14, T = R.T, N = R.N, tot = R.total;
+  const svg = $('prof'), w = svg.clientWidth || 360, h = svg.clientHeight || 100, top = 18, bot = 14, T = R.T, N = R.N, tot = R.total;
   if (PZ && (PZ.b - PZ.a >= tot * 0.98 || PZ.b > tot + 1e-6)) PZ = null;
   const v0 = PZ ? PZ.a : 0, v1 = PZ ? PZ.b : tot, zoom = tot / (v1 - v0);
   svg.classList.toggle('zoomed', !!PZ);
@@ -178,22 +180,22 @@ function drawProfile() {
   let lastL = -1e9;
   const stops = R.stops.map(s => { const xx = x(s.km); if (!vis(s.km)) return ''; const lab = esc(s.name.split(/[ ,]/)[0]);
     const lw = lab.length * 6.5, room = xx - lastL >= Math.max(44, lw + 8); if (room) lastL = xx;
-    return `<line x1="${xx}" x2="${xx}" y1="${top - 4}" y2="${h - bot}" stroke="#fff" stroke-opacity=".45" stroke-dasharray="2 3"/>` + (room ? `<text x="${Math.max(lw / 2, Math.min(w - lw / 2, xx))}" y="11" fill="#c9cdd1" font-size="11" text-anchor="middle">${lab}</text>` : ''); }).join('') +
+    return `<line x1="${xx}" x2="${xx}" y1="${top - 4}" y2="${h - bot}" stroke="#fff" stroke-opacity=".45" stroke-dasharray="2 3"/>` + (room ? `<text x="${Math.max(lw / 2, Math.min(w - lw / 2, xx))}" y="11" fill="#d3dbe8" font-size="11" text-anchor="middle">${lab}</text>` : ''); }).join('') +
     // Essensstopps: Symbol, beim Reinzoomen mit Ortsnamen, wenn Platz ist
     R.food.map((s, i) => { const xx = x(s.km); if (!vis(s.km)) return '';
       const nx = i + 1 < R.food.length ? x(R.food[i + 1].km) : 1e9, lab = esc(String(s.name || '').split(/[ ,]/)[0]);
       const name = zoom >= 2 && lab && !/^km$/i.test(lab) && nx - xx > lab.length * 6.5 + 26 ? `<text x="${xx + 12}" y="${top + 8}" fill="#f2b84b" font-size="11">${lab}</text>` : '';
-      return `<line x1="${xx}" x2="${xx}" y1="${top + 12}" y2="${h - bot}" stroke="#f2b84b" stroke-opacity=".6" stroke-dasharray="2 3"/><circle cx="${xx}" cy="${top + 4}" r="9" fill="#1d2125" stroke="#f2b84b" stroke-opacity=".7"/><text x="${xx}" y="${top + 8}" font-size="11" text-anchor="middle">🍴</text>${name}`; }).join('');
+      return `<line x1="${xx}" x2="${xx}" y1="${top + 12}" y2="${h - bot}" stroke="#f2b84b" stroke-opacity=".6" stroke-dasharray="2 3"/><circle cx="${xx}" cy="${top + 4}" r="9" fill="#0a1630" stroke="#f2b84b" stroke-opacity=".7"/><text x="${xx}" y="${top + 8}" font-size="11" text-anchor="middle">🍴</text>${name}`; }).join('');
   let planM = '';
   if (R.timed && n >= ROUTE.start && n <= ROUTE.finish + 6 * H) {
     const pk = Math.min(tot, R.kmAtPlanTime(n)), px = x(pk), right = race().km == null ? px < w - 90 : (pk >= k ? px < w - 90 : px < 90);
     if (vis(pk)) planM = `<line x1="${px}" x2="${px}" y1="${top + 8}" y2="${h - bot}" stroke="#8fd3ff" stroke-width="2" stroke-dasharray="4 3"/><circle cx="${px}" cy="${y(R.eleAt(pk))}" r="4.5" fill="none" stroke="#8fd3ff" stroke-width="2"/><text x="${right ? px + 5 : px - 5}" y="${top + 6}" fill="#8fd3ff" font-size="11" font-weight="600" text-anchor="${right ? 'start' : 'end'}">Plan ${C.DU()} ${C.kmi(pk)}</text>`;
   }
-  const axis = PZ ? `<text x="0" y="${h - 1}" fill="#aab0b6" font-size="11">${C.DU()} ${C.kmi(v0)}</text><text x="${w}" y="${h - 1}" fill="#aab0b6" font-size="11" text-anchor="end">${C.DU()} ${C.kmi(v1)}</text>` +
+  const axis = PZ ? `<text x="0" y="${h - 1}" fill="#c8d1e0" font-size="11">${C.DU()} ${C.kmi(v0)}</text><text x="${w}" y="${h - 1}" fill="#c8d1e0" font-size="11" text-anchor="end">${C.DU()} ${C.kmi(v1)}</text>` +
       `<g data-reset style="cursor:pointer"><rect x="${w / 2 - 65}" y="${h - 16}" width="130" height="16" fill="transparent"/><text x="${w / 2}" y="${h - 1}" fill="#fff" font-size="11" font-weight="600" text-anchor="middle">${TX('✕ ganze Strecke', '✕ whole route')}</text></g>`
-    : `<text x="0" y="${h - 1}" fill="#aab0b6" font-size="11">0</text><text x="${w}" y="${h - 1}" fill="#aab0b6" font-size="11" text-anchor="end">${C.kmi(tot)} ${C.DU()} · ${C.hmf(R.ascAt(tot))} ${C.HM()}</text>`;
+    : `<text x="0" y="${h - 1}" fill="#c8d1e0" font-size="11">0</text><text x="${w}" y="${h - 1}" fill="#c8d1e0" font-size="11" text-anchor="end">${C.kmi(tot)} ${C.DU()} · ${C.hmf(R.ascAt(tot))} ${C.HM()}</text>`;
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-  svg.innerHTML = `<defs><clipPath id="done"><rect x="0" y="0" width="${Math.max(0, x(k))}" height="${h}"/></clipPath></defs><path d="${p}" fill="#3a4046"/><path d="${p}" fill="#d7193c" clip-path="url(#done)"/>${stops}${planM}` +
+  svg.innerHTML = `<defs><clipPath id="done"><rect x="0" y="0" width="${Math.max(0, x(k))}" height="${h}"/></clipPath></defs><path d="${p}" fill="#c8d1e0" fill-opacity=".28"/><path d="${p}" fill="#d7193c" clip-path="url(#done)"/>${stops}${planM}` +
     (race().km != null && vis(k) ? `<line x1="${x(k)}" x2="${x(k)}" y1="${top - 4}" y2="${h - bot}" stroke="#fff" stroke-width="2"/><circle cx="${x(k)}" cy="${y(R.eleAt(k))}" r="5" fill="#fff"/>` : '') + axis;
 }
 // Gesten auf dem Höhenprofil

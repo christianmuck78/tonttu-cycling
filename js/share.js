@@ -5,7 +5,7 @@ const SHARE = (() => {
   const TILE = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/';
   const FONT = "Figtree,Arial,sans-serif", FONT2 = FONT;
   const W = 1080, HH = 1350, TOP = 190, MAPH = 790, PROFY = TOP + MAPH, PROFH = 230;
-  const RED = '#d7193c', DARK = '#1d2125';
+  const RED = '#d7193c', DARK = '#0a1630';
   const escX = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]);
 
   // Web-Mercator in Pixel bei Zoom z
@@ -50,7 +50,7 @@ const SHARE = (() => {
     g.fillStyle = '#fff'; g.textBaseline = 'alphabetic';
     fit(g, o.title, W - 80, 54, 700, FONT); g.fillText(o.title, 40, 70);
     g.fillStyle = '#ff5370'; fit(g, o.big, W - 80, 64, 700, FONT); g.fillText(o.big, 40, 140);
-    g.fillStyle = '#c9cdd1'; g.font = `500 26px ${FONT2}`; g.fillText(o.sub || '', 40, 176);
+    g.fillStyle = '#d3dbe8'; g.font = `500 26px ${FONT2}`; g.fillText(o.sub || '', 40, 176);
 
     // Karte
     const pts = o.pts, extra = o.pos ? [o.pos] : [];
@@ -104,10 +104,10 @@ const SHARE = (() => {
     const ele = o.ele, n = ele.length, es = o.eleStep || o.kmStep, top = PROFY + 46, bot = PROFY + PROFH - 34, L0 = 40, L1 = W - 40;
     let e0 = 1e9, e1 = -1e9; ele.forEach(e => { e0 = Math.min(e0, e); e1 = Math.max(e1, e); }); e0 = Math.max(0, e0 - 50); if (e1 - e0 < 100) e1 = e0 + 100;
     const X = km => L0 + km / o.total * (L1 - L0), Y = e => top + (bot - top) * (1 - (e - e0) / (e1 - e0));
-    g.fillStyle = '#c9cdd1'; g.font = `600 26px ${FONT}`; g.fillText(TX('Höhenprofil', 'Elevation profile'), L0, PROFY + 32);
+    g.fillStyle = '#d3dbe8'; g.font = `600 26px ${FONT}`; g.fillText(TX('Höhenprofil', 'Elevation profile'), L0, PROFY + 32);
     const st = Math.max(1, Math.floor(n / 1500));
     const prof = () => { g.beginPath(); g.moveTo(L0, bot); for (let i = 0; i < n; i += st) g.lineTo(X(i * es), Y(ele[i])); g.lineTo(X(o.total), Y(ele[n - 1])); g.lineTo(L1, bot); g.closePath(); };
-    prof(); g.fillStyle = '#3a4046'; g.fill();
+    prof(); g.fillStyle = '#24406f'; g.fill();
     if (o.km != null) { g.save(); g.beginPath(); g.rect(L0, top - 10, X(o.km) - L0, bot - top + 10); g.clip(); prof(); g.fillStyle = RED; g.fill(); g.restore(); }
     g.setLineDash([3, 5]); g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 2;
     (o.stops || []).forEach(s => { g.beginPath(); g.moveTo(X(s.km), top - 6); g.lineTo(X(s.km), bot); g.stroke(); });
@@ -115,12 +115,12 @@ const SHARE = (() => {
     if (o.km != null) { const x = X(o.km), ei = ele[Math.min(n - 1, Math.round(o.km / es))];
       g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(x, top - 8); g.lineTo(x, bot); g.stroke();
       g.beginPath(); g.arc(x, Y(ei), 9, 0, 7); g.fillStyle = '#fff'; g.fill(); }
-    g.fillStyle = '#aab0b6'; g.font = `500 22px ${FONT2}`; g.fillText('0', L0, bot + 28);
+    g.fillStyle = '#a9b6cc'; g.font = `500 22px ${FONT2}`; g.fillText('0', L0, bot + 28);
     g.textAlign = 'right'; g.fillText(o.profRight || '', L1, bot + 28); g.textAlign = 'left';
 
     // Fuß
     const fy0 = PROFY + PROFH;
-    g.fillStyle = '#2a2f34'; g.fillRect(0, fy0, W, HH - fy0);
+    g.fillStyle = '#132a55'; g.fillRect(0, fy0, W, HH - fy0);
     g.fillStyle = '#fff'; g.font = `500 28px ${FONT2}`;
     (o.foot || []).slice(0, 3).forEach((t, i) => { fit(g, t, W - 80, 28, 500, FONT2); g.fillText(t, 40, fy0 + 44 + i * 38); });
     return cv;
@@ -146,18 +146,18 @@ const SHARE = (() => {
     const s = document.createElement('style'); s.id = 'shareCss';
     s.textContent = `#shareDlg{position:fixed;inset:0;z-index:3000;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center}
 #shareDlg[hidden]{display:none}
-#shareDlg .sh{background:#1d2125;color:#fff;width:100%;max-width:560px;max-height:94vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+#shareDlg .sh{background:#0a1630;color:#fff;width:100%;max-width:560px;max-height:94vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 #shareDlg h2{margin:0 0 10px;font-size:22px;display:flex;justify-content:space-between;align-items:center}
 #shareDlg .x{background:none;border:0;color:#fff;font-size:30px;min-height:44px;min-width:44px;cursor:pointer}
-#shareDlg img{width:100%;border-radius:8px;display:block;background:#2a2f34;aspect-ratio:4/5}
-#shareDlg .ph{aspect-ratio:4/5;border-radius:8px;background:#2a2f34;display:flex;align-items:center;justify-content:center;color:#aab0b6}
-#shareDlg textarea{width:100%;box-sizing:border-box;margin-top:10px;min-height:150px;font:15px/1.4 inherit;font-family:inherit;background:#2a2f34;color:#fff;border:1px solid #3a4046;border-radius:8px;padding:10px}
+#shareDlg img{width:100%;border-radius:8px;display:block;background:#132a55;aspect-ratio:4/5}
+#shareDlg .ph{aspect-ratio:4/5;border-radius:8px;background:#132a55;display:flex;align-items:center;justify-content:center;color:#a9b6cc}
+#shareDlg textarea{width:100%;box-sizing:border-box;margin-top:10px;min-height:150px;font:15px/1.4 inherit;font-family:inherit;background:#132a55;color:#fff;border:1px solid #24406f;border-radius:8px;padding:10px}
 #shareDlg label{display:flex;gap:10px;align-items:center;margin-top:10px;font-size:16px}
 #shareDlg label input{width:22px;height:22px}
 #shareDlg .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-#shareDlg .btns button,#shareDlg .btns a{flex:1 1 auto;min-height:48px;border-radius:10px;border:0;background:#3a4046;color:#fff;font:600 17px inherit;font-family:inherit;padding:0 14px;display:flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer}
+#shareDlg .btns button,#shareDlg .btns a{flex:1 1 auto;min-height:48px;border-radius:10px;border:0;background:#24406f;color:#fff;font:600 17px inherit;font-family:inherit;padding:0 14px;display:flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer}
 #shareDlg .btns .main{background:${RED}}
-#shareDlg .hint{color:#aab0b6;font-size:14px;margin:10px 0 0}`;
+#shareDlg .hint{color:#a9b6cc;font-size:14px;margin:10px 0 0}`;
     document.head.appendChild(s);
   }
   function el() {
