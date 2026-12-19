@@ -43,6 +43,7 @@ header{background:var(--road);color:var(--roadink);padding-top:max(14px,env(safe
 .stat .num{font-size:clamp(26px,9.5vw,50px);font-size:min(50px,25cqi);white-space:nowrap;overflow:hidden}
 #delta.late{color:#ff6b80}#delta.early{color:#7ee2a5}
 #stale{font-size:14px;color:#ffb3bf}
+.stat .num{text-shadow:0 2px 10px rgba(0,0,0,.45)}
 .gpsrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:4px;font-size:15px;color:#d3dbe8}
 #gpsBtn{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);box-shadow:0 4px 14px rgba(0,0,0,.35);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;font-weight:600;padding:0 16px;min-height:38px;font-size:15px}
 #gpsBtn.on{background:var(--ok);border-color:var(--ok)}
@@ -249,9 +250,10 @@ input[type=email]:focus{border-color:var(--red);outline:0}
 .fdrop li b{font-weight:600}
 
 /* Look der Website (web/index.html): Nachtblau, Fotos als Hintergrund, Buttons angehoben */
-header{background:linear-gradient(180deg,rgba(6,13,31,.62) 0%,rgba(6,13,31,.8) 45%,rgba(6,13,31,.94) 100%),url(../img/abend.jpg) center 62%/cover #060d1f}
+header{background:linear-gradient(180deg,rgba(6,13,31,.66) 0%,rgba(6,13,31,.5) 50%,rgba(6,13,31,.38) 100%),url(../img/abend.jpg) center 70%/cover #060d1f}
 /* Höhenprofil auf leicht verschwommenem Foto (Milchglas wie der Kopf der Website) */
-.profbox{margin-top:8px;padding:6px 10px 4px;border-radius:16px;background:rgba(6,13,31,.28);border:1px solid rgba(255,255,255,.14);-webkit-backdrop-filter:blur(10px) saturate(1.1);backdrop-filter:blur(10px) saturate(1.1);box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.profbox{margin-top:8px;padding:6px 10px 4px;border-radius:16px;background:rgba(10,22,48,.42);border:1px solid rgba(255,255,255,.2);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2);box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 8px 24px rgba(0,0,0,.35)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.profbox{background:rgba(10,22,48,.72)}}
 .profbox #prof{margin-top:0;filter:drop-shadow(0 2px 6px rgba(0,0,0,.35))}
 /* angehobene Buttons und Karten */
 .row button,#grid button,#packGrid button,.chips button,.maprow button,#mic,#send,.licBuy,.kmrow button,.cards li button,.stop .sh button,#packEdit .pe button,.wizhead button{box-shadow:inset 0 0 0 1px var(--edge),0 1px 2px var(--sh),0 6px 16px var(--sh);transition:transform .12s,box-shadow .12s}
