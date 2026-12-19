@@ -6,6 +6,7 @@
 // und ist auch die Liste leer, bleibt die App frei.
 (() => {
   'use strict';
+  const TX = window.TX || (d => d);
   const LS = 'tonttu-license', REQ = 'tonttu-license-req', RECHECK = 3 * 864e5;
   const proxy = () => { let p = ''; try { p = JSON.parse(localStorage.getItem('ucbuddy-settings-v1') || '{}').proxy || ''; } catch (e) {}
     return String(p || (typeof TONTTU_PROXY === 'string' && TONTTU_PROXY) || (typeof TONTTU_LICENSE_SERVER === 'string' ? TONTTU_LICENSE_SERVER : '')).trim().replace(/\/+$/, ''); };
@@ -32,6 +33,7 @@
   const tellName = n => { if (n) try { window.dispatchEvent(new CustomEvent('tonttu-name', { detail: n })); } catch (e) {} };
   const get = () => { try { return JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) { return null; } };
   const put = v => { try { v ? localStorage.setItem(LS, JSON.stringify(v)) : localStorage.removeItem(LS); } catch (e) {} };
+  const LANG = () => (window.I18N && I18N.lang) || 'de'; // Sprache der Willkommens-Mail
   const isAndroid = /Android/i.test(navigator.userAgent);
   // Android-Chrome bietet die Installation per Knopf an; iPhone nur über Teilen › Zum Home-Bildschirm
   let installEv = null, showInstall = () => {};
@@ -73,13 +75,13 @@
   }
 
   const WHY = {
-    unknown: 'Diesen Code gibt es nicht. Bitte prüf die Schreibweise.',
-    'other-device': 'Dieser Code ist schon auf einem anderen Gerät freigeschaltet. Für ein neues Gerät melde dich bitte bei uns.',
-    revoked: 'Dieser Code ist gesperrt.',
-    released: 'Dein Code wurde für ein neues Gerät freigegeben. Ist das hier dein neues Gerät, gib den Code einfach nochmal ein.',
-    clock: 'Die Uhrzeit auf deinem Gerät weicht stark ab. Stell sie bitte auf automatisch und versuch es nochmal.',
-    signature: 'Die Freischaltung hat nicht geklappt. Bitte versuch es nochmal.',
-    expired: 'Dein Testzeitraum ist abgelaufen. Gib einen neuen Testcode oder deinen Freischaltcode ein.',
+    unknown: TX('Diesen Code gibt es nicht. Bitte prüf die Schreibweise.', 'This code does not exist. Please check the spelling.'),
+    'other-device': TX('Dieser Code ist schon auf einem anderen Gerät freigeschaltet. Für ein neues Gerät melde dich bitte bei uns.', 'This code is already activated on another device. For a new device, please get in touch with us.'),
+    revoked: TX('Dieser Code ist gesperrt.', 'This code has been blocked.'),
+    released: TX('Dein Code wurde für ein neues Gerät freigegeben. Ist das hier dein neues Gerät, gib den Code einfach nochmal ein.', 'Your code has been released for a new device. If this is your new device, just enter the code again.'),
+    clock: TX('Die Uhrzeit auf deinem Gerät weicht stark ab. Stell sie bitte auf automatisch und versuch es nochmal.', 'The time on your device is far off. Please set it to automatic and try again.'),
+    signature: TX('Die Freischaltung hat nicht geklappt. Bitte versuch es nochmal.', 'Activation did not work. Please try again.'),
+    expired: TX('Dein Testzeitraum ist abgelaufen. Gib einen neuen Testcode oder deinen Freischaltcode ein.', 'Your trial has ended. Enter a new trial code or your activation code.'),
   };
 
   // ---------- Einstiegsseite ----------
@@ -88,52 +90,64 @@
     if (!gate) {
       gate = document.createElement('div');
       gate.id = 'lic'; gate.setAttribute('role', 'dialog'); gate.setAttribute('aria-modal', 'true'); gate.setAttribute('aria-labelledby', 'licT');
-      const contact = CONTACT ? (/@/.test(CONTACT) && !/^https?:/.test(CONTACT) ? `<a href="mailto:${CONTACT}">${CONTACT}</a>` : `<a href="${CONTACT}" target="_blank" rel="noopener">hier</a>`) : 'beim Verkäufer';
+      const contact = CONTACT ? (/@/.test(CONTACT) && !/^https?:/.test(CONTACT) ? `<a href="mailto:${CONTACT}">${CONTACT}</a>` : `<a href="${CONTACT}" target="_blank" rel="noopener">${TX('hier', 'here')}</a>`) : TX('beim Verkäufer', 'with the seller');
       const inApp = standalone();
       gate.innerHTML = `<div class="wrap">
         <img src="icons/icon-192.png" alt="" width="72" height="72" class="licLogo">
-        <h2 id="licT">${inApp ? 'Tonttu Cycling freischalten' : 'Willkommen bei Tonttu Cycling'}</h2>
+        <h2 id="licT">${inApp ? TX('Tonttu Cycling freischalten', 'Activate Tonttu Cycling') : TX('Willkommen bei Tonttu Cycling', 'Welcome to Tonttu Cycling')}</h2>
         <section id="licInst"${inApp ? ' hidden' : ''}>
-          <p>Tonttu gibt es nicht im App Store oder bei Google Play. Du installierst die App direkt von dieser Seite, das dauert eine Minute.</p>
-          <div class="licSeg" role="group" aria-label="Dein Handy"><button type="button" data-os="ios">iPhone</button><button type="button" data-os="android">Android</button></div>
+          <p>${TX('Tonttu gibt es nicht im App Store oder bei Google Play. Du installierst die App direkt von dieser Seite, das dauert eine Minute.', 'Tonttu is not in the App Store or on Google Play. You install the app straight from this page, it takes a minute.')}</p>
+          <div class="licSeg" role="group" aria-label="${TX('Dein Handy', 'Your phone')}"><button type="button" data-os="ios">iPhone</button><button type="button" data-os="android">Android</button></div>
           <div data-for="ios">
             <ol class="licSteps">
+${TX(`
               <li>Öffne diese Seite in <b>Safari</b>. Kommst du aus WhatsApp, Instagram oder Mail, tippe dort zuerst auf „In Safari öffnen“.</li>
               <li>Tippe unten auf das <b>Teilen-Symbol</b> (Quadrat mit Pfeil nach oben). Siehst du es nicht, tippe zuerst auf <b>•••</b>.</li>
               <li>Wähle <b>„Zum Home-Bildschirm“</b>. Eventuell musst du dafür in der Liste nach unten scrollen.</li>
               <li>Tippe oben rechts auf <b>„Hinzufügen“</b>.</li>
-              <li>Öffne Tonttu über das neue Symbol auf deinem Home-Bildschirm und gib dort deinen Code ein.</li>
+              <li>Öffne Tonttu über das neue Symbol auf deinem Home-Bildschirm und gib dort deinen Code ein.</li>`, `
+              <li>Open this page in <b>Safari</b>. If you come from WhatsApp, Instagram or Mail, first tap “Open in Safari” there.</li>
+              <li>Tap the <b>Share icon</b> at the bottom (square with an arrow pointing up). If you can’t see it, tap <b>•••</b> first.</li>
+              <li>Choose <b>“Add to Home Screen”</b>. You may have to scroll down the list.</li>
+              <li>Tap <b>“Add”</b> at the top right.</li>
+              <li>Open Tonttu from the new icon on your home screen and enter your code there.</li>`)}
             </ol>
-            <p class="licNote"><b>Wichtig:</b> Schalte Tonttu erst in der installierten App frei, nicht hier in Safari. Das iPhone trennt beide, eine Freischaltung in Safari gilt nicht für das Symbol.</p>
+            <p class="licNote">${TX('<b>Wichtig:</b> Schalte Tonttu erst in der installierten App frei, nicht hier in Safari. Das iPhone trennt beide, eine Freischaltung in Safari gilt nicht für das Symbol.', '<b>Important:</b> Activate Tonttu in the installed app, not here in Safari. The iPhone keeps the two apart, an activation in Safari does not count for the icon.')}</p>
           </div>
           <div data-for="android" hidden>
-            <div class="row" id="licInstRow" hidden><button type="button" class="main" id="licInstBtn">Jetzt installieren</button></div>
+            <div class="row" id="licInstRow" hidden><button type="button" class="main" id="licInstBtn">${TX('Jetzt installieren', 'Install now')}</button></div>
             <ol class="licSteps">
+${TX(`
               <li>Öffne diese Seite in <b>Chrome</b>. Kommst du aus WhatsApp oder Instagram, tippe dort auf ⋮ und „In Chrome öffnen“.</li>
               <li>Tippe oben rechts auf <b>⋮</b> (drei Punkte).</li>
               <li>Wähle <b>„App installieren“</b> oder <b>„Zum Startbildschirm hinzufügen“</b>.</li>
               <li>Bestätige mit <b>„Installieren“</b>.</li>
-              <li>Öffne Tonttu über das neue Symbol und gib deinen Code ein. Du kannst ihn auch gleich hier unten eingeben, die App übernimmt ihn.</li>
+              <li>Öffne Tonttu über das neue Symbol und gib deinen Code ein. Du kannst ihn auch gleich hier unten eingeben, die App übernimmt ihn.</li>`, `
+              <li>Open this page in <b>Chrome</b>. If you come from WhatsApp or Instagram, tap ⋮ there and “Open in Chrome”.</li>
+              <li>Tap <b>⋮</b> (three dots) at the top right.</li>
+              <li>Choose <b>“Install app”</b> or <b>“Add to Home screen”</b>.</li>
+              <li>Confirm with <b>“Install”</b>.</li>
+              <li>Open Tonttu from the new icon and enter your code. You can also enter it right here below, the app will take it over.</li>`)}
             </ol>
           </div>
-          <p class="licDone" role="status" hidden>Installiert. Öffne Tonttu jetzt über das neue Symbol.</p>
-          <div class="row" id="licSkipRow"><button type="button" id="licSkip">Ohne Installation hier freischalten</button></div>
+          <p class="licDone" role="status" hidden>${TX('Installiert. Öffne Tonttu jetzt über das neue Symbol.', 'Installed. Now open Tonttu from the new icon.')}</p>
+          <div class="row" id="licSkipRow"><button type="button" id="licSkip">${TX('Ohne Installation hier freischalten', 'Activate here without installing')}</button></div>
         </section>
         <section id="licCode">
-          <h3 class="sec">Freischalten</h3>
-          <div class="licSeg" id="licKind" role="group" aria-label="Version"><button type="button" data-k="t">14-Tage-Test</button><button type="button" data-k="v">Vollversion</button></div>
+          <h3 class="sec">${TX('Freischalten', 'Activate')}</h3>
+          <div class="licSeg" id="licKind" role="group" aria-label="Version"><button type="button" data-k="t">${TX('14-Tage-Test', '14-day trial')}</button><button type="button" data-k="v">${TX('Vollversion', 'Full version')}</button></div>
           <p id="licIntro"></p>
           <form id="licF" autocomplete="off">
-            <label for="licName" class="licLab">Wie darf ich dich nennen?</label>
-            <input id="licName" type="text" autocomplete="given-name" autocapitalize="words" maxlength="40" placeholder="z. B. Christian">
-            <label for="licMail" class="licLab" id="licMailLab">Deine E-Mail-Adresse</label>
-            <input id="licMail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="120" placeholder="name@beispiel.de">
-            <label for="licIn" class="licLab">Freischaltcode</label>
+            <label for="licName" class="licLab">${TX('Wie darf ich dich nennen?', 'What should I call you?')}</label>
+            <input id="licName" type="text" autocomplete="given-name" autocapitalize="words" maxlength="40" placeholder="${TX('z. B. Christian', 'e.g. Chris')}">
+            <label for="licMail" class="licLab" id="licMailLab">${TX('Deine E-Mail-Adresse', 'Your email address')}</label>
+            <input id="licMail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="120" placeholder="${TX('name@beispiel.de', 'name@example.com')}">
+            <label for="licIn" class="licLab">${TX('Freischaltcode', 'Activation code')}</label>
             <input id="licIn" type="text" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX" maxlength="20" aria-describedby="licErr">
             <p id="licErr" class="err" role="alert"></p>
-            <div class="row"><button type="submit" class="main" id="licGo">Freischalten</button>${BUY ? `<a class="licBuy" href="${BUY}" target="_blank" rel="noopener">Code kaufen</a>` : ''}</div>
+            <div class="row"><button type="submit" class="main" id="licGo">${TX('Freischalten', 'Activate')}</button>${BUY ? `<a class="licBuy" href="${BUY}" target="_blank" rel="noopener">${TX('Code kaufen', 'Buy a code')}</a>` : ''}</div>
           </form>
-          <p class="hint">Neues Handy? Melde dich ${contact}, dann geben wir deinen Code für das neue Gerät frei. Ohne Internet startet Tonttu nach der Freischaltung trotzdem.</p>
+          <p class="hint">${TX(`Neues Handy? Melde dich ${contact}, dann geben wir deinen Code für das neue Gerät frei. Ohne Internet startet Tonttu nach der Freischaltung trotzdem.`, `New phone? Get in touch ${contact} and we will release your code for the new device. Once activated, Tonttu also starts without internet.`)}</p>
         </section>
       </div>`;
       document.body.appendChild(gate);
@@ -168,9 +182,10 @@
   function applyMode() {
     if (!gate) return; const t = testMode();
     gate.querySelectorAll('[data-k]').forEach(x => x.setAttribute('aria-pressed', x.dataset.k === kind));
-    gate.querySelector('#licIntro').textContent = (kind === 't' ? 'Mit einem Testcode nutzt du Tonttu 14 Tage lang mit allen Funktionen. ' : 'Mit der Vollversion nutzt du Tonttu ohne Ablauf. ')
-      + `Gib deinen Namen, deine E-Mail-Adresse und deinen ${kind === 't' ? 'Testcode' : 'Freischaltcode'} ein.${t ? '' : ' Der Code gilt danach für dieses Gerät.'}`;
-    gate.querySelector('#licIn').previousElementSibling.textContent = kind === 't' ? 'Testcode' : 'Freischaltcode';
+    const word = kind === 't' ? TX('Testcode', 'trial code') : TX('Freischaltcode', 'activation code');
+    gate.querySelector('#licIntro').textContent = (kind === 't' ? TX('Mit einem Testcode nutzt du Tonttu 14 Tage lang mit allen Funktionen. ', 'With a trial code you can use Tonttu for 14 days with all features. ') : TX('Mit der Vollversion nutzt du Tonttu ohne Ablauf. ', 'With the full version you can use Tonttu with no time limit. '))
+      + TX(`Gib deinen Namen, deine E-Mail-Adresse und deinen ${word} ein.${t ? '' : ' Der Code gilt danach für dieses Gerät.'}`, `Enter your name, your email address and your ${word}.${t ? '' : ' The code will then be tied to this device.'}`);
+    gate.querySelector('#licIn').previousElementSibling.textContent = kind === 't' ? TX('Testcode', 'Trial code') : TX('Freischaltcode', 'Activation code');
   }
   // Hinweis in den letzten 3 Tagen eines Testcodes, einmal am Tag
   function note() {
@@ -179,7 +194,7 @@
     if (d > 3 || localStorage.getItem('tonttu-license-note') === today) return;
     try { localStorage.setItem('tonttu-license-note', today); } catch (e) {}
     const b = document.createElement('div'); b.id = 'licNote'; b.setAttribute('role', 'status');
-    b.innerHTML = `<span>Dein Testzeitraum endet ${d <= 1 ? 'morgen' : `in ${d} Tagen`}.</span><button type="button" aria-label="Schließen">×</button>`;
+    b.innerHTML = `<span>${TX(`Dein Testzeitraum endet ${d <= 1 ? 'morgen' : `in ${d} Tagen`}.`, `Your trial ends ${d <= 1 ? 'tomorrow' : `in ${d} days`}.`)}</span><button type="button" aria-label="${TX('Schließen', 'Close')}">×</button>`;
     b.querySelector('button').onclick = () => b.remove(); document.body.appendChild(b); setTimeout(() => b.remove(), 12000);
   }
   // Ablauf auch bei laufender App erkennen (App bleibt oft tagelang offen)
@@ -190,11 +205,11 @@
 
   async function activate(input, mailIn, nameIn) {
     const code = norm(input), email = String(mailIn || '').trim().toLowerCase(), name = cleanName(nameIn), btn = gate.querySelector('#licGo');
-    if (!name) { gate.querySelector('#licName').focus(); return err('Bitte sag mir, wie ich dich nennen darf.'); }
+    if (!name) { gate.querySelector('#licName').focus(); return err(TX('Bitte sag mir, wie ich dich nennen darf.', 'Please tell me what to call you.')); }
     // Testphase: ohne Server käme die Adresse nirgends an, darum dort ohne E-Mail
-    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) { gate.querySelector('#licMail').focus(); return err('Bitte gib deine E-Mail-Adresse ein.'); }
-    if (code.length !== 12) return err('Der Code hat 12 Zeichen, zum Beispiel ABCD-EFGH-JKLM.');
-    btn.disabled = true; btn.textContent = 'Prüfe …'; err('');
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) { gate.querySelector('#licMail').focus(); return err(TX('Bitte gib deine E-Mail-Adresse ein.', 'Please enter your email address.')); }
+    if (code.length !== 12) return err(TX('Der Code hat 12 Zeichen, zum Beispiel ABCD-EFGH-JKLM.', 'The code has 12 characters, for example ABCD-EFGH-JKLM.'));
+    btn.disabled = true; btn.textContent = TX('Prüfe …', 'Checking …'); err('');
     try {
       if (testMode()) {
         const h = await testHash(code), t = testEntry(h); if (!t) return err(WHY.unknown);
@@ -204,15 +219,15 @@
         const exp = t.days ? keep || Date.now() + t.days * 864e5 : 0;
         put({ code: fmt(code), email, name, test: true, at: Date.now(), exp }); hide(); tellName(name); note();
         // E-Mail beim Code im Lizenzspeicher ablegen, wenn der Dienst-Server ihn hat (sonst egal)
-        if (proxy()) post('/v1/license/mail', { code, email, name }).catch(() => {});
+        if (proxy()) post('/v1/license/mail', { code, email, name, lang: LANG() }).catch(() => {});
         return;
       }
       const { k, ts, sig } = await sign('activate', code);
-      const j = await post('/v1/license/activate', { code, email, name, pub: k.pub, ts, sig });
-      if (!j.ok) return err(WHY[j.reason] || 'Die Freischaltung hat nicht geklappt.');
+      const j = await post('/v1/license/activate', { code, email, name, lang: LANG(), pub: k.pub, ts, sig });
+      if (!j.ok) return err(WHY[j.reason] || TX('Die Freischaltung hat nicht geklappt.', 'Activation did not work.'));
       put({ code: fmt(code), email, name, dev: k.dev, at: Date.now(), checked: Date.now(), exp: j.exp || 0 }); hide(); tellName(name); note();
-    } catch (e) { err(navigator.onLine ? 'Der Server antwortet gerade nicht. Bitte versuch es gleich nochmal.' : 'Keine Internetverbindung. Zum Freischalten brauchst du einmal Internet.'); }
-    finally { btn.disabled = false; btn.textContent = 'Freischalten'; }
+    } catch (e) { err(navigator.onLine ? TX('Der Server antwortet gerade nicht. Bitte versuch es gleich nochmal.', 'The server is not responding right now. Please try again in a moment.') : TX('Keine Internetverbindung. Zum Freischalten brauchst du einmal Internet.', 'No internet connection. You need internet once to activate.')); }
+    finally { btn.disabled = false; btn.textContent = TX('Freischalten', 'Activate'); }
   }
 
   async function recheck(l) {
@@ -234,8 +249,8 @@
     } catch (e) { /* Server gerade weg: beim nächsten Start nochmal */ }
   }
 
-  const MAILMSG = 'Bitte hinterlege einmal deine E-Mail-Adresse. Dein Code ist schon eingetragen, tippe danach auf „Freischalten“.';
-  const NAMEMSG = 'Neu: Sag mir, wie ich dich nennen darf. Dann spreche ich dich in den Ansagen mit deinem Namen an. Dein Code ist schon eingetragen, tippe danach auf „Freischalten“.';
+  const MAILMSG = TX('Bitte hinterlege einmal deine E-Mail-Adresse. Dein Code ist schon eingetragen, tippe danach auf „Freischalten“.', 'Please add your email address once. Your code is already filled in, then tap “Activate”.');
+  const NAMEMSG = TX('Neu: Sag mir, wie ich dich nennen darf. Dann spreche ich dich in den Ansagen mit deinem Namen an. Dein Code ist schon eingetragen, tippe danach auf „Freischalten“.', 'New: tell me what to call you. Then I will use your name in the announcements. Your code is already filled in, then tap “Activate”.');
   // Bisher ohne E-Mail oder Namen freigeschaltet: Einstiegsseite einmal zeigen, Code und E-Mail sind vorbelegt
   const missing = l => !l.email ? MAILMSG : !l.name ? NAMEMSG : '';
   const askAgain = (l, msg) => { lastCode = l.code; lastMail = l.email || ''; return show(msg); };
@@ -253,14 +268,14 @@
       return;
     }
     if (TEST.length) { // Testphase: gültig, solange der Code in der Liste steht (eine Server-Freischaltung bleibt gültig)
-      if (l && isOver(l)) { lastCode = l.code; lastMail = l.email || ''; lastName = l.name || ''; put(null); return show('Dein Testzeitraum ist abgelaufen. Gib deinen Testcode noch einmal ein, dann geht es 14 Tage weiter.'); }
+      if (l && isOver(l)) { lastCode = l.code; lastMail = l.email || ''; lastName = l.name || ''; put(null); return show(TX('Dein Testzeitraum ist abgelaufen. Gib deinen Testcode noch einmal ein, dann geht es 14 Tage weiter.', 'Your trial has ended. Enter your trial code once more to continue for another 14 days.')); }
       const t = l && l.test ? testEntry(await testHash(l.code)) : null;
       // Code ist inzwischen ein 14-Tage-Testcode: einmal neu eingeben, dann läuft die Zeit
-      if (t && t.days && !l.exp) { lastCode = l.code; lastMail = l.email || ''; lastName = l.name || ''; put(null); return show('Neu: Tonttu gibt es jetzt als 14-Tage-Test und als Vollversion. Gib deinen Code bitte noch einmal ein.'); }
+      if (t && t.days && !l.exp) { lastCode = l.code; lastMail = l.email || ''; lastName = l.name || ''; put(null); return show(TX('Neu: Tonttu gibt es jetzt als 14-Tage-Test und als Vollversion. Gib deinen Code bitte noch einmal ein.', 'New: Tonttu now comes as a 14-day trial and as a full version. Please enter your code once more.')); }
       if (l && (!l.test || t) && missing(l)) return askAgain(l, missing(l));
       if (l && (!l.test || t)) { hide(); return note(); }
       if (l) put(null);
-      return show(l && l.test ? 'Dieser Testcode gilt nicht mehr.' : '');
+      return show(l && l.test ? TX('Dieser Testcode gilt nicht mehr.', 'This trial code is no longer valid.') : '');
     }
     hide();
   }

@@ -404,15 +404,15 @@ async function hours(url, env) {
 //   NOTIFY_TO              Hinweis-Mail bei jeder neuen Anmeldung mit einem Code an diese Adresse (Standard siehe notifyTo, "off" = keine)
 //
 // Wege:
-//   POST /v1/license/activate { code, email, name, pub, ts, sig } -> { ok, code, dev } | { ok:false, reason } (E-Mail und Name landen beim Code)
+//   POST /v1/license/activate { code, email, name, lang, pub, ts, sig } -> { ok, code, dev } | { ok:false, reason } (E-Mail, Name und Sprache landen beim Code)
 //   POST /v1/license/check    { code, ts, sig }      -> { ok } | { ok:false, reason }
 //   POST /v1/license/claim    { pub, ts, sig }       -> { ok, code } wenn für dieses Gerät bezahlt wurde (Stripe client_reference_id)
-//   POST /v1/license/mail     { code, email, name }  -> { ok } E-Mail und Name zum Code ablegen (Testphase, ohne Bindung)
+//   POST /v1/license/mail     { code, email, name, lang } -> { ok } E-Mail, Name und Sprache zum Code ablegen (Testphase, ohne Bindung)
 //   POST /v1/license/resend   { email }              -> { ok } schickt die Codes zu dieser Adresse nochmal (höchstens alle 10 Minuten)
 //   POST /v1/stripe/webhook                          -> Stripe-Ereignisse: Zahlung -> Code + E-Mail, Erstattung/Rückbuchung -> Code sperren
 //   Verwaltung, mit Kopfzeile Authorization: Bearer <ADMIN_TOKEN>:
 //   GET  /v1/admin/codes                    -> { codes: [{ code, s, note, email, name, made, bound, moves }] }
-//   POST /v1/admin/welcome { email, name }   -> { ok } Willkommens-Mail als Test schicken
+//   POST /v1/admin/welcome { email, name, lang } -> { ok } Willkommens-Mail als Test schicken (lang 'de'/'en', leer = beide)
 //   POST /v1/admin/codes { n, note, email, name, days } -> { codes: ["ABCD-EFGH-JKLM", …], mailed } (mit email: Codes gehen per E-Mail raus, mit name: „Hallo Name,“)
 //   POST /v1/admin/import { codes, note, days }   -> { added, skipped } vorhandene Codes übernehmen (z. B. die Testcodes)
 //   days > 0 = Testcode: läuft so viele Tage ab der ersten Freischaltung (exp), danach reason 'expired'.
@@ -458,7 +458,7 @@ const kvKey = code => 'c:' + normCode(code);
 async function load(env, code) { const v = await env.LICENSES.get(kvKey(code)); return v ? JSON.parse(v) : null; }
 async function store(env, rec) {
   // Metadaten fürs Auflisten, ohne jeden Eintrag einzeln zu lesen
-  await env.LICENSES.put(kvKey(rec.code), JSON.stringify(rec), { metadata: { s: rec.s, note: rec.note || '', email: rec.email || '', name: rec.name || '', made: rec.made, bound: rec.bound || 0, moves: rec.moves || 0, src: rec.src || '', days: rec.days || 0, exp: rec.exp || 0 } });
+  await env.LICENSES.put(kvKey(rec.code), JSON.stringify(rec), { metadata: { s: rec.s, note: rec.note || '', email: rec.email || '', name: rec.name || '', made: rec.made, bound: rec.bound || 0, moves: rec.moves || 0, src: rec.src || '', days: rec.days || 0, exp: rec.exp || 0, lang: rec.lang || '' } });
 }
 
 async function activate(b, env, ctx) {
@@ -473,10 +473,10 @@ async function activate(b, env, ctx) {
   if (expired(rec)) return { ok: false, reason: 'expired' };
   const dev = await devId(pub);
   if (rec.s === 'bound' && rec.dev !== dev) return { ok: false, reason: 'other-device' };
-  if (rec.s === 'bound') { await setMail(env, rec, b.email, true, b.name); await welcome(env, rec, ctx); return { ok: true, code: fmtCode(code), dev, exp: rec.exp || 0 }; } // E-Mail nachtragen
+  if (rec.s === 'bound') { await setMail(env, rec, b.email, true, b.name, b.lang); await welcome(env, rec, ctx); return { ok: true, code: fmtCode(code), dev, exp: rec.exp || 0 }; } // E-Mail nachtragen
   Object.assign(rec, { s: 'bound', dev, pub, bound: Date.now() });
   if (rec.days > 0 && !rec.exp) rec.exp = rec.bound + rec.days * DAY; // Testzeit läuft ab der ersten Freischaltung
-  await setMail(env, rec, b.email, false, b.name);
+  await setMail(env, rec, b.email, false, b.name, b.lang);
   await store(env, rec);
   await welcome(env, rec, ctx);
   await notifyNew(env, rec, ctx);
@@ -527,7 +527,7 @@ async function admin(req, path, env) {
   if (path === '/v1/admin/welcome' && req.method === 'POST') { // Testversand der Willkommens-Mail, ohne die Adresse als „bekommen“ zu markieren
     if (!mailOk(b.email)) throw bad('E-Mail fehlt');
     if (!env.RESEND_KEY) throw bad('RESEND_KEY fehlt (GitHub-Secret RESEND_KEY anlegen, dann „Worker bereitstellen“ laufen lassen)', 501);
-    return { ok: await sendWelcome(env, normMail(b.email), cleanName(b.name)) };
+    return { ok: await sendWelcome(env, normMail(b.email), cleanName(b.name), b.lang) };
   }
   const rec = await load(env, b.code);
   if (!rec) throw bad('Code unbekannt', 404);
@@ -551,7 +551,7 @@ export async function license(req, path, env, ctx) {
   if (path === '/v1/license/mail') { // Testphase ohne Gerätebindung: E-Mail zum Code ablegen
     const rec = normCode(b.code).length === 12 ? await load(env, b.code) : null;
     if (!rec || rec.s === 'off' || !mailOk(b.email)) return { ok: false };
-    await setMail(env, rec, b.email, true, b.name); await welcome(env, rec, ctx); await notifyNew(env, rec, ctx); return { ok: true };
+    await setMail(env, rec, b.email, true, b.name, b.lang); await welcome(env, rec, ctx); await notifyNew(env, rec, ctx); return { ok: true };
   }
   throw bad('not found', 404);
 }
@@ -570,11 +570,14 @@ async function mkCode(env, extra) {
 // Name, mit dem wir die Person ansprechen („Wie sollen wir dich nennen?“ in der App, sonst aus Stripe)
 export const cleanName = s => String(s || '').replace(/[<>"\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
 // Letzte angegebene E-Mail und letzter Name gelten (wer den Code gerade hat); alle Adressen bleiben für „Codes nochmal schicken“ verknüpft
-async function setMail(env, rec, email, save, name) {
-  const n = cleanName(name), m = mailOk(email) ? normMail(email) : '';
-  const newMail = m && m !== rec.email, newName = n && n !== rec.name;
-  if (!newMail && !newName) return;
+// Sprache der App ('de' oder 'en'), aus der die Freischaltung kommt: Willkommens-Mail nur in dieser Sprache
+const cleanLang = l => (l === 'de' || l === 'en' ? l : '');
+async function setMail(env, rec, email, save, name, lang) {
+  const n = cleanName(name), m = mailOk(email) ? normMail(email) : '', l = cleanLang(lang);
+  const newMail = m && m !== rec.email, newName = n && n !== rec.name, newLang = l && l !== rec.lang;
+  if (!newMail && !newName && !newLang) return;
   if (newName) rec.name = n;
+  if (newLang) rec.lang = l;
   if (newMail) { rec.email = m; await addMail(env, m, rec.code); }
   if (save) await store(env, rec);
 }
@@ -615,13 +618,14 @@ const replyTo = env => { const r = env.REPLY_TO === undefined ? 'christianmuck@g
 // Geht einmal pro E-Mail-Adresse raus, sobald ein Code zum ersten Mal mit dieser Adresse freigeschaltet
 // (oder in der Testphase gemeldet) wird. Die Anleitung hängt als PDF an; Resend holt sie selbst von GUIDE_URL.
 // Immer derselbe lockere Text, mit dem Namen aus „Wie darf ich dich nennen?“ in der Anrede („Hi Ben,“).
+// Sprache wie in der App (lang 'de' oder 'en'); ohne bekannte Sprache (ältere App) beide Teile.
 const GUIDE_FILE = 'Tonttu-Cycling-Anleitung-DE-EN.pdf';
 const guideUrl = env => env.GUIDE_URL || (env.APP_URL || 'https://christianmuck78.github.io/tonttu-cycling/').replace(/\/?$/, '/') + 'anleitung/' + GUIDE_FILE;
-export function welcomeText(name, guide) {
-  const n = cleanName(name), sp = n ? ' ' + n : '';
-  return { subject: `Willkommen bei Tonttu Cycling${n ? ', ' + n : ''}! 🚴 / Welcome!`, text: `Hi${sp},
+export function welcomeText(name, guide, lang) {
+  const n = cleanName(name), sp = n ? ' ' + n : '', l = cleanLang(lang);
+  const de = `Hi${sp},
 
-schön, dass du dabei bist! Im Anhang findest du unsere Anleitung als PDF. Darin steht, wie du Tonttu einrichtest, was du in den Einstellungen alles anpassen kannst und wie dir Overview, Burn it! und Refill im Rennen helfen. Deutsch zuerst, Englisch ab Seite 13.
+schön, dass du dabei bist! Im Anhang findest du unsere Anleitung als PDF. Darin steht, wie du Tonttu einrichtest, was du in den Einstellungen alles anpassen kannst und wie dir Overview, Burn it! und Refill im Rennen helfen.${l ? '' : ' Deutsch zuerst, Englisch ab Seite 13.'}
 
 Unser Tipp: Spiel dein nächstes Rennen vorher einmal im Testmodus durch (⚙ › Testmodus) und tipp danach auf „Rennverlauf löschen“.
 
@@ -630,25 +634,25 @@ Fragen oder Ideen? Antworte einfach auf diese Mail.
 Gute Beine und viel Spaß!
 Dein Tonttu-Cycling-Team
 
-Die Anleitung gibt es auch hier: ${guide}
-
----
-
-Hi${sp},
+Die Anleitung gibt es auch hier: ${guide}`;
+  const en = `Hi${sp},
 
 great to have you on board! Attached is our guide as a PDF: how to set up Tonttu, what you can adjust in the settings and how Overview, Burn it! and Refill help you during a race. The English part starts on page 13.
 
-Our tip: rehearse your next race once in test mode (⚙ › Testmodus), then tap „Rennverlauf löschen“ (clear race history).
+Our tip: rehearse your next race once in test mode (⚙ › ${l ? 'Test mode' : 'Testmodus'}), then tap ${l ? '“Clear race history”' : '„Rennverlauf löschen“ (clear race history)'}.
 
 Questions or ideas? Just reply to this email.
 
 Strong legs and have fun!
 Your Tonttu Cycling team
 
-The guide is also available here: ${guide}` };
+The guide is also available here: ${guide}`;
+  if (l === 'de') return { subject: `Willkommen bei Tonttu Cycling${n ? ', ' + n : ''}! 🚴`, text: de };
+  if (l === 'en') return { subject: `Welcome to Tonttu Cycling${n ? ', ' + n : ''}! 🚴`, text: en };
+  return { subject: `Willkommen bei Tonttu Cycling${n ? ', ' + n : ''}! 🚴 / Welcome!`, text: de + '\n\n---\n\n' + en };
 }
-async function sendWelcome(env, to, name) {
-  const guide = guideUrl(env), { subject, text } = welcomeText(name, guide);
+async function sendWelcome(env, to, name, lang) {
+  const guide = guideUrl(env), { subject, text } = welcomeText(name, guide, lang);
   const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const html = `<div style="font:16px/1.5 system-ui,sans-serif;max-width:560px">${esc(text).replace(/^---$/m, '<hr style="border:0;border-top:1px solid #ccc;margin:24px 0">').replace(/(https:\/\/\S+)/g, '<a href="$1">$1</a>').replace(/\n/g, '<br>')}</div>`;
   const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json' },
@@ -663,7 +667,7 @@ export function notifyText(rec) {
 Name:   ${rec.name || '–'}
 E-Mail: ${rec.email || '–'}
 Code:   ${rec.code}
-Art:    ${art}${rec.note ? `\nNotiz:  ${rec.note}` : ''}
+Art:    ${art}${rec.lang ? `\nSprache: ${rec.lang === 'en' ? 'Englisch' : 'Deutsch'}` : ''}${rec.note ? `\nNotiz:  ${rec.note}` : ''}
 Zeit:   ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 // Standardadresse steht hier, weil die automatische Bereitstellung nur den Code hochlädt (wrangler.toml wird dort nicht genutzt).
@@ -686,7 +690,7 @@ async function welcome(env, rec, ctx) {
   const k = 'w:' + rec.email;
   const job = (async () => {
     if (await env.LICENSES.get(k)) return; // schon bekommen (auch mit einem anderen Code oder nach Gerätewechsel)
-    if (await sendWelcome(env, rec.email, rec.name)) await env.LICENSES.put(k, String(Date.now()));
+    if (await sendWelcome(env, rec.email, rec.name, rec.lang)) await env.LICENSES.put(k, String(Date.now()));
   })().catch(() => {});
   if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(job); else await job;
 }

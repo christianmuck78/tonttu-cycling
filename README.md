@@ -9,6 +9,8 @@ Begleiter für lange Radrennen und Brevets, als installierbare Web-App: https://
 - intervals.icu (optional): Gewicht/Größe holen und den Verbrauch aus den eigenen langen Fahrten kalibrieren.
 - Refill: Wasser (auch Trinkbrunnen, Toiletten mit Trinkwasser und Refill-Stationen, diese auch von der Karte von morgen), Bäckereien, Metzgereien, Imbisse, Restaurants, Tankstellen u. a. bis 300 m neben der Strecke aus OpenStreetMap, einmal geladen und offline verfügbar, mit Karte und Öffnungszeit bei Ankunft.
 
+Sprache: Deutsch oder Englisch, ohne eigene Wahl wie das Handy (⚙ › Allgemein › Sprache). Texte stehen im Code als `TX('Deutsch', 'English')` (`js/i18n.js`), statische Texte in `index.html` über `data-en`. Neue Texte immer in beiden Sprachen anlegen, auch in `js/news.js`. Die Willkommens-Mail kommt in der Sprache, in der freigeschaltet wurde.
+
 Alle Daten bleiben auf dem Gerät (IndexedDB/localStorage), auch der intervals.icu-Schlüssel. Kein Server, kein Konto.
 
 Neue Funktionen: Katalog „Neu in Tonttu Cycling“ ganz unten in ⚙ Einstellungen. Bei jeder Änderung mit Nutzen für Fahrer einen Eintrag oben in `js/news.js` ergänzen (neuester Drop zuerst); der Punkt „Neu“ erscheint, bis man den Katalog aufklappt.
