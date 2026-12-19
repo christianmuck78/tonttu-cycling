@@ -123,9 +123,11 @@ const QS = EN ? [
 // Welche Fragen auf der Hauptseite stehen, wählt man in den Einstellungen (SET.qHide: ausgeblendete; neue Fragen erscheinen von selbst)
 function buildGrid() {
   const vis = QS.filter(([k]) => !SET.qHide.includes(k));
-  // Motivation steht breit oben; bei ungerader Zahl der übrigen Fragen wird die letzte breit
-  const odd = vis.filter(([k]) => k !== 'motiv').length % 2 === 1;
-  $('grid').innerHTML = vis.map(([k, a, b], i) => `<button type="button" data-q="${k}"${odd && i === vis.length - 1 ? ' class="wide"' : ''}>${a}<small>${b}</small></button>`).join('')
+  // Motivation steht breit oben, die übrigen in drei Spalten (damit alles ohne Scrollen passt);
+  // bleibt in der letzten Reihe eine Frage übrig, wird sie breit, bei zweien teilen sie sich die Reihe
+  const rest = vis.filter(([k]) => k !== 'motiv').length % 3, last = vis.length - 1;
+  const cls = i => rest === 1 && i === last ? ' class="wide"' : rest === 2 && i >= last - 1 ? ' class="half"' : '';
+  $('grid').innerHTML = vis.map(([k, a, b], i) => `<button type="button" data-q="${k}"${cls(i)}>${a}<small>${b}</small></button>`).join('')
     || `<p class="hint">${TX('Alle Fragen sind ausgeblendet. Unter Einstellungen › Fragen auf der Hauptseite wieder einschalten, sprechen oder tippen geht trotzdem.', 'All questions are hidden. Switch them back on under Settings › Questions on the main page; speaking or typing still works.')}</p>`;
 }
 buildGrid();
@@ -161,7 +163,7 @@ function render() {
 let PZ = null;
 const PZ_MIN = 4; // kleinster Ausschnitt in km
 function drawProfile() {
-  const svg = $('prof'), w = svg.clientWidth || 360, h = 118, top = 18, bot = 14, T = R.T, N = R.N, tot = R.total;
+  const svg = $('prof'), w = svg.clientWidth || 360, h = svg.clientHeight || 100, top = 18, bot = 14, T = R.T, N = R.N, tot = R.total;
   if (PZ && (PZ.b - PZ.a >= tot * 0.98 || PZ.b > tot + 1e-6)) PZ = null;
   const v0 = PZ ? PZ.a : 0, v1 = PZ ? PZ.b : tot, zoom = tot / (v1 - v0);
   svg.classList.toggle('zoomed', !!PZ);

@@ -43,10 +43,10 @@ header{background:var(--road);color:var(--roadink);padding-top:max(14px,env(safe
 .stat .num{font-size:clamp(26px,9.5vw,50px);font-size:min(50px,25cqi);white-space:nowrap;overflow:hidden}
 #delta.late{color:#ff6b80}#delta.early{color:#7ee2a5}
 #stale{font-size:14px;color:#ffb3bf}
-.gpsrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:15px;color:#d3dbe8}
-#gpsBtn{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);box-shadow:0 4px 14px rgba(0,0,0,.35);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;font-weight:600;padding:0 18px;min-height:44px}
+.gpsrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:4px;font-size:15px;color:#d3dbe8}
+#gpsBtn{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);box-shadow:0 4px 14px rgba(0,0,0,.35);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;font-weight:600;padding:0 16px;min-height:38px;font-size:15px}
 #gpsBtn.on{background:var(--ok);border-color:var(--ok)}
-#prof{display:block;width:100%;height:118px;margin-top:8px;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#prof{display:block;width:100%;height:100px;margin-top:6px;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #banner{background:var(--red);color:#fff;font-size:15px;padding:8px 0}
 #banner:empty{display:none}
 /* Reiter */
@@ -57,8 +57,8 @@ nav.tabs button{flex:1 0 auto;padding:0 10px;background:transparent;color:#a9b6c
 nav.tabs button[aria-selected=true]{background:var(--roadink);color:var(--road);box-shadow:0 4px 14px rgba(0,0,0,.4)}
 nav.tabs button.gear{flex:0 0 48px;font-size:20px}
 /* Rennen */
-.ask{display:flex;gap:8px;margin-top:14px}
-#q{flex:1;min-height:52px;font-size:17px}
+.ask{display:flex;gap:8px;margin-top:10px}
+#q{flex:1;min-height:48px;font-size:17px}
 #mic,#send{width:56px;flex:none;background:var(--card);font-weight:600}
 #mic.on{background:var(--red);color:#fff}
 #mic svg,#send svg{width:24px;height:24px;vertical-align:middle}
@@ -69,11 +69,15 @@ nav.tabs button.gear{flex:0 0 48px;font-size:20px}
 #ansL p{margin:0 0 8px;font-size:17px}
 #ansL p.opt{font-size:16px;padding:8px 12px;background:var(--card);border-radius:8px;margin-bottom:6px}
 #ansL p.opt.plan{border-left:4px solid var(--red)}
-#grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0 28px}
-#grid button{background:var(--card);text-align:left;padding:10px 14px;min-height:64px;font-weight:600;font-size:17px;line-height:1.2;border:2px solid transparent}
-#grid button small{display:block;font-weight:400;font-size:14px;color:var(--soft);margin-top:2px}
+#grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:10px 0 28px}
+#grid button{grid-column:span 2;background:var(--card);text-align:left;padding:6px 9px;min-height:56px;font-weight:600;font-size:15px;line-height:1.18;border:2px solid transparent;text-wrap:balance;overflow-wrap:anywhere}
+#grid button small{display:none;font-weight:400;font-size:14px;color:var(--soft);margin-top:2px}
 #grid button.sel{border-color:var(--red)}
 #grid button.wide{grid-column:1/-1}
+#grid button.half{grid-column:span 3}
+/* Startseite ohne Scrollen: Hinweis unter dem Eingabefeld und Unterzeilen nur auf hohen Bildschirmen */
+#askHint{display:none}
+@media (min-height:1000px){#askHint{display:block}#grid button small{display:block}#grid button{min-height:68px}}
 #grid button[data-q=motiv]{grid-column:1/-1;background:var(--red);color:#fff;text-align:center}
 #grid button[data-q=motiv] small{color:rgba(255,255,255,.85)}
 #grid button[data-q=motiv].sel{border-color:#fff}
@@ -254,8 +258,8 @@ header{background:linear-gradient(180deg,rgba(6,13,31,.62) 0%,rgba(6,13,31,.8) 4
 .box,.cards li{border-radius:18px}
 .box .row button,#preview .row button,.cards li button{background:var(--bg)}
 .row .main,.box .row .main,#preview .row .main,#foodAdd,#mvBar .main{background:linear-gradient(180deg,#e2264b,#c9123a);color:#fff;box-shadow:0 1px 2px rgba(120,0,20,.3),0 8px 20px rgba(215,25,60,.38)}
-#grid button{border-radius:16px;min-height:68px}
-#grid button[data-q=motiv]{background:linear-gradient(90deg,rgba(201,18,58,.94),rgba(215,25,60,.78)),url(../img/kurve.jpg) center 60%/cover;box-shadow:0 2px 4px rgba(120,0,20,.3),0 10px 24px rgba(215,25,60,.4);font-size:19px;min-height:72px}
+#grid button{border-radius:16px}
+#grid button[data-q=motiv]{background:linear-gradient(90deg,rgba(201,18,58,.94),rgba(215,25,60,.78)),url(../img/kurve.jpg) center 60%/cover;box-shadow:0 2px 4px rgba(120,0,20,.3),0 10px 24px rgba(215,25,60,.4);font-size:18px;min-height:50px}
 #mic.on{box-shadow:0 8px 20px rgba(215,25,60,.4)}
 input[type=text],input[type=number],input[type=password],input[type=datetime-local],input[type=email],input:not([type]),select,textarea{border-radius:14px;background:var(--card);border:1px solid var(--line);box-shadow:inset 0 1px 2px var(--sh)}
 input:focus,select:focus,textarea:focus{border-color:var(--red)}

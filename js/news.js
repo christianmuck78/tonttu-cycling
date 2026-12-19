@@ -6,7 +6,8 @@
 'use strict';
 window.TONTTU_NEWS = [
   { d: '2026-12-19', t: 'Neuer Look', en: 'New look', items: [
-    ['Wie die Website', 'Nachtblau, Fotos von der Strecke im Kopf und hinter den wichtigsten Werten, Buttons heben sich deutlicher ab. Hell und dunkel wie bisher nach dem Handy.', 'Like the website', 'Night blue, photos from the road in the header and behind the key numbers, buttons stand out more. Light and dark follow your phone as before.']
+    ['Wie die Website', 'Nachtblau, Fotos von der Strecke im Kopf und hinter den wichtigsten Werten, Buttons heben sich deutlicher ab. Hell und dunkel wie bisher nach dem Handy.', 'Like the website', 'Night blue, photos from the road in the header and behind the key numbers, buttons stand out more. Light and dark follow your phone as before.'],
+    ['Alle Fragen auf einen Blick', 'Die Fragen auf der Overview stehen jetzt in drei Spalten und passen ohne Scrollen auf den Bildschirm.', 'All questions at a glance', 'The questions on the overview now sit in three columns and fit on the screen without scrolling.']
   ] },
   { d: '2026-12-19', t: 'Neue Adresse und Umzugscode', en: 'New address and move code', items: [
     ['app.tonttu.cc', 'Tonttu wohnt jetzt unter app.tonttu.cc. Mit einem Umzugscode nimmst du Freischaltung, Einstellungen und Strecken in einem Schritt mit.', 'app.tonttu.cc', 'Tonttu now lives at app.tonttu.cc. With a move code you take your activation, settings and routes along in one step.'],
