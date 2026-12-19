@@ -623,7 +623,7 @@ export function moveMailText(name, lang, app) {
 
 Tonttu has a new home: ${app}
 
-The old address (christianmuck78.github.io/tonttu-cycling) will keep working for a while, but from now on it only shows a moving notice. Take your activation, settings and routes along in one step:
+The old address (christianmuck78.github.io/tonttu-cycling) will keep working for a while and now shows a moving notice. Take your activation, settings and routes along in one step:
 
 1. Open your current Tonttu and tap “Move” at the bottom (or ⚙ › More › Move › “Create move code”). You get a code like ABCD-EFGH.
    Don’t see the notice? Close Tonttu completely once and open it again.
@@ -640,7 +640,7 @@ Tonttu Cycling`;
 
 Tonttu hat eine neue Adresse: ${app}
 
-Die alte Adresse (christianmuck78.github.io/tonttu-cycling) läuft noch eine Weile weiter, zeigt ab jetzt aber nur noch einen Umzugshinweis. Deine Freischaltung, Einstellungen und Strecken nimmst du in einem Schritt mit:
+Die alte Adresse (christianmuck78.github.io/tonttu-cycling) läuft noch eine Weile weiter und zeigt ab jetzt einen Umzugshinweis. Deine Freischaltung, Einstellungen und Strecken nimmst du in einem Schritt mit:
 
 1. Öffne dein bisheriges Tonttu und tippe unten auf „Umziehen“ (oder ⚙ › Weiteres › Umzug › „Umzugscode erstellen“). Du bekommst einen Code wie ABCD-EFGH.
    Siehst du den Hinweis nicht? Schließ Tonttu einmal ganz und öffne es neu.
