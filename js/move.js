@@ -54,7 +54,7 @@
     limit: TX('Gerade wurden zu viele Umzugscodes angefragt. Bitte versuch es in einer Stunde nochmal.', 'Too many move codes were requested just now. Please try again in an hour.'),
     clock: TX('Die Uhrzeit auf deinem Gerät weicht stark ab. Stell sie bitte auf automatisch und versuch es nochmal.', 'The time on your device is far off. Please set it to automatic and try again.'),
     'other-device': TX('Deine Freischaltung gehört nicht zu diesem Gerät. Bitte melde dich bei hello@tonttu.cc.', 'Your activation does not belong to this device. Please contact hello@tonttu.cc.'),
-    unknown: TX('Diesen Umzugscode gibt es nicht oder er wurde schon benutzt. Er gilt 7 Tage und nur einmal.', 'This move code does not exist or has already been used. It is valid for 7 days and only once.'),
+    unknown: TX('Diesen Umzugscode gibt es nicht oder er wurde schon benutzt. Er gilt 7 Tage und nur einmal. Gerade erst erstellt? Dann versuch es in einer Minute nochmal.', 'This move code does not exist or has already been used. It is valid for 7 days and only once. Just created it? Then try again in a minute.'),
     signature: TX('Das hat nicht geklappt. Bitte versuch es nochmal.', 'That did not work. Please try again.'),
   };
   const netErr = () => navigator.onLine ? TX('Der Server antwortet gerade nicht. Bitte versuch es gleich nochmal.', 'The server is not responding right now. Please try again in a moment.') : TX('Keine Internetverbindung. Für den Umzug brauchst du einmal Internet.', 'No internet connection. You need internet once for the move.');
