@@ -1,0 +1,109 @@
+# Stellt die App als Cloudflare-Pages-Projekt „tonttu-app“ unter https://app.tonttu.cc bereit.
+# Hochgeladen werden nur die App-Dateien (ohne web/, proxy/, tools/, .github/).
+# Vorerst nur von Hand: Actions › „App bereitstellen“ › Run workflow. Offline nehmen: aktion = offline.
+# Legt nur den Eintrag „app“ im DNS an; tonttu.cc selbst, Mail (MX, SPF, Resend) und die Landingpage bleiben unberührt.
+# Secrets wie bei Landingpage und Worker: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID.
+name: App bereitstellen
+
+on:
+  workflow_dispatch:
+    inputs:
+      aktion:
+        description: 'online = bereitstellen, offline = app.tonttu.cc abschalten'
+        type: choice
+        options: [online, offline]
+        default: online
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-deploy
+  cancel-in-progress: false
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PROJECT: tonttu-app
+      ZONE_NAME: tonttu.cc
+      DOMAIN: app.tonttu.cc
+      AKTION: ${{ github.event.inputs.aktion || 'online' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Zugangsdaten vorbereiten
+        env:
+          T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          A: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$T" ] || [ -z "$A" ]; then echo "::error::Secrets CLOUDFLARE_API_TOKEN und CLOUDFLARE_ACCOUNT_ID fehlen."; exit 1; fi
+          echo "::add-mask::$(printf %s "$A" | tr -d '[:space:]')"
+          echo "CF_TOKEN=$(printf %s "$T" | tr -d '[:space:]')" >> "$GITHUB_ENV"
+          echo "CF_ACCOUNT=$(printf %s "$A" | tr -d '[:space:]')" >> "$GITHUB_ENV"
+      - name: App-Dateien zusammenstellen
+        run: |
+          mkdir -p dist
+          cp -r index.html admin.html manifest.webmanifest sw.js .nojekyll css js lib icons fonts anleitung dist/
+          # Service Worker und Manifest nie lange zwischenspeichern, damit Updates sofort ankommen
+          printf '/sw.js\n  Cache-Control: no-cache\n/manifest.webmanifest\n  Cache-Control: no-cache\n' > dist/_headers
+          find dist -type f | sort
+      - name: Ablauf
+        run: |
+          set -u
+          api() { # api METHODE PFAD [JSON] -> Antwort in r.json, gibt success aus
+            if [ $# -ge 3 ]; then
+              curl -sS -o r.json -X "$1" "https://api.cloudflare.com/client/v4$2" -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data "$3"
+            else
+              curl -sS -o r.json -X "$1" "https://api.cloudflare.com/client/v4$2" -H "Authorization: Bearer $CF_TOKEN"
+            fi
+            node -e 'try{process.stdout.write(String(JSON.parse(require("fs").readFileSync("r.json","utf8")).success))}catch{process.stdout.write("false")}'
+          }
+          errs() { node -e 'try{const r=JSON.parse(require("fs").readFileSync("r.json","utf8"));console.log(JSON.stringify(r.errors||r))}catch{console.log(require("fs").readFileSync("r.json","utf8"))}'; }
+          field() { node -e "try{const r=JSON.parse(require('fs').readFileSync('r.json','utf8'));const v=($1);process.stdout.write(v==null?'':String(v))}catch{}"; }
+
+          ok=$(api GET "/zones?name=$ZONE_NAME"); ZONE=$(field 'r.result[0]&&r.result[0].id')
+          [ "$ok" = true ] && [ -n "$ZONE" ] || { echo "::error::Zone $ZONE_NAME nicht lesbar."; errs; exit 1; }
+          ok=$(api GET "/zones/$ZONE/dns_records?name=$DOMAIN&per_page=100")
+          echo "DNS-Einträge auf $DOMAIN vorher:"; field 'r.result.map(x=>x.type+" "+x.content).join("\n")'; echo
+          REC=$(field 'r.result.filter(x=>x.type==="CNAME"&&/\.pages\.dev$/.test(x.content)).map(x=>x.id)[0]')
+          OTHER=$(field 'r.result.filter(x=>["A","AAAA","CNAME"].includes(x.type)&&!/\.pages\.dev$/.test(x.content)).length')
+
+          if [ "$AKTION" = offline ]; then
+            api DELETE "/accounts/$CF_ACCOUNT/pages/projects/$PROJECT/domains/$DOMAIN" >/dev/null; echo "Domain vom Projekt entfernt:"; errs
+            if [ -n "$REC" ]; then ok=$(api DELETE "/zones/$ZONE/dns_records/$REC"); echo "CNAME gelöscht: $ok"; fi
+            echo "$DOMAIN ist offline. tonttu.cc und Mail sind unverändert."; exit 0
+          fi
+
+          ok=$(api GET "/accounts/$CF_ACCOUNT/pages/projects/$PROJECT")
+          if [ "$ok" != true ]; then
+            ok=$(api POST "/accounts/$CF_ACCOUNT/pages/projects" "{\"name\":\"$PROJECT\",\"production_branch\":\"main\"}")
+            [ "$ok" = true ] || { echo "::error::Pages-Projekt nicht angelegt."; errs; exit 1; }
+            echo "Pages-Projekt $PROJECT angelegt."
+          fi
+
+          CLOUDFLARE_API_TOKEN="$CF_TOKEN" CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT" npx -y wrangler@3 pages deploy dist --project-name "$PROJECT" --branch main --commit-dirty=true
+
+          ok=$(api GET "/accounts/$CF_ACCOUNT/pages/projects/$PROJECT/domains/$DOMAIN")
+          if [ "$ok" != true ]; then
+            ok=$(api POST "/accounts/$CF_ACCOUNT/pages/projects/$PROJECT/domains" "{\"name\":\"$DOMAIN\"}")
+            [ "$ok" = true ] || { echo "::error::Domain nicht am Projekt angemeldet."; errs; exit 1; }
+            echo "Domain $DOMAIN am Projekt angemeldet."
+          fi
+
+          if [ -z "$REC" ]; then
+            if [ "$OTHER" != "0" ]; then echo "::error::Auf $DOMAIN liegt schon ein anderer A/AAAA/CNAME-Eintrag, nichts geändert."; exit 1; fi
+            ok=$(api POST "/zones/$ZONE/dns_records" "{\"type\":\"CNAME\",\"name\":\"$DOMAIN\",\"content\":\"$PROJECT.pages.dev\",\"proxied\":true,\"comment\":\"App (app-deploy.yml)\"}")
+            [ "$ok" = true ] || { echo "::error::CNAME nicht angelegt."; errs; exit 1; }
+            echo "CNAME $DOMAIN -> $PROJECT.pages.dev angelegt."
+          fi
+
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            api GET "/accounts/$CF_ACCOUNT/pages/projects/$PROJECT/domains/$DOMAIN" >/dev/null
+            st=$(field 'r.result.status'); echo "Domain-Status: $st"
+            [ "$st" = active ] && break; sleep 15
+          done
+          curl -sS -o /dev/null -w '%{url_effective} -> HTTP %{http_code}\n' "https://$PROJECT.pages.dev/" || true

@@ -45,8 +45,8 @@ export const CAT_TAGS = {
 };
 export const GEO_CATS = Object.keys(CAT_TAGS).join(',');
 
-// Landingpage: darf immer anfragen (Testcode-Formular), auch wenn ALLOWED_ORIGINS im Dashboard sie noch nicht kennt
-const SITE_ORIGINS = ['https://tonttu.cc', 'https://www.tonttu.cc'];
+// Landingpage und App unter tonttu.cc: dürfen immer anfragen, auch wenn ALLOWED_ORIGINS im Dashboard sie noch nicht kennt
+const SITE_ORIGINS = ['https://tonttu.cc', 'https://www.tonttu.cc', 'https://app.tonttu.cc'];
 
 export default {
   async fetch(req, env, ctx) {
