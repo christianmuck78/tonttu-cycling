@@ -311,3 +311,26 @@ test('Mail-Standardwerte: Absender tonttu.cc, Antworten an Christian', async () 
     await call({ ...e, REPLY_TO: 'off' }, '/v1/admin/welcome', { email: 'x@example.org' }, adm); assert.equal(m.sent[1].reply_to, undefined);
   } finally { m.done(); }
 });
+
+test('Testcode von der Landingpage: einer je Adresse, gleicher Code nochmal, Tageslimit, Bot-Feld', async () => {
+  const e = { ...envS(), TRIAL_PER_DAY: '2' }, m = mailMock();
+  const site = (b) => worker.fetch(new Request('https://proxy.test/v1/license/trial', { method: 'POST', headers: { Origin: 'https://tonttu.cc', 'Content-Type': 'application/json' }, body: JSON.stringify(b) }), e, {}).then(r => r.json());
+  try {
+    assert.deepEqual(await site({ first: 'Malte', last: 'Muster', email: 'Malte@Example.org' }), { ok: true });
+    assert.equal(m.sent.length, 1); assert.equal(m.sent[0].to[0], 'malte@example.org'); assert.match(m.sent[0].text, /Hallo Malte/);
+    const code = (await call(e, '/v1/admin/codes', undefined, adm)).j.codes[0];
+    assert.equal(code.days, 14); assert.equal(code.src, 'web'); assert.equal(code.name, 'Malte Muster');
+    assert.deepEqual(await site({ first: 'Malte', last: 'Muster', email: 'malte@example.org' }), { ok: true });
+    assert.equal(m.sent.length, 1, 'Sperre 10 Minuten');
+    e.LICENSES.m.delete('r:malte@example.org');
+    assert.deepEqual(await site({ first: 'Malte', last: 'Muster', email: 'malte@example.org' }), { ok: true });
+    assert.equal(m.sent.length, 2); assert.ok(m.sent[1].text.includes(code.code), 'derselbe Code');
+    assert.equal((await call(e, '/v1/admin/codes', undefined, adm)).j.codes.length, 1);
+    assert.deepEqual(await site({ first: 'A', last: 'B', email: 'keine' }), { ok: false, reason: 'email' });
+    assert.deepEqual(await site({ first: '', last: 'B', email: 'a@example.org' }), { ok: false, reason: 'name' });
+    assert.deepEqual(await site({ first: 'Bot', last: 'Bot', email: 'bot@example.org', web: 'x' }), { ok: true }); assert.equal(m.sent.length, 2);
+    assert.deepEqual(await site({ first: 'Zwei', last: 'Z', email: 'zwei@example.org' }), { ok: true });
+    assert.deepEqual(await site({ first: 'Drei', last: 'D', email: 'drei@example.org' }), { ok: false, reason: 'limit' });
+    const d = await device(); assert.equal((await d.activate(e, code.code)).j.ok, true, 'Code lässt sich freischalten');
+  } finally { m.done(); }
+});

@@ -211,8 +211,9 @@ ${TX(`
     if (code.length !== 12) return err(TX('Der Code hat 12 Zeichen, zum Beispiel ABCD-EFGH-JKLM.', 'The code has 12 characters, for example ABCD-EFGH-JKLM.'));
     btn.disabled = true; btn.textContent = TX('Prüfe …', 'Checking …'); err('');
     try {
-      if (testMode()) {
-        const h = await testHash(code), t = testEntry(h); if (!t) return err(WHY.unknown);
+      const t = testMode() ? testEntry(await testHash(code)) : null;
+      if (testMode() && !t && !proxy()) return err(WHY.unknown);
+      if (t) { // Testphase: Code aus der Liste; andere Codes (z. B. von der Landingpage) prüft unten der Dienst-Server
         // Testphase: jede Eingabe gibt wieder die volle Laufzeit, auch mit demselben Code
         // Nur E-Mail nachgetragen (gleicher Code, noch nicht abgelaufen): Laufzeit bleibt
         const old = get(), keep = old && norm(old.code) === code && old.exp > Date.now() ? old.exp : 0;

@@ -125,6 +125,10 @@ dialog input{font:inherit;font-size:16px;min-height:48px;padding:0 14px;border-r
 dialog input:focus-visible{outline:3px solid #fff;outline-offset:2px}
 dialog .btn{margin-top:14px;font-family:inherit}
 dialog .per{margin:6px 0 0;font-size:14px;color:var(--mute)}
+dialog .per a{color:var(--mute)}
+dialog .msg{margin:6px 0 0;font-size:15px;color:#ffd1d9}
+dialog .msg:empty{display:none}
+dialog .msg.ok{color:#b8f0c8;font-weight:600}
 dialog .x{position:absolute;top:12px;right:12px;width:44px;height:44px;border:0;background:none;color:var(--ink);font-size:28px;cursor:pointer;border-radius:10px}
 .inst li{margin-bottom:6px}
 
@@ -258,11 +262,14 @@ footer .c{margin-right:auto}
   <form id="testForm" method="dialog">
     <button class="x" type="button" id="testClose" aria-label="Schließen">×</button>
     <h3 id="testTitle">Testcode anfordern</h3>
-    <p>Sag uns kurz, wer du bist. Danach öffnet sich dein Mailprogramm mit einer fertigen Nachricht an hello@tonttu.cc, du musst nur noch auf Senden tippen.</p>
+    <p>Trag dich kurz ein, dein Testcode kommt sofort per E-Mail. Er gilt 14 Tage ab der Freischaltung.</p>
     <label for="tVor">Vorname</label><input id="tVor" name="vorname" autocomplete="given-name" required>
     <label for="tNach">Nachname</label><input id="tNach" name="nachname" autocomplete="family-name" required>
-    <button class="btn red" type="submit">Weiter zur E-Mail</button>
-    <p class="per">Der Code kommt per E-Mail und gilt 14 Tage.</p>
+    <label for="tMail">E-Mail</label><input id="tMail" name="email" type="email" autocomplete="email" inputmode="email" required>
+    <input id="tWeb" name="web" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;height:0;width:0;opacity:0">
+    <p class="msg" id="tMsg" role="status"></p>
+    <button class="btn red" type="submit" id="tGo">Testcode schicken</button>
+    <p class="per">Mit dem Absenden speichern wir Name und E-Mail zu deinem Code, siehe <a href="datenschutz.html">Datenschutz</a>.</p>
   </form>
 </dialog>
 
@@ -306,15 +313,21 @@ addEventListener('keydown',e=>{if(e.key==='Escape')setOpen(false)});
 const dlg=document.getElementById('testDlg'),fV=document.getElementById('tVor'),fN=document.getElementById('tNach');
 document.querySelectorAll('[data-test]').forEach(a=>a.addEventListener('click',e=>{if(!dlg.showModal)return;e.preventDefault();dlg.showModal();fV.focus()}));
 document.getElementById('testClose').addEventListener('click',()=>dlg.close());
-document.getElementById('testForm').addEventListener('submit',e=>{
+const API='https://tonttu-proxy.christianmuck.workers.dev/v1/license/trial',fM=document.getElementById('tMail'),msg=document.getElementById('tMsg'),go=document.getElementById('tGo');
+const say=(t,ok)=>{msg.textContent=t;msg.className='msg'+(ok?' ok':'')};
+const mailFallback=(v,n,m)=>{const name=v+' '+n;location.href='mailto:hello@tonttu.cc?subject='+encodeURIComponent('Testcode für Tonttu Cycling: '+name)+'&body='+encodeURIComponent('Hallo,\n\nich bin '+name+' ('+m+') und hätte Lust, mit Tonttu Probe zu fahren. Schickt mir bitte einen Testcode.\n\nViele Grüße\n'+v)};
+const WHY={email:'Bitte prüf deine E-Mail-Adresse.',name:'Bitte gib Vor- und Nachnamen ein.',used:'Für diese Adresse gab es schon einen Testcode. Schreib uns an hello@tonttu.cc, dann finden wir eine Lösung.',limit:'Heute sind schon sehr viele Testcodes rausgegangen. Bitte versuch es morgen noch einmal oder schreib an hello@tonttu.cc.'};
+document.getElementById('testForm').addEventListener('submit',async e=>{
   e.preventDefault();
-  const v=fV.value.trim(),n=fN.value.trim();if(!v||!n)return;
-  const name=v+' '+n;
-  const sub='Testcode für Tonttu Cycling: '+name;
-  const body='Hallo,\n\nich bin '+name+' und hätte Lust, mit Tonttu Probe zu fahren. Schickt mir bitte einen Testcode.\n\nViele Grüße\n'+v;
-  window.__mail='mailto:hello@tonttu.cc?subject='+encodeURIComponent(sub)+'&body='+encodeURIComponent(body);
-  location.href=window.__mail;
-  dlg.close();
+  const v=fV.value.trim(),n=fN.value.trim(),m=fM.value.trim();if(!v||!n||!m)return;
+  go.disabled=true;go.textContent='Wird geschickt …';say('');
+  try{
+    const r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({first:v,last:n,email:m,lang:'de',web:document.getElementById('tWeb').value})});
+    const j=await r.json().catch(()=>({}));
+    if(j.ok){say('Danke, '+v+'! Dein Testcode ist unterwegs an '+m+'. Schau auch im Spam-Ordner nach.',true);go.textContent='Geschickt';return}
+    if(WHY[j.reason]){say(WHY[j.reason]);go.disabled=false;go.textContent='Testcode schicken';return}
+    throw new Error(j.reason||j.error||r.status);
+  }catch(err){say('Das hat gerade nicht geklappt. Dein Mailprogramm öffnet sich mit einer fertigen Anfrage an uns.');go.disabled=false;go.textContent='Testcode schicken';setTimeout(()=>mailFallback(v,n,m),900)}
 });
 }
 </script>
