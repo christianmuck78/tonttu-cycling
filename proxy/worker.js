@@ -45,11 +45,14 @@ export const CAT_TAGS = {
 };
 export const GEO_CATS = Object.keys(CAT_TAGS).join(',');
 
+// Landingpage: darf immer anfragen (Testcode-Formular), auch wenn ALLOWED_ORIGINS im Dashboard sie noch nicht kennt
+const SITE_ORIGINS = ['https://tonttu.cc', 'https://www.tonttu.cc'];
+
 export default {
   async fetch(req, env, ctx) {
     const origin = req.headers.get('Origin') || '';
     const allowed = String(env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
-    const okOrigin = !origin || !allowed.length || allowed.includes(origin);
+    const okOrigin = !origin || !allowed.length || allowed.includes(origin) || SITE_ORIGINS.includes(origin);
     const cors = { 'Access-Control-Allow-Origin': okOrigin && origin ? origin : allowed[0] || '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Max-Age': '86400', Vary: 'Origin' };
     const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors, ...extra } });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
@@ -548,6 +551,7 @@ export async function license(req, path, env, ctx) {
   if (path === '/v1/license/check') return check(b, env);
   if (path === '/v1/license/claim') return claim(b, env);
   if (path === '/v1/license/resend') return resend(b, env);
+  if (path === '/v1/license/trial') return trial(b, env);
   if (path === '/v1/license/mail') { // Testphase ohne Gerätebindung: E-Mail zum Code ablegen
     const rec = normCode(b.code).length === 12 ? await load(env, b.code) : null;
     if (!rec || rec.s === 'off' || !mailOk(b.email)) return { ok: false };
@@ -600,14 +604,35 @@ Ein Code gilt für ein Gerät. Bekommst du ein neues Handy, antworte einfach auf
 Gute Fahrt!
 Tonttu Cycling`;
 }
-async function sendCodes(env, to, codes, name) {
+// Testcode von der Landingpage
+export function trialText(code, name, app) {
+  const n = cleanName(name);
+  return `Hallo${n ? ' ' + n : ''},
+
+wir freuen uns, dass du mit Tonttu Probe fahren willst! Dein Testcode:
+
+    ${code}
+
+Er gilt 14 Tage ab der Freischaltung, mit allen Funktionen.
+
+So geht es los:
+1. Öffne ${app} auf deinem Handy und installiere Tonttu
+   (iPhone: Safari › Teilen › Zum Home-Bildschirm, Android: Chrome › ⋮ › App installieren).
+2. Öffne Tonttu über das neue Symbol und gib den Code ein.
+
+Wir wünschen dir viel Spaß beim Ausprobieren und hoffen, dass Tonttu dich überzeugt. Wenn ja, empfiehl uns gerne weiter und erzähl deinen Freunden von uns.
+
+Gute Fahrt!
+Tonttu Cycling`;
+}
+async function sendCodes(env, to, codes, name, isTrial) {
   if (!env.RESEND_KEY || !codes.length) return false;
   const one = codes.length === 1, app = env.APP_URL || 'https://christianmuck78.github.io/tonttu-cycling/';
-  const text = codesText(codes, name, app);
+  const text = isTrial ? trialText(codes[0], name, app) : codesText(codes, name, app);
   const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const html = `<div style="font:16px/1.5 system-ui,sans-serif;max-width:520px">${esc(text).replace(/^ {4}(.+)$/gm, '<div style="font:700 22px ui-monospace,Menlo,monospace;letter-spacing:.06em;margin:6px 0">$1</div>').replace(/\n/g, '<br>')}</div>`;
   const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: mailFrom(env), to: [to], ...replyTo(env), subject: one ? 'Dein Freischaltcode für Tonttu Cycling' : 'Deine Freischaltcodes für Tonttu Cycling', text, html }) });
+    body: JSON.stringify({ from: mailFrom(env), to: [to], ...replyTo(env), subject: isTrial ? 'Dein Testcode für Tonttu Cycling' : one ? 'Dein Freischaltcode für Tonttu Cycling' : 'Deine Freischaltcodes für Tonttu Cycling', text, html }) });
   return r.ok;
 }
 // Standardwerte hier im Code, weil die automatische Bereitstellung nur den Code hochlädt; im Dashboard überschreibbar
@@ -708,6 +733,33 @@ async function claim(b, env) {
   Object.assign(rec, { s: 'bound', dev, pub, bound: Date.now() });
   await store(env, rec);
   return { ok: true, code: fmtCode(code), dev };
+}
+
+// Testcode von der Landingpage: je E-Mail-Adresse ein 14-Tage-Code, am Tag höchstens TRIAL_PER_DAY (Standard 50) neue.
+// Wer schon einen hat, bekommt denselben Code nochmal (höchstens alle 10 Minuten). Antwort verrät nicht, ob die Adresse bekannt ist.
+//   POST /v1/license/trial { first, last, email, lang, web } -> { ok } | { ok:false, reason: 'email' | 'name' | 'used' | 'limit' | 'mail' }
+async function trial(b, env) {
+  if (b.web) return { ok: true }; // verstecktes Feld ausgefüllt: Bot
+  if (!mailOk(b.email)) return { ok: false, reason: 'email' };
+  const first = cleanName(b.first), last = cleanName(b.last), name = cleanName(first + ' ' + last);
+  if (!first || !last) return { ok: false, reason: 'name' };
+  if (!env.RESEND_KEY) throw bad('E-Mail-Versand nicht eingerichtet', 501);
+  const email = normMail(b.email), tk = 't:' + email, lock = 'r:' + email;
+  if (await env.LICENSES.get(lock)) return { ok: true };
+  const had = await env.LICENSES.get(tk), old = had ? await load(env, had) : null;
+  if (old && old.s !== 'off' && !expired(old)) {
+    await env.LICENSES.put(lock, '1', { expirationTtl: 600 });
+    return (await sendCodes(env, email, [fmtCode(old.code)], first, true)) ? { ok: true } : { ok: false, reason: 'mail' };
+  }
+  if (old) return { ok: false, reason: 'used' }; // Testzeit schon genutzt
+  const day = 'q:' + new Date().toISOString().slice(0, 10), n = parseInt(await env.LICENSES.get(day), 10) || 0;
+  if (n >= (parseInt(env.TRIAL_PER_DAY, 10) || 50)) return { ok: false, reason: 'limit' };
+  await env.LICENSES.put(day, String(n + 1), { expirationTtl: 2 * 86400 });
+  const rec = await mkCode(env, { email, name, days: 14, src: 'web', note: 'Testcode Website', ...(cleanLang(b.lang) ? { lang: cleanLang(b.lang) } : {}) });
+  await env.LICENSES.put(tk, rec.code);
+  await env.LICENSES.put(lock, '1', { expirationTtl: 600 });
+  const sent = await sendCodes(env, email, [rec.code], first, true);
+  return sent ? { ok: true } : { ok: false, reason: 'mail' };
 }
 
 async function resend(b, env) {
