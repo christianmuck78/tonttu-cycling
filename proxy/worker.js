@@ -45,8 +45,8 @@ export const CAT_TAGS = {
 };
 export const GEO_CATS = Object.keys(CAT_TAGS).join(',');
 
-// Landingpage: darf immer anfragen (Testcode-Formular), auch wenn ALLOWED_ORIGINS im Dashboard sie noch nicht kennt
-const SITE_ORIGINS = ['https://tonttu.cc', 'https://www.tonttu.cc'];
+// Landingpage und App unter tonttu.cc: dürfen immer anfragen, auch wenn ALLOWED_ORIGINS im Dashboard sie noch nicht kennt
+const SITE_ORIGINS = ['https://tonttu.cc', 'https://www.tonttu.cc', 'https://app.tonttu.cc'];
 
 export default {
   async fetch(req, env, ctx) {
@@ -421,8 +421,16 @@ async function hours(url, env) {
 //   days > 0 = Testcode: läuft so viele Tage ab der ersten Freischaltung (exp), danach reason 'expired'.
 //   Je Gerät nur ein Testcode: ein weiterer Testcode auf demselben Gerät -> reason 'trial-used'.
 //   Freigeben setzt die Laufzeit nicht zurück.
+//   POST /v1/admin/move-mail { send, test } -> Umzugsmail (app.tonttu.cc + Umzugscode) an alle Tester mit E-Mail und gültigem Code.
+//                                     ohne send: nur { count, to: [{ email, name, lang }] }; test = eine Adresse für eine Probe;
+//                                     send: true schickt jeder Adresse höchstens einmal (Merker mm:<E-Mail>) -> { sent, skipped, failed }
 //   POST /v1/admin/release { code }         -> Code wieder frei für ein neues Gerät (Gerätewechsel)
 //   POST /v1/admin/revoke { code }          -> Code gesperrt (z. B. nach Erstattung)
+//   Umzug auf eine neue Adresse oder ein neues Gerät (Umzugscode, 7 Tage gültig, einmal einlösbar):
+//   POST /v1/license/move/start { data, code?, ts?, sig? } -> { ok, move: "ABCD-EFGH" }  data = Einstellungen und Strecken als Text;
+//                                     mit gebundenem Code unterschreibt das alte Gerät „move“, dann zieht die Freischaltung mit um
+//   POST /v1/license/move/claim { move, pub, ts, sig } -> { ok, data, license: { code, dev, exp } | null } | { ok:false, reason }
+//                                     sig = Unterschrift des neuen Geräts über „moveclaim“ und den Umzugscode
 
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // ohne 0/O und 1/I, damit niemand sich vertippt
 const MAX_SKEW = 10 * 60 * 1000, DAY = 864e5;
@@ -537,6 +545,7 @@ async function admin(req, path, env) {
     if (!env.RESEND_KEY) throw bad('RESEND_KEY fehlt (GitHub-Secret RESEND_KEY anlegen, dann „Worker bereitstellen“ laufen lassen)', 501);
     return { ok: await sendWelcome(env, normMail(b.email), cleanName(b.name), b.lang) };
   }
+  if (path === '/v1/admin/move-mail' && req.method === 'POST') return moveMail(b, env);
   const rec = await load(env, b.code);
   if (!rec) throw bad('Code unbekannt', 404);
   if (path === '/v1/admin/release' && req.method === 'POST') { Object.assign(rec, { s: 'new', dev: null, pub: null, bound: 0, moves: (rec.moves || 0) + (rec.dev ? 1 : 0) }); await store(env, rec); return { ok: true, code: rec.code, s: rec.s }; }
@@ -551,12 +560,15 @@ export async function license(req, path, env, ctx) {
   if (path === '/v1/stripe/webhook' && req.method === 'POST') return stripeHook(req, env);
   if (path.startsWith('/v1/admin/')) return admin(req, path, env);
   if (req.method !== 'POST') throw bad('not found', 404);
+  if (+(req.headers.get('Content-Length') || 0) > MOVE_MAX + 4096) throw bad('zu groß', 413);
   const b = await req.json().catch(() => { throw bad('JSON erwartet'); });
   if (path === '/v1/license/activate') return activate(b, env, ctx);
   if (path === '/v1/license/check') return check(b, env);
   if (path === '/v1/license/claim') return claim(b, env);
   if (path === '/v1/license/resend') return resend(b, env);
   if (path === '/v1/license/trial') return trial(b, env);
+  if (path === '/v1/license/move/start') return moveStart(b, env, req);
+  if (path === '/v1/license/move/claim') return moveClaim(b, env, req);
   if (path === '/v1/license/mail') { // Testphase ohne Gerätebindung: E-Mail zum Code ablegen
     const rec = normCode(b.code).length === 12 ? await load(env, b.code) : null;
     if (!rec || rec.s === 'off' || !mailOk(b.email)) return { ok: false };
@@ -609,6 +621,80 @@ Ein Code gilt für ein Gerät. Bekommst du ein neues Handy, antworte einfach auf
 Gute Fahrt!
 Tonttu Cycling`;
 }
+// Umzugsmail an die Tester: neue Adresse und Umzugscode
+export function moveMailText(name, lang, app) {
+  const n = cleanName(name), en = lang === 'en';
+  if (en) return `Hi${n ? ' ' + n : ''},
+
+Tonttu has a new home: ${app}
+
+The old address (christianmuck78.github.io/tonttu-cycling) will keep working for a while and now shows a moving notice. Take your activation, settings and routes along in one step:
+
+1. Open your current Tonttu and tap “Move” at the bottom (or ⚙ › More › Move › “Create move code”). You get a code like ABCD-EFGH.
+   Don’t see the notice? Close Tonttu completely once and open it again.
+2. Open ${app} on your phone and install it
+   (iPhone: Safari › Share › Add to Home Screen, Android: Chrome › ⋮ › Install app).
+3. Open the new Tonttu, tap “I have a move code” and enter the code.
+4. Once everything works, you can delete the old Tonttu icon.
+
+The move code is valid for 7 days and only once. If anything gets stuck, just reply to this email.
+
+Enjoy the ride!
+Tonttu Cycling`;
+  return `Hallo${n ? ' ' + n : ''},
+
+Tonttu hat eine neue Adresse: ${app}
+
+Die alte Adresse (christianmuck78.github.io/tonttu-cycling) läuft noch eine Weile weiter und zeigt ab jetzt einen Umzugshinweis. Deine Freischaltung, Einstellungen und Strecken nimmst du in einem Schritt mit:
+
+1. Öffne dein bisheriges Tonttu und tippe unten auf „Umziehen“ (oder ⚙ › Weiteres › Umzug › „Umzugscode erstellen“). Du bekommst einen Code wie ABCD-EFGH.
+   Siehst du den Hinweis nicht? Schließ Tonttu einmal ganz und öffne es neu.
+2. Öffne ${app} auf deinem Handy und installiere die App
+   (iPhone: Safari › Teilen › Zum Home-Bildschirm, Android: Chrome › ⋮ › App installieren).
+3. Öffne das neue Tonttu, tippe auf „Ich habe einen Umzugscode“ und gib den Code ein.
+4. Klappt alles, kannst du das alte Tonttu-Symbol löschen.
+
+Der Umzugscode gilt 7 Tage und nur einmal. Wenn etwas hakt, antworte einfach auf diese E-Mail.
+
+Gute Fahrt!
+Tonttu Cycling`;
+}
+// Empfänger: je E-Mail-Adresse einmal, nur mit gültigem Code (nicht gesperrt, nicht abgelaufen); Name und Sprache vom neuesten Code
+export async function moveMailList(env) {
+  const by = new Map(); let cursor;
+  do { const r = await env.LICENSES.list({ prefix: 'c:', cursor });
+    for (const k of r.keys) { const m = k.metadata || {};
+      if (!mailOk(m.email) || m.s === 'off' || (m.exp && Date.now() > m.exp)) continue;
+      const e = normMail(m.email), o = by.get(e);
+      if (!o || (m.made || 0) > o.made) by.set(e, { email: e, name: m.name || (o && o.name) || '', lang: m.lang || (o && o.lang) || '', made: m.made || 0 }); }
+    cursor = r.list_complete ? null : r.cursor; } while (cursor);
+  return [...by.values()].sort((a, b) => a.email.localeCompare(b.email)).map(({ email, name, lang }) => ({ email, name, lang }));
+}
+const moveMailOne = (env, x) => { const text = moveMailText(x.name, x.lang, env.APP_URL || 'https://app.tonttu.cc/');
+  return { from: mailFrom(env), to: [x.email], ...replyTo(env), subject: x.lang === 'en' ? 'Tonttu has moved: app.tonttu.cc' : 'Tonttu ist umgezogen: app.tonttu.cc', text,
+    html: `<div style="font:16px/1.5 system-ui,sans-serif;max-width:560px">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/(https:\/\/app\.tonttu\.cc\/?)/g, '<a href="$1">$1</a>').replace(/\n/g, '<br>')}</div>` }; };
+async function moveMail(b, env) {
+  const list = await moveMailList(env);
+  if (!b.send) return { count: list.length, to: list };
+  if (!env.RESEND_KEY) throw bad('RESEND_KEY fehlt', 501);
+  if (b.test) { // Probe an eine Adresse, ohne Merker
+    if (!mailOk(b.test)) throw bad('Test-Adresse ungültig');
+    const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(moveMailOne(env, { email: normMail(b.test), name: cleanName(b.name), lang: cleanLang(b.lang) })) });
+    return { sent: r.ok ? 1 : 0, skipped: 0, failed: r.ok ? 0 : 1 };
+  }
+  const todo = [], skipped = [];
+  for (const x of list) (await env.LICENSES.get('mm:' + x.email) ? skipped : todo).push(x);
+  let sent = 0, failed = 0;
+  for (let i = 0; i < todo.length; i += 100) { // Resend-Sammelversand: bis 100 Mails je Anfrage
+    const part = todo.slice(i, i + 100);
+    const r = await fetch('https://api.resend.com/emails/batch', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(part.map(x => moveMailOne(env, x))) });
+    if (!r.ok) { failed += part.length; continue; }
+    for (const x of part) await env.LICENSES.put('mm:' + x.email, String(Date.now()));
+    sent += part.length;
+  }
+  return { sent, skipped: skipped.length, failed };
+}
+
 // Testcode von der Landingpage
 export function trialText(code, name, app) {
   const n = cleanName(name);
@@ -632,7 +718,7 @@ Tonttu Cycling`;
 }
 async function sendCodes(env, to, codes, name, isTrial) {
   if (!env.RESEND_KEY || !codes.length) return false;
-  const one = codes.length === 1, app = env.APP_URL || 'https://christianmuck78.github.io/tonttu-cycling/';
+  const one = codes.length === 1, app = env.APP_URL || 'https://app.tonttu.cc/';
   const text = isTrial ? trialText(codes[0], name, app) : codesText(codes, name, app);
   const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const html = `<div style="font:16px/1.5 system-ui,sans-serif;max-width:520px">${esc(text).replace(/^ {4}(.+)$/gm, '<div style="font:700 22px ui-monospace,Menlo,monospace;letter-spacing:.06em;margin:6px 0">$1</div>').replace(/\n/g, '<br>')}</div>`;
@@ -650,7 +736,7 @@ const replyTo = env => { const r = env.REPLY_TO === undefined ? 'christianmuck@g
 // Immer derselbe lockere Text, mit dem Namen aus „Wie darf ich dich nennen?“ in der Anrede („Hi Ben,“).
 // Sprache wie in der App (lang 'de' oder 'en'); ohne bekannte Sprache (ältere App) beide Teile.
 const GUIDE_FILE = 'Tonttu-Cycling-Anleitung-DE-EN.pdf';
-const guideUrl = env => env.GUIDE_URL || (env.APP_URL || 'https://christianmuck78.github.io/tonttu-cycling/').replace(/\/?$/, '/') + 'anleitung/' + GUIDE_FILE;
+const guideUrl = env => env.GUIDE_URL || (env.APP_URL || 'https://app.tonttu.cc/').replace(/\/?$/, '/') + 'anleitung/' + GUIDE_FILE;
 export function welcomeText(name, guide, lang) {
   const n = cleanName(name), sp = n ? ' ' + n : '', l = cleanLang(lang);
   const de = `Hi${sp},
@@ -723,6 +809,57 @@ async function welcome(env, rec, ctx) {
     if (await sendWelcome(env, rec.email, rec.name, rec.lang)) await env.LICENSES.put(k, String(Date.now()));
   })().catch(() => {});
   if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(job); else await job;
+}
+
+// ---------- Umzug ----------
+// Das alte Gerät legt Einstellungen und Strecken unter einem kurzen Code ab, das neue holt sie damit einmal ab.
+// War der Code an das alte Gerät gebunden und hat es den Umzug unterschrieben, bindet das Abholen ihn an das neue Gerät.
+export const MOVE_MAX = 20 * 1024 * 1024, MOVE_TTL = 7 * 86400;
+const moveKey = m => 'm:' + normCode(m);
+async function limited(env, req, what, max) { // grobe Bremse je Adresse und Stunde gegen Durchprobieren
+  const ip = req.headers.get('CF-Connecting-IP') || 'x', k = `l:${what}:${ip}:${new Date().toISOString().slice(0, 13)}`;
+  const n = (parseInt(await env.LICENSES.get(k), 10) || 0) + 1;
+  await env.LICENSES.put(k, String(n), { expirationTtl: 7200 });
+  return n > max;
+}
+async function moveStart(b, env, req) {
+  if (typeof b.data !== 'string' || !b.data || b.data.length > MOVE_MAX) return { ok: false, reason: 'data' };
+  if (await limited(env, req, 'ms', 20)) return { ok: false, reason: 'limit' };
+  let lic = null;
+  const code = normCode(b.code), rec = code.length === 12 ? await load(env, code) : null;
+  if (rec && rec.s === 'bound') { // gebunden: nur mit Unterschrift des alten Geräts
+    if (!fresh(b.ts)) return { ok: false, reason: 'clock' };
+    if (!(await verify(rec.pub, signText('move', code, b.ts), b.sig))) return { ok: false, reason: 'other-device' };
+    lic = code;
+  }
+  // Kein Vorab-Lesen, ob es den Code schon gibt: KV merkt sich „nicht da“ bis zu einer Minute am Standort,
+  // dann fände das Einlösen kurz danach den Code nicht. Bei 32^8 Möglichkeiten und 7 Tagen Laufzeit ist eine Dopplung ausgeschlossen.
+  const move = newCode().slice(0, 9);
+  await env.LICENSES.put(moveKey(move), JSON.stringify({ data: b.data, lic, at: Date.now() }), { expirationTtl: MOVE_TTL });
+  return { ok: true, move };
+}
+async function moveClaim(b, env, req) {
+  const m = normCode(b.move);
+  if (m.length !== 8) return { ok: false, reason: 'unknown' };
+  if (await limited(env, req, 'mc', 30)) return { ok: false, reason: 'limit' };
+  const pub = cleanJwk(b.pub);
+  if (!fresh(b.ts)) return { ok: false, reason: 'clock' };
+  if (!(await verify(pub, signText('moveclaim', m, b.ts), b.sig))) return { ok: false, reason: 'signature' };
+  const raw = await env.LICENSES.get(moveKey(m));
+  if (!raw) return { ok: false, reason: 'unknown' };
+  const box = JSON.parse(raw);
+  let license = null;
+  if (box.lic) {
+    const rec = await load(env, box.lic);
+    if (rec && rec.s !== 'off') {
+      const dev = await devId(pub);
+      if (rec.dev !== dev) Object.assign(rec, { s: 'bound', dev, pub, bound: Date.now(), moves: (rec.moves || 0) + 1 });
+      await store(env, rec);
+      license = { code: fmtCode(rec.code), dev, exp: rec.exp || 0 };
+    }
+  }
+  await env.LICENSES.delete(moveKey(m));
+  return { ok: true, data: box.data, license };
 }
 
 // App fragt nach dem Bezahlen: gibt es einen Code für dieses Gerät? Dann gleich binden.

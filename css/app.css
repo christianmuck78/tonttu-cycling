@@ -32,7 +32,9 @@ details.box summary{font-weight:600;cursor:pointer;min-height:32px}
 .foot{font-size:14px;color:var(--soft);margin:18px 0 calc(28px + env(safe-area-inset-bottom,0px))}
 /* Kopf */
 header{background:var(--road);color:var(--roadink);padding-top:max(14px,env(safe-area-inset-top,0px));padding-bottom:10px}
-.top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:8px;min-width:0}
+.brand img{flex:none;border-radius:6px;box-shadow:0 0 0 1px rgba(255,255,255,.12)}
 .top h1{font-size:20px;font-weight:600;letter-spacing:.01em;color:#c9cdd1}
 #clock{font-size:15px;color:#c9cdd1}
 .stat{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 40px;gap:12px;margin-top:6px}
@@ -219,6 +221,19 @@ input[type=email]:focus{border-color:var(--red);outline:0}
 #licInst[hidden]+#licCode h3{display:none}
 #licNote{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:90;display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 10px 10px 14px;font-weight:600;max-width:480px;margin:0 auto}
 #licNote button{min-height:40px;min-width:40px;background:transparent;color:inherit;border:0;font-size:22px}
+/* Umzug mit Umzugscode (js/move.js) */
+#mv{position:fixed;inset:0;z-index:110;background:var(--bg);overflow-y:auto;padding-top:max(16px,env(safe-area-inset-top,0px));padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}
+#mv .wrap{max-width:480px}
+#mv h2{font-size:28px;margin:4px 0 10px}
+.mvHead{display:flex;justify-content:flex-end}
+#mvX{min-height:44px;min-width:44px;background:transparent;border:0;font-size:28px;color:inherit}
+.mvCode{font:800 36px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;text-align:center;background:var(--card);border-radius:14px;padding:18px 8px;margin:14px 0 6px}
+#mvIn{font-size:22px;letter-spacing:.08em;text-transform:uppercase}
+#mvF .row .main{flex:1}
+#mvBar{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:105;display:flex;gap:8px;align-items:center;background:var(--ink);color:var(--bg);border-radius:12px;padding:8px 8px 8px 14px;font-weight:600;max-width:480px;margin:0 auto}
+#mvBar span{flex:1}
+#mvBar .main{background:var(--red);color:#fff;min-height:40px}
+#mvBarX{min-height:40px;min-width:40px;background:transparent;color:inherit;border:0;font-size:22px}
 #routeMax.warn{color:var(--red);font-weight:600}
 /* Feature-Drop-Katalog (⚙ › Neu in Tonttu Cycling) */
 .newsdot{display:inline-block;margin-left:6px;background:var(--red);color:#fff;font-size:12px;font-weight:700;border-radius:999px;padding:1px 8px;vertical-align:2px}
