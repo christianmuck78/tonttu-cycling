@@ -620,7 +620,7 @@ So geht es los:
    (iPhone: Safari › Teilen › Zum Home-Bildschirm, Android: Chrome › ⋮ › App installieren).
 2. Öffne Tonttu über das neue Symbol und gib den Code ein.
 
-Wir wünschen dir viel Spaß beim Ausprobieren und hoffen, dass Tonttu dich überzeugt.
+Wir wünschen dir viel Spaß beim Ausprobieren und hoffen, dass Tonttu dich überzeugt. Wenn ja, empfiehl uns gerne weiter und erzähl deinen Freunden von uns.
 
 Gute Fahrt!
 Tonttu Cycling`;
