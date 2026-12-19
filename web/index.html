@@ -115,6 +115,17 @@ section{padding-block:72px}
 .inst div{background:var(--band);border:1px solid var(--line);border-radius:20px;padding:24px}
 .inst ol{margin:12px 0 0;padding-left:22px;color:#d3dbe8}
 .inst a{color:var(--red2)}
+dialog{border:1px solid var(--line);border-radius:22px;background:#10234a;color:var(--ink);padding:0;width:min(92vw,440px)}
+dialog::backdrop{background:rgba(3,8,20,.72)}
+dialog form{padding:28px 24px 24px;display:flex;flex-direction:column;gap:8px;position:relative}
+dialog h3{font-size:24px;margin:0 32px 4px 0}
+dialog p{color:#c8d1e0;font-size:15px;margin-bottom:8px}
+dialog label{font-weight:600;font-size:15px;margin-top:6px}
+dialog input{font:inherit;font-size:16px;min-height:48px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:#0a1630;color:var(--ink)}
+dialog input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+dialog .btn{margin-top:14px;font-family:inherit}
+dialog .per{margin:6px 0 0;font-size:14px;color:var(--mute)}
+dialog .x{position:absolute;top:12px;right:12px;width:44px;height:44px;border:0;background:none;color:var(--ink);font-size:28px;cursor:pointer;border-radius:10px}
 .inst li{margin-bottom:6px}
 
 .faq{background:linear-gradient(rgba(6,13,31,.86),rgba(6,13,31,.93)),url(img/kurve.jpg) center/cover}
@@ -154,7 +165,7 @@ footer .c{margin-right:auto}
     <h1>Du trittst. Dein Tonttu erledigt den Rest.</h1>
     <p class="lead">In Finnland ist der Tonttu ein kleiner Hauself, der still im Hintergrund die Arbeit macht. Tonttu Cycling fährt bei langen Rennen mit: Er rechnet Plan und Puffer, sucht Wasser und Bäckereien, behält Wind und Energie im Blick und sagt dir Bescheid, wenn du ihn fragst.</p>
     <div class="ctas">
-      <a class="btn red" href="#preis">14 Tage kostenlos testen</a>
+      <a class="btn red" href="#preis" data-test>14 Tage kostenlos testen</a>
       <a class="btn ghost" href="#preis">Vollversion 14,99 €</a>
     </div>
     <ul class="facts"><li>iPhone und Android</li><li>Kein Abo, kein Konto</li><li>Funktioniert offline</li></ul>
@@ -210,7 +221,7 @@ footer .c{margin-right:auto}
       <h3>Testphase</h3>
       <p class="amt">0 €</p><p class="per">14 Tage, alle Funktionen</p>
       <ul><li>Volle App mit Overview, Burn it! und Refill</li><li>Ideal für die Generalprobe vor dem nächsten Rennen</li><li>Endet von selbst, nichts zu kündigen</li></ul>
-      <a class="btn ghost" href="mailto:hello@tonttu.cc?subject=Testcode%20f%C3%BCr%20Tonttu%20Cycling">Testcode anfordern</a>
+      <a class="btn ghost" href="mailto:hello@tonttu.cc?subject=Testcode%20f%C3%BCr%20Tonttu%20Cycling" data-test>Testcode anfordern</a>
       <p class="per" style="margin-top:10px">Schreib an hello@tonttu.cc, der Code kommt per E-Mail.</p>
     </div>
     <div class="plan main">
@@ -239,9 +250,21 @@ footer .c{margin-right:auto}
 <section class="final"><div class="wrap">
   <h2>Unsupport me, please.</h2>
   <p>Du fährst ohne Begleitfahrzeug. Aber nicht allein.</p>
-  <div class="ctas"><a class="btn red" href="#preis">14 Tage kostenlos testen</a></div>
+  <div class="ctas"><a class="btn red" href="#preis" data-test>14 Tage kostenlos testen</a></div>
 </div></section>
 </main>
+
+<dialog id="testDlg" aria-labelledby="testTitle">
+  <form id="testForm" method="dialog">
+    <button class="x" type="button" id="testClose" aria-label="Schließen">×</button>
+    <h3 id="testTitle">Testcode anfordern</h3>
+    <p>Sag uns kurz, wer du bist. Danach öffnet sich dein Mailprogramm mit einer fertigen Nachricht an hello@tonttu.cc, du musst nur noch auf Senden tippen.</p>
+    <label for="tVor">Vorname</label><input id="tVor" name="vorname" autocomplete="given-name" required>
+    <label for="tNach">Nachname</label><input id="tNach" name="nachname" autocomplete="family-name" required>
+    <button class="btn red" type="submit">Weiter zur E-Mail</button>
+    <p class="per">Der Code kommt per E-Mail und gilt 14 Tage.</p>
+  </form>
+</dialog>
 
 <footer><div class="wrap">
   <span class="c">© 2027 Tonttu Cycling</span>
@@ -280,6 +303,19 @@ const setOpen=o=>{hd.classList.toggle('open',o);bg.setAttribute('aria-expanded',
 bg.addEventListener('click',()=>setOpen(!hd.classList.contains('open')));
 document.querySelectorAll('#nav a').forEach(a=>a.addEventListener('click',()=>setOpen(false)));
 addEventListener('keydown',e=>{if(e.key==='Escape')setOpen(false)});
+const dlg=document.getElementById('testDlg'),fV=document.getElementById('tVor'),fN=document.getElementById('tNach');
+document.querySelectorAll('[data-test]').forEach(a=>a.addEventListener('click',e=>{if(!dlg.showModal)return;e.preventDefault();dlg.showModal();fV.focus()}));
+document.getElementById('testClose').addEventListener('click',()=>dlg.close());
+document.getElementById('testForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const v=fV.value.trim(),n=fN.value.trim();if(!v||!n)return;
+  const name=v+' '+n;
+  const sub='Testcode für Tonttu Cycling: '+name;
+  const body='Hallo,\n\nich bin '+name+' und hätte Lust, mit Tonttu mal Probe zu fahren. Schickt ihr mir einen Testcode?\n\nViele Grüße\n'+v;
+  window.__mail='mailto:hello@tonttu.cc?subject='+encodeURIComponent(sub)+'&body='+encodeURIComponent(body);
+  location.href=window.__mail;
+  dlg.close();
+});
 }
 </script>
 </body>
